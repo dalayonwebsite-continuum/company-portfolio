@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 9 December 2026.** Netlify shows `e59e7e0` as the live production commit. Netlify Forms captured a live homepage signup, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
+**Status on 10 December 2026.** Netlify shows `e4a078c` as the live production commit. **Check list access** on the live Klaviyo dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
 
 ## Handoff workflow
 
@@ -99,11 +99,52 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-10 — Apply the selected contact confirmation design
+
+- The website contact form now shows **Message sent** after a successful submission, with a centered checkmark, a short email follow-up message, and a **Done** button. TinaCMS and local development previews continue to identify test submissions in the same layout.
+- Compared the built dialog with the selected mockup in Chrome and checked its layout at desktop and 390 px widths with simulated submissions. Verified dismissal and passed the Astro type check and static build. Verify the confirmation on the next hosted deploy.
+
+### 2026-12-10 — Default the contact dialing code and enable preview submissions
+
+- The contact phone field starts with the Philippines flag and **+63**. Visitors can choose another country or paste a full international number. The phone number stays optional.
+- **Send message** now validates the form and shows a test confirmation in TinaCMS and the local site. Verified the behavior in the Tina visual editor with **Preview inspector** off, and checked that preview submissions made no delivery request. The production build passed desktop and mobile tests for submission, phone formatting, and retry after a simulated Netlify failure. The Astro type check and static build passed. Verify live delivery on the next hosted deploy.
+
+### 2026-12-10 — Add a country code picker to the contact form
+
+- The optional **Phone number** field has a searchable country picker on the left. The selected flag and code are shown next to the number. Pasting a full international number also selects its country code. Netlify receives the full number in the existing `phone` field, with the extension when supplied.
+- The picker leaves country selection to the visitor and loads as the field approaches the viewport. Verified country search and keyboard selection in Chrome at 1,440, 390, and 320 px, plus pasted numbers, optional blank values, extensions, and the Netlify payload with simulated submissions. The Astro type check and static build passed.
+
+### 2026-12-10 — Validate contact phone numbers
+
+- Updated the optional **Phone number** input with a mobile telephone keypad hint and browser validation for local and international formats, including extensions.
+- Verified the built homepage in desktop Chrome and at a 390 px mobile viewport. Invalid text stopped submission, while a valid number or a blank phone field submitted successfully to a mocked Netlify endpoint. The Astro type check and static build passed. Verify on the next hosted deploy.
+
+### 2026-12-10 — Skip repeat newsletter requests for confirmed subscribers
+
+- The verified newsletter handler now checks Email List membership in Klaviyo before submitting another subscription request for an address with existing email consent. Netlify still records verified submissions. The thank-you popup prompts new subscribers to check their inbox.
+- Simulated confirmed repeats, consent on another list, new signups, protected profiles, and failed membership lookups. Confirmed the handler skips the subscription request for existing Email List subscribers. The Astro type check and static build passed. Verify the behavior on the next hosted deploy. [Newsletter test steps](README.md#newsletter-signups)
+
+### 2026-12-10 — Enable contact and newsletter email alerts
+
+- Added a Netlify email notification for the homepage `contact` form to `dalayonwebsite@gmail.com` with subject **New DALAYON contact inquiry**. Submitted one labeled test from the live site, verified the submission in Netlify, and found the notification in the DALAYON Inbox. [Netlify notification settings](https://app.netlify.com/projects/dalayon-website-continuum/manage/forms/notifications)
+- Created and activated the Klaviyo **DALAYON newsletter subscriber alert**. The internal alert runs when someone joins **Email List**, after double opt-in for website signups. Confirmed the DALAYON inbox as the recipient and verified the action showed **Live**. A preview email arrived in Gmail Spam and was marked **Not spam**. Verify the first alert from a new confirmed subscriber. [Klaviyo alert flow](https://www.klaviyo.com/flow/TFzCPt/edit)
+
+### 2026-12-10 — Confirm contact and newsletter submissions on the same page
+
+- Contact form and Email signup share a loading indicator and a thank-you popup after Netlify accepts the submission. The homepage newsletter popup reminds visitors to confirm by email. Both forms preserve entered values when visitors need to retry.
+- Verified the built homepage in Chrome at 1,440, 390, and 320 px using simulated Netlify responses. Checked each form’s URL-encoded payload and identifier, one request while loading, keyboard dismissal, focus restoration, reduced motion, and retry after HTTP and network failures. The Astro type check and static build passed.
+- Verify contact and newsletter capture on the next hosted deploy, then complete the newsletter double opt-in. [Contact test steps](README.md#contact-form-submissions), [Newsletter test steps](README.md#newsletter-signups)
+
+### 2026-12-10 — Verify the published Klaviyo dashboard
+
+- After the owner published `e4a078c`, confirmed Netlify marked deploy `6b1977b42b17b9f816496fe6` as **Live**. Opened **Apps → Klaviyo** on the live domain in the signed-in DALAYON browser. **Check list access** returned **List verified** for **Email List**. [Live Klaviyo dashboard](https://dalayon-website-continuum.netlify.app/admin/index.html#/~/_cms/apps/klaviyo)
+
 ### 2026-12-09 — TinaCMS Apps and Klaviyo dashboard
 
 - Added **Apps → Klaviyo** to DALAYON’s editor navigation. The dashboard checks access to the configured Klaviyo list and links to the homepage editor, lists and segments, campaigns, and flows.
 - Earlier local checks covered the dashboard, editor navigation, setup-needed result, and return to the homepage editor on desktop and at 390 px. Simulated list checks covered successful access, invalid configuration, denied permissions, a missing list, rate limits, malformed responses, and timeouts. The Astro check, public static build, and local Netlify adapter build passed.
-- Resolved the documentation conflicts and retained the release and dashboard instructions. The Astro type check and public production build passed again. The build includes the homepage and excludes the editor dashboard route. On a deploy that includes the dashboard, open the signed-in editor and use **Check list access** to verify that it returns **Email List**. [Klaviyo dashboard setup](README.md#open-apps-in-tinacms)
+- Resolved the documentation conflicts and retained the release and dashboard instructions. The Astro type check and public production build passed again. The build includes the homepage and excludes the editor dashboard route. [Klaviyo dashboard setup](README.md#open-apps-in-tinacms)
+- Used the signed-in DALAYON browser on Ready deploy `6b1977b42b17b9f816496fe6` (`e4a078c`). In **Apps → Klaviyo**, **Check list access** returned **List verified** for **Email List**. Removed the temporary TinaCloud Site URL and verified the original allowlist. The deploy remains **Ready** for the owner’s **Publish deploy** decision. [Verified Netlify deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1977b42b17b9f816496fe6)
 
 ### 2026-12-09 — Send homepage newsletter signups to Klaviyo
 

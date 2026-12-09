@@ -192,11 +192,15 @@ In **Global Settings → SEO**, set the default meta description and social shar
 
 ## Newsletter signups
 
-The homepage form saves signups under **Netlify → Forms → newsletter**. Verified submissions go to the configured Klaviyo list. The Email List uses double opt-in, so the subscriber joins the list after clicking the confirmation link in their inbox.
+The homepage form stays on the page while it submits. The button shows a loading indicator, then a thank-you popup appears when Netlify accepts the submission. The popup reminds new subscribers to check their inbox. The Email List uses double opt-in, so the subscriber joins the list after clicking the confirmation link.
+
+Netlify records each verified form submission. Before requesting a subscription, the forwarding function checks Klaviyo for email consent and list membership. It skips addresses that already subscribe to Email List and keeps existing unsubscribe and suppression records in place.
 
 1. Enable Netlify Forms detection before building. Set `KLAVIYO_LIST_ID` and save `KLAVIYO_PRIVATE_API_KEY` as a secret available to production Netlify Functions. The key needs read and write access to Lists, Profiles, and Subscriptions.
-2. After publishing, submit the homepage form using a new address you control. Check **Netlify → Forms → newsletter**, open the opt-in email, then find that address under **Klaviyo → Audience → Lists & segments → Email List → Members**.
-3. If the entry appears in Netlify but no confirmation arrives, check spam and the `submission-created` function logs. The function keeps existing unsubscribe and suppression records in place. [Netlify Forms events](https://docs.netlify.com/build/functions/trigger-on-events/), [Klaviyo API consent](https://developers.klaviyo.com/en/docs/collect_email_and_sms_consent_via_api)
+2. On a hosted build with the production Klaviyo settings, submit the homepage form using a new address you control. Confirm that the thank-you popup appears without changing the page. Check **Netlify → Forms → newsletter**, open the opt-in email, then find that address under **Klaviyo → Audience → Lists & segments → Email List → Members**.
+3. Submit the same test address again after it joins Email List. Confirm the `submission-created` log reports that the address was already subscribed and that no new confirmation email arrives. For a new address with no confirmation email, check spam and the function logs. [Netlify Forms events](https://docs.netlify.com/build/functions/trigger-on-events/), [Klaviyo API consent](https://developers.klaviyo.com/en/docs/collect_email_and_sms_consent_via_api)
+
+The **DALAYON newsletter subscriber alert** flow sends an internal email to `dalayonwebsite@gmail.com` when someone joins **Email List**. Website signups join after double opt-in. To change the recipient, edit **Send to** on the internal alert action and confirm the new address through the email Klaviyo sends. [Klaviyo alert flow](https://www.klaviyo.com/flow/TFzCPt/edit)
 
 ## Open Apps in TinaCMS
 
@@ -206,15 +210,19 @@ Open the signed-in editor for a deploy that includes the dashboard and choose **
 
 ## Contact form submissions
 
-Add or edit **Contact form** in a page’s Template. Open **Form** to choose its width, show or hide the optional phone field, and style the submit button. The preview lets you inspect the form before publishing.
+Add or edit **Contact form** in a page’s Template. Open **Form** to choose its width, show or hide the optional phone field, and style the submit button. The phone field starts with Philippines **+63**.
+
+In TinaCMS, turn off **Preview inspector** to try **Send message**. The TinaCMS and local site previews validate the form and show a test confirmation. Use the hosted site to verify delivery to Netlify.
+
+The contact form stays on the page and shows a loading indicator while it sends. A thank-you popup appears when Netlify accepts the message. If the request fails, the visitor can retry with their answers still in the form.
 
 Netlify stores homepage inquiries under **DALAYON project → Forms → contact**. Open a submission to read the visitor’s name, email, phone if provided, and message. Use **Download as CSV** to export verified submissions. [Netlify form submissions](https://docs.netlify.com/manage/forms/submissions/)
 
 When connecting the GitHub repository to the intended Netlify project:
 
 1. Enable **Forms → Enable form detection** before deploying the approved build. [Netlify Forms setup](https://docs.netlify.com/manage/forms/setup/)
-2. After deployment, send one clearly labeled test inquiry from the hosted homepage. Confirm the success page appears and the message is listed under **Forms → contact**.
-3. If DALAYON wants email copies, add its chosen address under **Forms → Submission notifications** and check delivery with a test inquiry. [Netlify form notifications](https://docs.netlify.com/manage/forms/notifications/)
+2. After deployment, send one clearly labeled test inquiry from the hosted homepage. Confirm the thank-you popup appears without changing the page, then check that the message is listed under **Forms → contact**.
+3. DALAYON's `contact` notification sends email copies to `dalayonwebsite@gmail.com`. To change the recipient, open **Forms → Notifications**, edit the contact rule, and check delivery with a test inquiry. [Netlify notification settings](https://app.netlify.com/projects/dalayon-website-continuum/manage/forms/notifications), [Netlify form notifications](https://docs.netlify.com/manage/forms/notifications/)
 
 ## Build and publish
 

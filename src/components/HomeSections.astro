@@ -83,7 +83,8 @@ const postLinks = posts.map((post) => ({ ...post.data, href: blogPostPath(post),
   if (type === 'text') return <RichTextSection section={section} />;
   if (type === 'image') return <ImageWithTextSection section={section} first={index === 0} />;
   if (type === 'contact') {
-    return <ContactFormSection section={section} sectionIndex={sectionIndex} primary={index === firstContactIndex} inquiryEmail={navigation?.inquiryEmail} />;
+    return <ContactFormSection section={section} sectionIndex={sectionIndex} primary={index === firstContactIndex}
+      inquiryEmail={navigation?.inquiryEmail} preview={preview} />;
   }
   if (type === 'newsletter') {
     return <EmailSignupSection section={section} sectionIndex={sectionIndex} primary={index === firstNewsletterIndex} styles={styles} />;

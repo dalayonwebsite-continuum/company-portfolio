@@ -1,5 +1,6 @@
 ---
 import { tinaField } from '@tinacms/astro/tina-field';
+import NetlifyFormFeedback from './NetlifyFormFeedback.astro';
 import RichCopy from './RichCopy.astro';
 import SectionPlaceholder from './SectionPlaceholder.astro';
 import type { PageSection } from '../lib/page-sections';
@@ -13,19 +14,21 @@ interface Props {
   sectionIndex: number;
   primary?: boolean;
   inquiryEmail?: string | null;
+  preview?: boolean;
 }
 
-const { section, sectionIndex, primary = true, inquiryEmail } = Astro.props;
+const { section, sectionIndex, primary = true, inquiryEmail, preview: editorPreview = false } = Astro.props;
 const { form } = section;
 const field = tinaField(section) || undefined;
-const preview = Boolean(field) || import.meta.env.DEV;
-const Form = preview ? 'div' : 'form';
+const preview = editorPreview || Boolean(field) || import.meta.env.DEV;
 const fieldPrefix = 'contact-field-' + (sectionIndex + 1);
-const submission = preview ? {} : staticFormAttributes('contact', Astro.url.pathname, sectionIndex, primary);
+const submission = preview ? { method: 'dialog', 'data-form-preview': '' } as const
+  : staticFormAttributes('contact', Astro.url.pathname, sectionIndex, primary);
 const email = section.email?.trim() || inquiryEmail?.trim();
 const submitLabel = form?.submitLabel?.trim() || 'Send message';
 const hasHeading = Boolean(copyText(section.heading));
 const hasIntro = hasHeading || [section.eyebrow, section.body, section.supportingText].some((value) => copyText(value));
+const phonePattern = String.raw`(?:\s*\+)?[\s\(\).\-]*(?:\p{Nd}[\s\(\).\-]*)+(?:(?:[xX#]|[eE][xX][tT]\.?)\s*\p{Nd}+\s*)?`;
 ---
 
 <section class="section page-section contact-section" style={getSectionStyles(section.layout)} data-tina-field={field}>
@@ -34,7 +37,7 @@ const hasIntro = hasHeading || [section.eyebrow, section.body, section.supportin
   {field && !hasIntro && <SectionPlaceholder message="Add a heading or introduction for the contact form." />}
   {copyText(section.body) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
   {copyText(section.supportingText) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>}
-  <Form class="contact-form" data-width={form?.width} aria-labelledby={hasHeading ? fieldPrefix + '-heading' : undefined}
+  <form class="contact-form" data-width={form?.width} aria-labelledby={hasHeading ? fieldPrefix + '-heading' : undefined}
     aria-label={hasHeading ? undefined : 'Contact form'}
     data-tina-field={tinaField(section, 'form') || undefined} {...submission}>
     {!preview && <div hidden><label>Leave this blank <input name="bot-field" /></label></div>}
@@ -50,16 +53,41 @@ const hasIntro = hasHeading || [section.eyebrow, section.body, section.supportin
     </div>
     {form?.showPhone !== false && (
       <div class="contact-form__field">
-        <label for={fieldPrefix + '-phone'}>Phone</label>
-        <input id={fieldPrefix + '-phone'} type="tel" name="phone" autocomplete="tel" />
+        <label for={fieldPrefix + '-phone'}>Phone number</label>
+        <contact-phone-field>
+          <input id={fieldPrefix + '-phone'} type="tel" name="phone" inputmode="tel" autocomplete="tel"
+            pattern={phonePattern} title="Enter a phone number, including an area or country code if needed." />
+        </contact-phone-field>
       </div>
     )}
     <div class="contact-form__field">
       <label for={fieldPrefix + '-message'}>Message <span aria-hidden="true">*</span></label>
       <textarea id={fieldPrefix + '-message'} name="message" rows="6" required></textarea>
     </div>
-    <button class:list={['button', { 'button-secondary': form?.submitStyle === 'secondary' }]}
-      type={preview ? 'button' : 'submit'}>{submitLabel}</button>
-  </Form>
+    <button class:list={['button', 'form-feedback__submit', { 'button-secondary': form?.submitStyle === 'secondary' }]}
+      type="submit"><span class="form-feedback__label">{submitLabel}</span></button>
+    <NetlifyFormFeedback id={fieldPrefix + '-confirmation'} variant="contact"
+      title={preview ? 'Contact form preview' : 'Message sent'}
+      description={preview ? 'Test submission complete.' : 'Thanks for reaching out to DALAYON.\nWe’ll reply by email.'}
+      errorMessage="We couldn’t confirm your message was sent. Please try again." />
+  </form>
   {email && isInquiryEmail(email) && <a href={`mailto:${email}`} data-tina-field={tinaField(section, 'email') || undefined}>{email}</a>}
 </section>
+
+<style>
+  contact-phone-field {
+    display: block;
+    min-inline-size: 0;
+    --iti-border-color: var(--site-color-muted);
+    --iti-country-selector-bg: var(--site-color-background);
+    --iti-icon-color: var(--site-color-text);
+    --iti-hover-color: color-mix(in srgb, var(--site-color-link) 10%, var(--site-color-background));
+  }
+
+  contact-phone-field :global(.iti) { inline-size: 100%; }
+
+  contact-phone-field :global(.iti__selected-country:focus-visible) {
+    outline: 2px solid var(--site-color-link);
+    outline-offset: -2px;
+  }
+</style>

@@ -21,8 +21,9 @@ export default async function handleSubmission(request) {
     Accept: 'application/vnd.api+json',
     revision: '2026-10-15',
   };
+  const emailFilter = 'equals(email,' + JSON.stringify(email) + ')';
   const profilesUrl = new URL('profiles/', api);
-  profilesUrl.searchParams.set('filter', 'equals(email,' + JSON.stringify(email) + ')');
+  profilesUrl.searchParams.set('filter', emailFilter);
   profilesUrl.searchParams.set('additional-fields[profile]', 'subscriptions');
 
   const lookup = await callKlaviyo(profilesUrl, 'profile lookup', { headers });
@@ -30,6 +31,7 @@ export default async function handleSubmission(request) {
   if (!Array.isArray(profiles?.data)) throw new Error('Klaviyo returned an invalid profile lookup.');
 
   // The subscribe endpoint can remove suppressions. Check existing consent before calling it.
+  let hasEmailConsent = false;
   for (const profile of profiles.data) {
     const marketing = profile?.attributes?.subscriptions?.email?.marketing;
     if (typeof marketing?.can_receive_email_marketing !== 'boolean' || typeof marketing?.consent !== 'string') {
@@ -38,6 +40,20 @@ export default async function handleSubmission(request) {
     if (!marketing.can_receive_email_marketing || marketing.consent === 'UNSUBSCRIBED'
       || marketing.suppression?.length > 0 || marketing.list_suppressions?.some(({ list_id }) => list_id === listId)) {
       console.info('Klaviyo newsletter signup skipped because of existing email consent or suppression.');
+      return new Response(null, { status: 204 });
+    }
+    hasEmailConsent ||= marketing.consent === 'SUBSCRIBED';
+  }
+
+  if (hasEmailConsent) {
+    const membersUrl = new URL(`lists/${listId}/relationships/profiles`, api);
+    membersUrl.searchParams.set('filter', emailFilter);
+    const membershipLookup = await callKlaviyo(membersUrl, 'newsletter membership lookup', { headers });
+    const members = await membershipLookup.json().catch(() => null);
+    if (!Array.isArray(members?.data)) throw new Error('Klaviyo returned an invalid newsletter membership lookup.');
+
+    if (members.data.length > 0) {
+      console.info('Klaviyo newsletter signup skipped because the address is already subscribed to the list.');
       return new Response(null, { status: 204 });
     }
   }

@@ -1,0 +1,180 @@
+---
+interface Props {
+  id: string;
+  title: string;
+  description?: string;
+  errorMessage: string;
+  variant?: 'contact';
+}
+
+const { id, title, description, errorMessage, variant } = Astro.props;
+---
+
+<p class="form-feedback__status" role="status" data-error-message={errorMessage}></p>
+<dialog class:list={['form-feedback__dialog', { 'form-feedback__dialog--contact': variant === 'contact' }]}
+  aria-labelledby={id + '-title'}
+  aria-describedby={description ? id + '-description' : undefined}>
+  <svg class="form-feedback__checkmark" aria-hidden="true" width="42" height="42" viewBox="0 0 32 32"
+    fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="16" cy="16" r="14" /><path d="m10 16 4 4 8-8" />
+  </svg>
+  <h2 id={id + '-title'}>{title}</h2>
+  {description && <p id={id + '-description'}>{description}</p>}
+  <button class="button form-feedback__dismiss" type="button">Done</button>
+</dialog>
+
+<script>
+  document.addEventListener('click', ({ target }) => {
+    if (!(target instanceof Element)) return;
+    target.closest('.form-feedback__dismiss')?.closest('dialog')?.close();
+  });
+
+  document.addEventListener('submit', async (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || event.defaultPrevented) return;
+
+    const preview = form.hasAttribute('data-form-preview');
+    const formName = form.getAttribute('name') ?? '';
+    const dialog = form.querySelector<HTMLDialogElement>('.form-feedback__dialog');
+    const submit = form.querySelector<HTMLButtonElement>('.form-feedback__submit');
+    const status = form.querySelector<HTMLElement>('.form-feedback__status');
+    if ((!preview && !formName) || !submit || !status || typeof dialog?.showModal !== 'function') return;
+
+    event.preventDefault();
+    if (submit.getAttribute('aria-disabled') === 'true') return;
+
+    if (preview) {
+      form.reset();
+      dialog.showModal();
+      return;
+    }
+
+    const body = new URLSearchParams();
+    for (const [key, value] of new FormData(form)) {
+      if (typeof value === 'string') body.append(key, value);
+    }
+    body.set('form-name', formName);
+
+    const fields = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      'input:not([type="hidden"]):not([readonly]), textarea:not([readonly])',
+    );
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 20000);
+    submit.setAttribute('aria-disabled', 'true');
+    fields.forEach((field) => { field.readOnly = true; });
+    status.textContent = 'Submitting…';
+
+    try {
+      const response = await fetch('/', { method: 'POST', body, signal: controller.signal });
+      if (!response.ok) throw new Error('Form submission failed');
+
+      form.reset();
+      status.textContent = '';
+      dialog.showModal();
+    } catch {
+      status.textContent = status.dataset.errorMessage ?? 'Please try again.';
+    } finally {
+      window.clearTimeout(timeout);
+      submit.removeAttribute('aria-disabled');
+      fields.forEach((field) => { field.readOnly = false; });
+    }
+  });
+</script>
+
+<style is:global>
+  .form-feedback__submit { position: relative; }
+
+  .form-feedback__submit[aria-disabled="true"] { cursor: wait; }
+
+  .form-feedback__submit[aria-disabled="true"] .form-feedback__label { opacity: 0; }
+
+  .form-feedback__submit[aria-disabled="true"]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    inline-size: 1.1em;
+    block-size: 1.1em;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: 50%;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .form-feedback__submit[aria-disabled="true"]::after { animation: form-feedback-spin 0.7s linear infinite; }
+  }
+
+  @keyframes form-feedback-spin {
+    to { transform: rotate(1turn); }
+  }
+
+  .form-feedback__status {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--additional-text, var(--site-color-text));
+  }
+
+  .form-feedback__status:empty { position: absolute; }
+
+  .form-feedback__dialog {
+    inline-size: min(28rem, calc(100% - 2rem));
+    max-block-size: calc(100% - 2rem);
+    padding: clamp(1.5rem, 6vw, 2.5rem);
+    border: 1px solid var(--site-color-muted);
+    border-radius: 1rem;
+    background: var(--site-color-background);
+    color: var(--site-color-text);
+    text-align: center;
+  }
+
+  .form-feedback__dialog:not([open]) { display: none; }
+  .form-feedback__dialog::backdrop { background: rgb(0 0 0 / 55%); }
+
+  .form-feedback__checkmark {
+    display: block;
+    margin: 0 auto 1rem;
+    color: var(--site-color-link);
+  }
+
+  .form-feedback__dialog h2 {
+    margin: 0;
+    font-size: clamp(1.3rem, 4vw, 1.65rem);
+    line-height: 1.2;
+  }
+
+  .form-feedback__dialog p { margin: 0.75rem 0 0; }
+
+  .form-feedback__dismiss {
+    margin-block-start: 1.25rem;
+    min-block-size: 2.75rem;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .form-feedback__dialog--contact {
+    padding-block: 1.375rem 1.75rem;
+    border-color: var(--site-color-border);
+  }
+
+  .form-feedback__dialog--contact .form-feedback__checkmark {
+    inline-size: 3.75rem;
+    block-size: 3.75rem;
+    margin-block-end: 0.75rem;
+    padding: 0.625rem;
+    border-radius: 50%;
+    background: var(--site-color-surface);
+  }
+
+  .form-feedback__dialog--contact h2 { font-size: clamp(1.45rem, 4vw, 1.75rem); }
+
+  .form-feedback__dialog--contact p {
+    margin-block-start: 0.875rem;
+    line-height: 1.35;
+    white-space: pre-line;
+  }
+
+  .form-feedback__dialog--contact .form-feedback__dismiss {
+    margin-block-start: 1.5rem;
+    min-inline-size: 5rem;
+  }
+</style>
