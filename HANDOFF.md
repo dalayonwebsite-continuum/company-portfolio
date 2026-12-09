@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 9 December 2026.** Netlify shows `83e27f3` as the live production commit. Form detection is enabled. The Klaviyo list ID and production secret are saved for the next production deploy. Verify the hosted signup, folder actions, search, and signed-in visual previews before closing the handover. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
+**Status on 9 December 2026.** Netlify shows `e59e7e0` as the live production commit. A live homepage signup was captured in Netlify Forms and accepted by Klaviyo. Delivery of the double opt-in email and Email List membership still need verification. Also check hosted folder actions, search, and signed-in visual previews before closing the handover. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
 
 ## Handoff workflow
 
@@ -103,7 +103,8 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 - Included the existing homepage **Email signup** section. Added the Netlify Forms event handler for verified `newsletter` submissions. The handler checks email consent and suppression before requesting a Klaviyo subscription. Other forms keep their existing behavior.
 - Enabled form detection in `dalayon-website-continuum`. Verified `KLAVIYO_LIST_ID` and the secret `KLAVIYO_PRIVATE_API_KEY` are present in the Netlify project. Confirmed that **Email List** is set to double opt-in in Klaviyo.
-- Checked the function locally for accepted signups, invalid and unrelated submissions, existing unsubscribes and suppressions, and Klaviyo request failures. The site build and Netlify function bundle passed. Verify the production deploy, confirmation email, and resulting Email List membership with a hosted signup. [Newsletter setup and verification](README.md#newsletter-signups)
+- Checked the function locally for accepted signups, invalid and unrelated submissions, existing unsubscribes and suppressions, and Klaviyo request failures. The site build and Netlify function bundle passed.
+- Published production deploy `6b19552824f0647f5bcedc25` after approval. Netlify recorded the live signup under **Forms → newsletter**, and the `submission-created` log recorded Klaviyo accepting the request. The confirmation email and resulting list membership are pending. [Newsletter setup and verification](README.md#newsletter-signups)
 
 ### 2026-12-04 — Netlify secret scan for the public TinaCloud Client ID
 
