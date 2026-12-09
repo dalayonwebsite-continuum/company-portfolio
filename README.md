@@ -131,7 +131,7 @@ In **Template → Add section**, choose **Marquee**, **Email signup**, **Blog po
 In **Gallery → Layout**, choose **Grid** for an even set of images, **Slideshow** for one image at a time, **Carousel** for a horizontal strip, or **Editorial** for a layout with larger featured images. Set the Carousel **Aspect ratio** to **Auto (first image)** to use the first visible image’s proportions, including images from TinaCloud. Empty galleries use thumbnail placeholders in the editor preview.
 
 - **Marquee** repeats Text, Icon, Logo, and Divider blocks. Layout sets the direction, speed, block spacing, width, and optional heading. Marquee uses edge-to-edge **Full width** by default. Add a custom logo or use the logo from Global Settings. Visitors who prefer reduced motion see a static strip.
-- **Email signup** offers stacked and side-by-side layouts, desktop and mobile form widths, and an integrated or separate submit button. Submissions go to **Netlify → Forms → newsletter** for the homepage, or a page-specific form on other routes. To send newsletters, export the entries or connect an email provider separately.
+- **Email signup** offers stacked and side-by-side layouts, desktop and mobile form widths, and an integrated or separate submit button. The homepage form saves signups in Netlify and sends them to the Klaviyo Email List. Other pages use page-specific Netlify forms. [Newsletter signups](#newsletter-signups)
 - **Blog posts** shows published posts newest first in the preview and on the site. Choose Grid, Carousel, or Editorial, set a post limit and card spacing, and optionally use a carousel on mobile. **Post cards** sets the image shape, alignment, and whether to show the cover, date, author, or summary.
 - **Video** can use an MP4 or WebM from Tina’s media library, a direct file URL, or a YouTube or Vimeo link. Set a cover image, aspect ratio, desktop and mobile widths, and optional looping or muted autoplay. Local videos can use an English WebVTT file. Add optional caption text and a link in **Caption**.
 - **FAQ** uses rows with right-aligned carets and smoothly expanding rich-text answers. Use **Layout → Show question borders** to add row dividers. Layout can also open the first question by default.
@@ -189,6 +189,14 @@ To clear a category from one entry, choose **Uncategorized** and save it. To rem
 ## Edit SEO metadata
 
 In **Global Settings → SEO**, set the default meta description and social sharing image. On any page, case study, or blog post, open **Page settings → SEO** to override the title, description, or image. Clear a field to use its fallback. The SEO title updates the browser tab and metadata. It leaves the page heading and navigation label as entered. Case studies and blog posts fall back to their summary and cover before using the global defaults.
+
+## Newsletter signups
+
+The homepage form saves signups under **Netlify → Forms → newsletter**. Verified submissions go to the configured Klaviyo list. The Email List uses double opt-in, so the subscriber joins the list after clicking the confirmation link in their inbox.
+
+1. Enable Netlify Forms detection before building. Set `KLAVIYO_LIST_ID` and save `KLAVIYO_PRIVATE_API_KEY` as a secret available to production Netlify Functions. The key needs read and write access to Lists, Profiles, and Subscriptions.
+2. After publishing, submit the homepage form using a new address you control. Check **Netlify → Forms → newsletter**, open the opt-in email, then find that address under **Klaviyo → Audience → Lists & segments → Email List → Members**.
+3. If the entry appears in Netlify but no confirmation arrives, check spam and the `submission-created` function logs. The function keeps existing unsubscribe and suppression records in place. [Netlify Forms events](https://docs.netlify.com/build/functions/trigger-on-events/) · [Klaviyo API consent](https://developers.klaviyo.com/en/docs/collect_email_and_sms_consent_via_api)
 
 ## Contact form submissions
 

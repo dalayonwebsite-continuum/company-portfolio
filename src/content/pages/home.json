@@ -167,6 +167,25 @@
         "galleryLayout": "carousel"
       },
       "_template": "gallery"
+    },
+    {
+      "signup": {
+        "widthDesktop": 50,
+        "cornerRadius": 100,
+        "buttonDisplay": "arrow",
+        "integratedButton": true
+      },
+      "buttonStyle": "plain",
+      "heading": "Subscribe to our newsletter\n",
+      "body": "Get our latest updates by email.\n",
+      "layout": {
+        "newsletterGap": 16,
+        "topSpacing": "custom",
+        "topSpacingPixels": 40,
+        "bottomSpacing": "custom",
+        "bottomSpacingPixels": 40
+      },
+      "_template": "newsletter"
     }
   ]
 }

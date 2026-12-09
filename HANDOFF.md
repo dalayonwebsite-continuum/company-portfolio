@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 4 December 2026.** The DALAYON Netlify project and DALAYON-owned TinaCloud project both connect to `dalayonwebsite-continuum/company-portfolio`. The initial deploy at `0cadbe0` is live and a second deploy of that commit has the TinaCloud editor. Signed-in access to Case studies works on the staged deploy. The folder controls are on `main` at `5d07065`. Netlify blocked that release during its secret scan. The fix is in the local checkout. Auto publish is off. Verify the next build's secret scan, folder actions, search, signed-in visual previews, and form delivery before closing the handover. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
+**Status on 9 December 2026.** Netlify shows `83e27f3` as the live production commit. Form detection is enabled. The Klaviyo list ID and production secret are saved for the next production deploy. Verify the hosted signup, folder actions, search, and signed-in visual previews before closing the handover. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
 
 ## Handoff workflow
 
@@ -98,6 +98,12 @@ For a manual Netlify upload, rebuild with `SITE_URL` set to the intended public 
 The separate **DALAYON Website Ownership Handover** Word document is the shareable version of this checklist.
 
 ## Change log
+
+### 2026-12-09 — Send homepage newsletter signups to Klaviyo
+
+- Included the existing homepage **Email signup** section. Added the Netlify Forms event handler for verified `newsletter` submissions. The handler checks email consent and suppression before requesting a Klaviyo subscription. Other forms keep their existing behavior.
+- Enabled form detection in `dalayon-website-continuum`. Verified `KLAVIYO_LIST_ID` and the secret `KLAVIYO_PRIVATE_API_KEY` are present in the Netlify project. Confirmed that **Email List** is set to double opt-in in Klaviyo.
+- Checked the function locally for accepted signups, invalid and unrelated submissions, existing unsubscribes and suppressions, and Klaviyo request failures. The site build and Netlify function bundle passed. Verify the production deploy, confirmation email, and resulting Email List membership with a hosted signup. [Newsletter setup and verification](README.md#newsletter-signups)
 
 ### 2026-12-04 — Netlify secret scan for the public TinaCloud Client ID
 
