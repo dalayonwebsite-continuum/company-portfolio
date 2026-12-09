@@ -32,7 +32,7 @@ export function createMobileEditorViews(onViewChange: () => void) {
   empty.textContent = 'Choose an item in Sections to open its settings here.';
 
   let viewport: HTMLElement | null = null;
-  let route = window.location.hash;
+  let route = '';
   let selected: MobileEditorView = 'outline';
 
   const buttons = viewOptions.map(({ id, label }) => {
@@ -88,10 +88,10 @@ export function createMobileEditorViews(onViewChange: () => void) {
       }
       sync();
     },
-    syncPage() {
+    syncPage(initialView: MobileEditorView = 'outline') {
       if (route === window.location.hash) return;
       route = window.location.hash;
-      selected = 'outline';
+      selected = initialView;
       sync();
     },
   };

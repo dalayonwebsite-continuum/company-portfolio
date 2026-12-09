@@ -4,6 +4,7 @@ import { navigateEditorPage } from './editor-pages';
 import { protectEditorNavigation } from './editor-navigation';
 import { installMediaAccessibility } from './media-accessibility';
 import { installCollectionListStyles } from './collection-list-styles';
+import { klaviyoEditorRoute } from '../src/lib/editor-pages';
 import type { TinaCMS } from 'tinacms';
 
 const menuGroups = [
@@ -17,6 +18,7 @@ const editorRoutes = new Map([
   ['headerGroup', '/_cms/header'],
   ['footerGroup', '/_cms/footer'],
   ['siteSettings', '/_cms/settings'],
+  ['klaviyoApp', klaviyoEditorRoute],
 ]);
 const collectionLink = (name: string) => `:is(a[href$="/collections/${name}/~"], a[data-dalayon-editor-collection="${name}"])`;
 const homepageLink = collectionLink('page');
@@ -32,6 +34,12 @@ function updateCollectionRoute(root: HTMLElement) {
   root.toggleAttribute('data-dalayon-collection-search', allowed);
   root.toggleAttribute('data-dalayon-create-document', /^#\/collections\/new\/(?:sitePage|project|blog)(?:\/|$)/.test(hash));
   if (allowed) root.querySelector('form input[name="search"][placeholder="Search..."]')?.setAttribute('aria-label', 'Search documents');
+  const appActive = hash === '#/~' + klaviyoEditorRoute;
+  if (appActive) showAppNavigation(root);
+  for (const link of root.querySelectorAll(collectionLink('klaviyoApp'))) {
+    if (appActive) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
 }
 
 function scopeCollectionSearch(root: HTMLElement) {
@@ -45,6 +53,20 @@ function scopeCollectionSearch(root: HTMLElement) {
     window.addEventListener('hashchange', () => updateCollectionRoute(root));
   }
   updateCollectionRoute(root);
+}
+
+function menuHeading(name: string, label: string, first = false) {
+  const item = document.createElement('li');
+  item.setAttribute('role', 'presentation');
+  item.dataset.dalayonMenuGroup = name;
+  item.style.marginBlockStart = first ? '2rem' : '1rem';
+  item.style.marginBlockEnd = '-0.25rem';
+
+  const heading = document.createElement('h4');
+  heading.className = 'uppercase font-sans font-bold text-sm text-gray-700';
+  heading.textContent = label;
+  item.append(heading);
+  return item;
 }
 
 function groupCollections(list: HTMLUListElement) {
@@ -64,20 +86,40 @@ function groupCollections(list: HTMLUListElement) {
       if (existing.nextElementSibling !== row) row.before(existing);
       continue;
     }
-    const item = document.createElement('li');
-    item.setAttribute('role', 'presentation');
-    item.dataset.dalayonMenuGroup = firstCollection;
-    item.style.marginBlockStart = index === 0 ? '2rem' : '1rem';
-    item.style.marginBlockEnd = '-0.25rem';
-
-    const heading = document.createElement('h4');
-    heading.className = 'uppercase font-sans font-bold text-sm text-gray-700';
-    heading.textContent = label;
-    item.append(heading);
-    row.before(item);
+    row.before(menuHeading(firstCollection, label, index === 0));
   }
 
   originalHeading.style.display = 'none';
+}
+
+function klaviyoLink() {
+  const link = document.createElement('a');
+  link.className = 'flex items-center gap-2 rounded-md px-2 py-2 text-sm font-medium text-gray-800 hover:bg-gray-100';
+  link.dataset.dalayonEditorCollection = 'klaviyoApp';
+  link.href = '#/~' + klaviyoEditorRoute;
+  link.textContent = 'Klaviyo';
+  return link;
+}
+
+function showAppNavigation(root: HTMLElement) {
+  const emptyPanel = root.querySelector('a[href="https://tina.io/docs/r/visual-editing-setup"]')?.closest('div');
+  if (!emptyPanel || emptyPanel.querySelector('[data-dalayon-app-navigation]')) return;
+  emptyPanel.dataset.dalayonAppEmpty = '';
+  const navigation = document.createElement('nav');
+  navigation.dataset.dalayonAppNavigation = '';
+  navigation.setAttribute('aria-label', 'Apps');
+  const heading = document.createElement('h4');
+  heading.className = 'uppercase font-sans font-bold text-sm text-gray-700';
+  heading.textContent = 'Apps';
+  navigation.append(heading, klaviyoLink());
+  emptyPanel.append(navigation);
+}
+
+function groupApps(list: HTMLUListElement) {
+  if (list.querySelector(collectionLink('klaviyoApp'))) return;
+  const item = document.createElement('li');
+  item.append(klaviyoLink());
+  list.append(menuHeading('apps', 'Apps'), item);
 }
 
 function groupMenus(root: HTMLElement) {
@@ -86,6 +128,7 @@ function groupMenus(root: HTMLElement) {
     const list = link.closest('ul');
     if (!list) continue;
     groupCollections(list);
+    groupApps(list);
     for (const [name, url] of editorRoutes) {
       const editorLink = list.querySelector<HTMLAnchorElement>(collectionLink(name));
       if (!editorLink) continue;
@@ -93,6 +136,7 @@ function groupMenus(root: HTMLElement) {
       editorLink.setAttribute('href', '#/~' + url);
     }
   }
+  updateCollectionRoute(root);
 }
 
 export function organizeAdminMenu(cms: TinaCMS) {
@@ -114,6 +158,9 @@ export function organizeAdminMenu(cms: TinaCMS) {
     if (!url) return;
     event.preventDefault();
     navigateEditorPage({ url });
+    if (url === klaviyoEditorRoute) {
+      link?.closest('.z-overlay')?.querySelector<HTMLButtonElement>('.w-96 button.pointer-events-auto.p-2')?.click();
+    }
   }, { capture: true, signal: menuEvents.signal });
 
   menuObserver?.disconnect();

@@ -1,0 +1,202 @@
+---
+import { klaviyoEditorRoute } from '../lib/editor-pages';
+import { klaviyoListSettings } from './klaviyo-status';
+
+export const prerender = false;
+
+const { apiKey, listId } = klaviyoListSettings();
+const configured = Boolean(apiKey && listId);
+const links = [
+  { label: 'Lists & segments', url: 'https://www.klaviyo.com/lists', detail: 'Manage your newsletter audience.' },
+  { label: 'Campaigns', url: 'https://www.klaviyo.com/campaigns', detail: 'Write and send portfolio updates.' },
+  { label: 'Flows', url: 'https://www.klaviyo.com/flows', detail: 'Manage welcome emails and other automations.' },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Klaviyo | DALAYON Apps</title>
+  </head>
+  <body>
+    <main>
+      <header class="app-header">
+        <div>
+          <p class="breadcrumb">Apps <span aria-hidden="true">/</span> Klaviyo</p>
+          <h1>Klaviyo</h1>
+          <p>Check the newsletter list and manage where visitors can sign up.</p>
+        </div>
+        <a class="button primary" href="https://www.klaviyo.com/dashboard" target="_blank" rel="noopener noreferrer">
+          Open Klaviyo
+        </a>
+      </header>
+
+      <div class="cards">
+        <section class="card" aria-labelledby="klaviyo-connection">
+          <h2 id="klaviyo-connection">Klaviyo list access</h2>
+          <div role="status">
+            <strong data-connection-state={configured ? 'ready' : 'missing'}>
+              {configured ? 'Ready to check' : 'Setup needed'}
+            </strong>
+            <p data-connection-message>
+              {configured ? 'Check that the server can read the selected newsletter list.'
+                : 'Add the newsletter list ID and a private key in Netlify to check access.'}
+            </p>
+          </div>
+          <button class="button" type="button" data-check-connection={klaviyoEditorRoute + '/status'}>Check list access</button>
+          <details>
+            <summary>Netlify settings</summary>
+            <p>Set <code>KLAVIYO_LIST_ID</code> and store <code>KLAVIYO_PRIVATE_API_KEY</code> as a server-side secret. The key needs Klaviyo’s <code>lists:read</code> permission. Build the site again to apply the settings.</p>
+          </details>
+        </section>
+
+        <section class="card" aria-labelledby="klaviyo-signup">
+          <h2 id="klaviyo-signup">Website signup</h2>
+          <p>In the homepage template, use <strong>Add section → Email signup</strong> to place the form and edit its copy.</p>
+          <p>List access and newsletter delivery are separate checks. Sending signup submissions to Klaviyo requires a Netlify Forms connection.</p>
+          <a class="button" href="/admin/index.html#/~/_cms/home" target="_top">Open homepage editor</a>
+        </section>
+      </div>
+
+      <section class="card shortcuts" aria-labelledby="klaviyo-shortcuts">
+        <h2 id="klaviyo-shortcuts">Manage in Klaviyo</h2>
+        <ul>
+          {links.map(({ label, url, detail }) => (
+            <li>
+              <a href={url} target="_blank" rel="noopener noreferrer">
+                <strong>{label}</strong>
+                <span>{detail}</span>
+                <span aria-hidden="true" class="external">↗</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </main>
+  </body>
+</html>
+
+<script>
+  const check = document.querySelector<HTMLButtonElement>('[data-check-connection]');
+  const state = document.querySelector<HTMLElement>('[data-connection-state]');
+  const message = document.querySelector<HTMLElement>('[data-connection-message]');
+  const endpoint = check?.dataset.checkConnection;
+  const labels = { verified: 'List verified', missing: 'Setup needed', failed: 'Check failed' };
+
+  if (check && state && message && endpoint) {
+    const show = (result: keyof typeof labels, detail: string) => {
+      state.dataset.connectionState = result;
+      state.textContent = labels[result];
+      message.textContent = detail;
+    };
+    check.addEventListener('click', async () => {
+      check.disabled = true;
+      state.setAttribute('data-connection-state', 'ready');
+      state.textContent = 'Checking list access…';
+      message.textContent = '';
+      try {
+        const response = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
+        if (!response.ok) throw new Error();
+        const { state: result, message: detail } = await response.json();
+        if (!Object.hasOwn(labels, result) || typeof detail !== 'string') throw new Error();
+        show(result, detail);
+      } catch {
+        show('failed', 'The editor could not check the list. Refresh the page and try again.');
+      } finally {
+        check.disabled = false;
+      }
+    });
+  }
+</script>
+
+<style>
+  :global(html) {
+    background: #f8f9fc;
+    color: #16243b;
+    font: 14px/1.55 system-ui, sans-serif;
+  }
+  :global(body) { margin: 0; }
+  main { max-width: 960px; margin-inline: auto; padding: clamp(18px, 4vw, 44px); }
+  .app-header {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-block-end: 24px;
+  }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: clamp(1.9rem, 5vw, 2.5rem); line-height: 1.15; margin-block: 6px; letter-spacing: -.025em; }
+  h2 { font-size: 1.14rem; margin-block-end: 10px; line-height: 1.3; }
+  p, .breadcrumb, .shortcuts li span { color: #505d71; }
+  .breadcrumb { font-size: .91rem; }
+  .breadcrumb span { margin-inline: 2px; }
+  .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .card {
+    background: #fff;
+    border: 1px solid #d9dfe9;
+    border-radius: 12px;
+    padding: clamp(16px, 3vw, 24px);
+    min-width: 0;
+  }
+  .card p + p, .card details p { margin-block-start: 9px; }
+  .card .button { margin-block-start: 14px; }
+  .button {
+    width: fit-content;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 12px;
+    min-height: 20px;
+    border: 1px solid #cbd5e4;
+    border-radius: 7px;
+    background: #fff;
+    color: #214b82;
+    text-decoration: none;
+    font: 600 .95rem/1.4 system-ui, sans-serif;
+    cursor: pointer;
+  }
+  .button:hover { background: #eef4fc; }
+  .button:disabled { cursor: wait; opacity: .65; }
+  .primary { background: #25568e; border-color: #25568e; color: #fff; }
+  .primary:hover { background: #1d4474; color: #fff; }
+  :is(a, button, summary):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
+  [data-connection-state] {
+    display: inline-block;
+    border-radius: 999px;
+    padding: 2px 8px;
+    margin-block-end: 7px;
+    color: #5d4a17;
+    background: #fff1ca;
+    font-size: .86rem;
+  }
+  [data-connection-state="ready"] { color: #244f8f; background: #e4effe; }
+  [data-connection-state="verified"] { color: #1e5943; background: #e1f5ec; }
+  [data-connection-state="failed"] { color: #892731; background: #fce7ea; }
+  [data-connection-message], code { overflow-wrap: anywhere; }
+  details { margin-block-start: 13px; }
+  summary { width: fit-content; color: #244f8f; cursor: pointer; }
+  .shortcuts { margin-block-start: 16px; }
+  .shortcuts ul { margin: 0; padding: 0; list-style: none; }
+  .shortcuts li + li { border-block-start: 1px solid #e6eaf1; }
+  .shortcuts a {
+    display: grid;
+    grid-template-columns: minmax(140px, 1fr) minmax(0, 2fr) 1em;
+    align-items: baseline;
+    gap: 12px;
+    padding-block: 9px;
+    color: #244f8f;
+    text-decoration: none;
+  }
+  .shortcuts a:hover strong { text-decoration: underline; }
+  .shortcuts .external { justify-self: end; }
+  @media (max-width: 590px) { .cards { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 440px) {
+    .shortcuts a { grid-template-columns: 1fr 1em; gap: 2px 10px; }
+    .shortcuts a span:first-of-type { grid-area: 2 / 1; }
+    .shortcuts a .external { grid-area: 1 / 2; }
+  }
+</style>

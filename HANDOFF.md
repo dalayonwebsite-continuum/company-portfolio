@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 9 December 2026.** Netlify shows `e59e7e0` as the live production commit. A live homepage signup was captured in Netlify Forms and accepted by Klaviyo. Delivery of the double opt-in email and Email List membership still need verification. Also check hosted folder actions, search, and signed-in visual previews before closing the handover. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
+**Status on 9 December 2026.** Netlify shows `e59e7e0` as the live production commit. Netlify Forms captured a live homepage signup, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
 
 ## Handoff workflow
 
@@ -99,12 +99,24 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-09 — TinaCMS Apps and Klaviyo dashboard
+
+- Added **Apps → Klaviyo** to DALAYON’s editor navigation. The dashboard checks access to the configured Klaviyo list and links to the homepage editor, lists and segments, campaigns, and flows.
+- Earlier local checks covered the dashboard, editor navigation, setup-needed result, and return to the homepage editor on desktop and at 390 px. Simulated list checks covered successful access, invalid configuration, denied permissions, a missing list, rate limits, malformed responses, and timeouts. The Astro check, public static build, and local Netlify adapter build passed.
+- Resolved the documentation conflicts and retained the release and dashboard instructions. The Astro type check and public production build passed again. The build includes the homepage and excludes the editor dashboard route. On a deploy that includes the dashboard, open the signed-in editor and use **Check list access** to verify that it returns **Email List**. [Klaviyo dashboard setup](README.md#open-apps-in-tinacms)
+
 ### 2026-12-09 — Send homepage newsletter signups to Klaviyo
 
 - Included the existing homepage **Email signup** section. Added the Netlify Forms event handler for verified `newsletter` submissions. The handler checks email consent and suppression before requesting a Klaviyo subscription. Other forms keep their existing behavior.
 - Enabled form detection in `dalayon-website-continuum`. Verified `KLAVIYO_LIST_ID` and the secret `KLAVIYO_PRIVATE_API_KEY` are present in the Netlify project. Confirmed that **Email List** is set to double opt-in in Klaviyo.
 - Checked the function locally for accepted signups, invalid and unrelated submissions, existing unsubscribes and suppressions, and Klaviyo request failures. The site build and Netlify function bundle passed.
-- Published production deploy `6b19552824f0647f5bcedc25` after approval. Netlify recorded the live signup under **Forms → newsletter**, and the `submission-created` log recorded Klaviyo accepting the request. The confirmation email and resulting list membership are pending. [Newsletter setup and verification](README.md#newsletter-signups)
+- Published production deploy `6b19552824f0647f5bcedc25` from `e59e7e0` after approval. Netlify recorded the live signup under **Forms → newsletter** and the `submission-created` log recorded Klaviyo accepting the request. The confirmation email arrived in Gmail Spam. Verify list membership after the subscriber confirms. [Newsletter setup and verification](README.md#newsletter-signups)
+
+### 2026-12-09 — Klaviyo production credentials in Netlify
+
+- Verified the existing **Email List** in the DALAYON Klaviyo account and saved its ID as `KLAVIYO_LIST_ID` in the `dalayon-website-continuum` Netlify project.
+- Created the custom `DALAYON Netlify Signup` key with read and write access to List, Profiles, and Subscriptions. Klaviyo confirmed those three scopes. Saved it as `KLAVIYO_PRIVATE_API_KEY` and verified after reloading Netlify that both variables were present and the private key was marked **Secret**. The production context has the real values. Other contexts have placeholders.
+- The credentials were configured while `83e27f3` was live. The subsequent newsletter deploy used the production settings to forward the test signup.
 
 ### 2026-12-04 — Netlify secret scan for the public TinaCloud Client ID
 
@@ -306,5 +318,5 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 - [ ] Add one approved case study with a cover image, useful alt text, and the project outcome. Check its card, detail page, and mobile layout.
 - [ ] Review the working tree, run the type check and production build, then commit and push the approved changes.
 - [ ] Rebuild with the intended Netlify origin, then test the sitemap and the visitor path from the homepage through the case study to Contact in the next hosted preview.
-- [ ] Enable form detection on the intended Netlify project before deploying. After deployment, verify a test inquiry under **Forms → contact** and a test signup under **Forms → newsletter**. If email copies are needed, verify delivery to DALAYON’s chosen inbox.
+- [ ] Verify a test inquiry under **Forms → contact**. If email copies are needed, verify delivery to DALAYON’s chosen inbox. For the newsletter test, confirm the Klaviyo opt-in and check **Email List → Members**.
 - [ ] If DALAYON staff need browser access from their own computers, set up authenticated hosted editing and verify how a saved edit reaches GitHub and triggers a new build.

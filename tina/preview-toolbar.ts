@@ -7,6 +7,7 @@ import { attachPreviewInspector } from './preview-inspector';
 import { labelRichTextFields } from './rich-copy';
 import { outlineItemLabel } from './section-outline';
 import { outlineStyles } from './section-outline-styles';
+import { klaviyoEditorRoute } from '../src/lib/editor-pages';
 
 const previewModes = [
   { value: 'desktop', label: 'Desktop', width: undefined },
@@ -297,6 +298,17 @@ body:has([data-dalayon-preview-viewport]) :has(> a[href^="https://tina.io/docs/r
   text-decoration: none;
   white-space: nowrap;
 }
+
+[data-dalayon-editor-collection="klaviyoApp"][aria-current="page"] { background: #e4effe; color: #244f8f; }
+[data-dalayon-app-navigation] { display: none; }
+[data-dalayon-app-route] [data-dalayon-app-empty] { display: block; padding: 16px; text-align: start; }
+[data-dalayon-app-route] [data-dalayon-app-empty] > p { display: none; }
+[data-dalayon-app-route] [data-dalayon-app-navigation] { display: grid; gap: 8px; }
+[data-dalayon-app-route] [data-dalayon-preview-toolbar] { display: none; }
+@media (max-width: 739px) {
+  [data-dalayon-app-route] [data-dalayon-mobile-view] { padding-block: 0; }
+  [data-dalayon-app-route] [data-dalayon-mobile-view] > [data-dalayon-mobile-views] { display: none; }
+}
 `;
 
 let initialized = false;
@@ -374,9 +386,13 @@ export function installPreviewToolbar(cms: TinaCMS) {
   previewLink.append('Open saved preview');
   toolbar.append(previewLink);
 
+  const isAppPage = () => window.location.hash === '#/~' + klaviyoEditorRoute;
+
   function updatePreviewLink() {
     previewLink.href = editorTemplateUrl(window.location.hash) + '?standalone';
-    mobileViews.syncPage();
+    mobileViews.syncPage(isAppPage() ? 'preview' : 'outline');
+    root?.toggleAttribute('data-dalayon-app-route', isAppPage());
+    updateMode();
   }
 
   const saveFeedback = installPreviewSaveFeedback(cms, toolbar);
@@ -414,7 +430,7 @@ export function installPreviewToolbar(cms: TinaCMS) {
   }
 
   function handleShortcut(event: KeyboardEvent) {
-    if (!toolbar.isConnected || !window.location.hash.startsWith('#/~/') ||
+    if (!toolbar.isConnected || isAppPage() || !window.location.hash.startsWith('#/~/') ||
       !(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented || event.isComposing) return;
 
     const target = event.target as Element | null;
@@ -497,7 +513,7 @@ export function installPreviewToolbar(cms: TinaCMS) {
         return;
       }
     }
-    if (doc) {
+    if (doc && !isAppPage()) {
       const currentInspector = attachPreviewInspector(
         doc,
         () => inspecting && getMobileEditorView() !== 'preview',
@@ -517,7 +533,7 @@ export function installPreviewToolbar(cms: TinaCMS) {
   }
 
   function fitPreview() {
-    if (!host || (mode.value !== 'laptop' && mode.value !== 'tablet')) return;
+    if (!host || isAppPage() || (mode.value !== 'laptop' && mode.value !== 'tablet')) return;
     // Scale the frame's display while preserving the viewport used by its media queries.
     const scale = Math.min(1, host.clientWidth / mode.width);
     if (scale > 0) host.style.setProperty('--dalayon-preview-scale', String(scale));
@@ -527,8 +543,8 @@ export function installPreviewToolbar(cms: TinaCMS) {
 
   function updateMode() {
     if (host) {
-      host.dataset.dalayonPreviewViewport = mode.value;
-      if (mode.width) host.style.setProperty('--dalayon-preview-width', `${mode.width}px`);
+      host.dataset.dalayonPreviewViewport = isAppPage() ? 'desktop' : mode.value;
+      if (mode.width && !isAppPage()) host.style.setProperty('--dalayon-preview-width', `${mode.width}px`);
       else host.style.removeProperty('--dalayon-preview-width');
       fitPreview();
     }

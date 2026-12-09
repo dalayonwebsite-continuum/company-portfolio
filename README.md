@@ -196,7 +196,13 @@ The homepage form saves signups under **Netlify → Forms → newsletter**. Veri
 
 1. Enable Netlify Forms detection before building. Set `KLAVIYO_LIST_ID` and save `KLAVIYO_PRIVATE_API_KEY` as a secret available to production Netlify Functions. The key needs read and write access to Lists, Profiles, and Subscriptions.
 2. After publishing, submit the homepage form using a new address you control. Check **Netlify → Forms → newsletter**, open the opt-in email, then find that address under **Klaviyo → Audience → Lists & segments → Email List → Members**.
-3. If the entry appears in Netlify but no confirmation arrives, check spam and the `submission-created` function logs. The function keeps existing unsubscribe and suppression records in place. [Netlify Forms events](https://docs.netlify.com/build/functions/trigger-on-events/) · [Klaviyo API consent](https://developers.klaviyo.com/en/docs/collect_email_and_sms_consent_via_api)
+3. If the entry appears in Netlify but no confirmation arrives, check spam and the `submission-created` function logs. The function keeps existing unsubscribe and suppression records in place. [Netlify Forms events](https://docs.netlify.com/build/functions/trigger-on-events/), [Klaviyo API consent](https://developers.klaviyo.com/en/docs/collect_email_and_sms_consent_via_api)
+
+## Open Apps in TinaCMS
+
+Open the navigation menu and choose **Apps → Klaviyo**. Use **Open homepage editor** to edit the **Email signup** section. Use the Klaviyo links to manage the newsletter audience, campaigns, and flows in Klaviyo.
+
+Open the signed-in editor for a deploy that includes the dashboard and choose **Check list access** to confirm the expected list name. The check reads `KLAVIYO_LIST_ID` and `KLAVIYO_PRIVATE_API_KEY` from Netlify Functions and requires Klaviyo’s **lists:read** permission. Use the signup test to verify form delivery and double opt-in. [Newsletter signups](#newsletter-signups), [Klaviyo list API](https://developers.klaviyo.com/en/reference/get_list), [Netlify function environment variables](https://docs.netlify.com/build/functions/environment-variables/)
 
 ## Contact form submissions
 
