@@ -40,15 +40,20 @@ const phonePattern = String.raw`(?:\s*\+)?[\s\(\).\-]*(?:\p{Nd}[\s\(\).\-]*)+(?:
   <form class="contact-form" data-width={form?.width} aria-labelledby={hasHeading ? fieldPrefix + '-heading' : undefined}
     aria-label={hasHeading ? undefined : 'Contact form'}
     data-tina-field={tinaField(section, 'form') || undefined} {...submission}>
-    {!preview && <div hidden><label>Leave this blank <input name="bot-field" /></label></div>}
+    {!preview && (
+      <>
+        <input type="hidden" name="subject" value="Contact Inquiry" />
+        <div hidden><label>Leave this blank <input name="bot-field" /></label></div>
+      </>
+    )}
     <div class="contact-form__row">
       <div class="contact-form__field">
         <label for={fieldPrefix + '-name'}>Name</label>
-        <input id={fieldPrefix + '-name'} name="name" autocomplete="name" />
+        <input id={fieldPrefix + '-name'} name="name" autocomplete="name" placeholder="Your name" />
       </div>
       <div class="contact-form__field">
         <label for={fieldPrefix + '-email'}>Email <span aria-hidden="true">*</span></label>
-        <input id={fieldPrefix + '-email'} type="email" name="email" autocomplete="email" required />
+        <input id={fieldPrefix + '-email'} type="email" name="email" autocomplete="email" placeholder="you@example.com" required />
       </div>
     </div>
     {form?.showPhone !== false && (
@@ -62,7 +67,7 @@ const phonePattern = String.raw`(?:\s*\+)?[\s\(\).\-]*(?:\p{Nd}[\s\(\).\-]*)+(?:
     )}
     <div class="contact-form__field">
       <label for={fieldPrefix + '-message'}>Message <span aria-hidden="true">*</span></label>
-      <textarea id={fieldPrefix + '-message'} name="message" rows="6" required></textarea>
+      <textarea id={fieldPrefix + '-message'} name="message" rows="6" placeholder="How can we help?" required></textarea>
     </div>
     <button class:list={['button', 'form-feedback__submit', { 'button-secondary': form?.submitStyle === 'secondary' }]}
       type="submit"><span class="form-feedback__label">{submitLabel}</span></button>

@@ -99,6 +99,16 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-10 — Add contact form placeholders
+
+- Added **Your name**, **you@example.com**, and **How can we help?** as hints in the Name, Email, and Message fields. The phone field continues to show a number example for the selected country.
+- Verified the hints, required fields, Philippines **+63** example, and a simulated submission in the built homepage at desktop and 390 px widths. The Astro type check and static build passed. Review the placeholders on the next hosted deploy.
+
+### 2026-12-10 — Include the visitor’s email in contact inquiry subjects
+
+- The contact form submits `Contact Inquiry (visitor@example.com)` as the Netlify notification subject. Updated the DALAYON Gmail filter to match **Contact Inquiry** from Netlify’s form notification address. Gmail preview matched the two earlier inquiries, and the saved rule applies the **Contact Inquiry** label. [DALAYON Gmail filters](https://mail.google.com/mail/u/0/#settings/filters)
+- The Astro type check and static build passed. Verified the submitted subject in Chrome against a simulated Netlify endpoint, including plus-addresses and retry with a changed email. Verify the delivered subject and Gmail label with one contact inquiry on the next hosted deploy.
+
 ### 2026-12-10 — Use the pointer cursor on site buttons
 
 - Enabled site buttons, button links, and disclosure controls share a pointer cursor. Forms still show a wait cursor during submission, and unavailable carousel arrows show the default cursor.

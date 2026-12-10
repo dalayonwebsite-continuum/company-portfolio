@@ -54,6 +54,9 @@ const { id, title, description, errorMessage, variant } = Astro.props;
       if (typeof value === 'string') body.append(key, value);
     }
     body.set('form-name', formName);
+    const subject = body.get('subject');
+    const email = body.get('email');
+    if (subject && email) body.set('subject', `${subject} (${email})`);
 
     const fields = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
       'input:not([type="hidden"]):not([readonly]), textarea:not([readonly])',

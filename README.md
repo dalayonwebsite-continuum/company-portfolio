@@ -224,6 +224,8 @@ When connecting the GitHub repository to the intended Netlify project:
 2. After deployment, send one clearly labeled test inquiry from the hosted homepage. Confirm the thank-you popup appears without changing the page, then check that the message is listed under **Forms → contact**.
 3. DALAYON's `contact` notification sends email copies to `dalayonwebsite@gmail.com`. To change the recipient, open **Forms → Notifications**, edit the contact rule, and check delivery with a test inquiry. [Netlify notification settings](https://app.netlify.com/projects/dalayon-website-continuum/manage/forms/notifications), [Netlify form notifications](https://docs.netlify.com/manage/forms/notifications/)
 
+The contact form supplies the notification subject as `Contact Inquiry (visitor@example.com)`. Its hidden `subject` field overrides the dashboard subject. Gmail applies the **Contact Inquiry** label to Netlify notifications whose subject contains **Contact Inquiry**. [Netlify subject settings](https://docs.netlify.com/manage/forms/notifications/#customize-the-email-subject-line)
+
 ## Build and publish
 
 ### Developer build checks
