@@ -22,8 +22,7 @@ const field = tinaField(section) || undefined;
 const preview = editorPreview || Boolean(field) || import.meta.env.DEV;
 const submission = staticFormAttributes('newsletter', Astro.url.pathname, sectionIndex, primary);
 const formAttributes = preview ? { method: 'dialog', 'data-form-preview': '' } as const : submission;
-const confirmationDescription = submission.name === 'newsletter'
-  ? 'If you’re new to the list, check your inbox to confirm your subscription.' : undefined;
+const connectsToKlaviyo = submission.name === 'newsletter';
 const id = 'newsletter-email-' + sectionIndex;
 const buttonLabel = section.buttonLabel?.trim() || 'Subscribe';
 const arrow = signup?.buttonDisplay === 'arrow';
@@ -61,6 +60,7 @@ function measure(value: number | null | undefined, min: number, max: number, uni
     aria-label={hasHeading ? undefined : 'Email signup'}
     data-tina-field={tinaField(section, 'signup') || undefined} {...formAttributes}>
     {!preview && <div hidden><label>Leave this blank <input name="bot-field" /></label></div>}
+    {!preview && connectsToKlaviyo && <input type="hidden" name="signup-attempt" />}
     <div class="newsletter-form__fields">
       <label class="visually-hidden" for={id}>Email address</label>
       <input id={id} type="email" name="email" autocomplete="email" placeholder={signup?.placeholder?.trim() || 'Email address'} required />
@@ -78,8 +78,9 @@ function measure(value: number | null | undefined, min: number, max: number, uni
       </button>
     </div>
     <NetlifyFormFeedback id={id + '-confirmation'}
-      title={preview ? 'Newsletter signup preview' : 'Thank you for subscribing to our newsletter!'}
-      description={preview ? 'Test signup complete. Use the hosted homepage to test email delivery.' : confirmationDescription}
+      title={preview ? 'Newsletter signup preview' : connectsToKlaviyo ? 'Check your email to confirm' : 'Thank you for subscribing to our newsletter!'}
+      description={preview ? 'Test signup complete. Use the hosted homepage to test email delivery.'
+        : connectsToKlaviyo ? 'Open the confirmation email and click the link to finish subscribing to our newsletter.' : undefined}
       errorMessage="We couldn’t confirm your signup. Please try again." />
   </form>
 </section>

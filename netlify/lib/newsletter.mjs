@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { getStore } from '@netlify/blobs';
 
 const api = 'https://a.klaviyo.com/api/';
@@ -6,6 +7,11 @@ const api = 'https://a.klaviyo.com/api/';
 export function newsletterEmail(value) {
   const email = typeof value === 'string' ? value.trim().toLowerCase() : '';
   return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : undefined;
+}
+
+export function newsletterAttemptId(value) {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
+    ? value : undefined;
 }
 
 export function newsletterSettings() {
@@ -41,7 +47,7 @@ async function klaviyoRecords(path, filters, headers) {
   return result.data;
 }
 
-export async function newsletterStatus(email, { listId, headers, requests }) {
+async function newsletterMembership(email, { listId, headers }) {
   const filter = `equals(email,${JSON.stringify(email)})`;
   const [profiles, members] = await Promise.all([
     klaviyoRecords('profiles/', { filter, 'additional-fields[profile]': 'subscriptions' }, headers),
@@ -63,19 +69,47 @@ export async function newsletterStatus(email, { listId, headers, requests }) {
 
   if (members.length > 0) return hasEmailConsent && !unavailable ? 'subscribed' : 'registered';
   if (unavailable) return 'unavailable';
-  const request = await requests.get(requestKey(email, listId));
-  if (request === null) return 'new';
-  return request === 'requested' ? 'pending' : 'processing';
 }
 
-export async function forwardNewsletterSignup(email, settings) {
-  const status = await newsletterStatus(email, settings);
-  if (status !== 'new') return status;
+function savedRequestStatus(value) {
+  if (!value || value === 'failed') return 'new';
+  return value === 'requested' ? 'pending' : 'processing';
+}
+
+export async function newsletterStatus(email, settings) {
+  const membership = await newsletterMembership(email, settings);
+  if (membership) return membership;
+  return savedRequestStatus(await settings.requests.get(requestKey(email, settings.listId)));
+}
+
+export async function waitForNewsletterRequest(email, attemptId, settings, signal) {
+  const key = requestKey(email, settings.listId);
+  // Netlify triggers the verification event independently of the form's HTTP response.
+  for (const interval of [0, 400, 800, 1600, 3200, 4000]) {
+    if (interval) await delay(interval, undefined, { signal });
+    const entry = await settings.requests.getWithMetadata(key);
+    if (entry?.data === 'requested') return entry.metadata?.attemptId === attemptId ? 'requested' : 'pending';
+    if (entry?.data === 'failed' && entry.metadata?.attemptId === attemptId) return 'failed';
+  }
+
+  return await newsletterMembership(email, settings) ?? 'processing';
+}
+
+export async function forwardNewsletterSignup(email, settings, attemptId) {
+  const membership = await newsletterMembership(email, settings);
+  if (membership) return membership;
 
   const { listId, headers, requests } = settings;
   const key = requestKey(email, listId);
+  const previous = await requests.getWithMetadata(key);
+  const status = savedRequestStatus(previous?.data);
+  if (status !== 'new') return status;
+  if (previous && !previous.etag) throw new Error('Could not safely retry the newsletter request.');
+
   // Claim the request before contacting Klaviyo so concurrent form events can send only once.
-  const claim = await requests.set(key, 'processing', { onlyIfNew: true });
+  const metadata = { attemptId: attemptId ?? null };
+  const condition = previous ? { onlyIfMatch: previous.etag } : { onlyIfNew: true };
+  const claim = await requests.set(key, 'processing', { ...condition, metadata });
   if (!claim.modified) return 'processing';
 
   const response = await callKlaviyo(new URL('profile-subscription-bulk-create-jobs/', api), {
@@ -98,13 +132,15 @@ export async function forwardNewsletterSignup(email, settings) {
     }),
   });
   if (response.status === 202) {
-    const { modified } = await requests.set(key, 'requested', { onlyIfMatch: claim.etag });
+    const { modified } = await requests.set(key, 'requested', { onlyIfMatch: claim.etag, metadata });
     if (!modified) throw new Error('Could not record the accepted Klaviyo newsletter request.');
     return 'requested';
   }
 
-  // Release only definite rejections. A timeout or server error may have queued the email.
-  if ([400, 401, 403, 404, 422, 429].includes(response.status)) await requests.delete(key);
+  // Allow a retry only after a definite rejection. A timeout or server error may have queued the email.
+  if ([400, 401, 403, 404, 422, 429].includes(response.status)) {
+    await requests.set(key, 'failed', { onlyIfMatch: claim.etag, metadata });
+  }
   throw new Error(`Klaviyo newsletter signup returned HTTP ${response.status}.`);
 }
 

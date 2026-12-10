@@ -25,29 +25,51 @@ const { id, title, description, errorMessage, variant } = Astro.props;
 
 <script>
   const newsletterNotices = {
-    subscribed: ['You’re already subscribed', 'This email address is already on our newsletter list.'],
+    subscribed: ['You’re already subscribed', 'Thanks for supporting our newsletter.'],
     registered: ['This email is already registered', 'This email address is already on our newsletter list.'],
     pending: ['We’ve already sent you a confirmation email', 'Check your inbox or spam folder and click the link to finish subscribing to our newsletter.'],
     processing: ['We’re processing your signup', 'Check your inbox for a confirmation email.'],
     unavailable: ['We couldn’t subscribe this address', 'Please try a different email address.'],
   } as const;
 
-  async function checkNewsletter(email: string | null, signal: AbortSignal) {
+  async function requestNewsletterStatus(email: string | null, signal: AbortSignal, attemptId?: string) {
     const response = await fetch('/.netlify/functions/newsletter-status', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, attemptId }),
       signal,
     });
     if (!response.ok) throw new Error('Newsletter lookup failed');
 
     const { status }: { status?: unknown } = await response.json();
-    if (status === 'new') return;
+    return status;
+  }
+
+  function newsletterNotice(status: unknown) {
     if (status === 'subscribed' || status === 'registered' || status === 'pending'
       || status === 'processing' || status === 'unavailable') {
       return newsletterNotices[status];
     }
-    throw new Error('Unknown newsletter status');
+    throw new Error('Newsletter confirmation could not be requested');
+  }
+
+  async function postForm(body: URLSearchParams, signal: AbortSignal) {
+    const response = await fetch('/', { method: 'POST', body, signal });
+    if (!response.ok) throw new Error('Form submission failed');
+  }
+
+  async function submitNewsletter(body: URLSearchParams, status: HTMLElement, signal: AbortSignal) {
+    const email = body.get('email');
+    const existing = await requestNewsletterStatus(email, signal);
+    if (existing !== 'new') return newsletterNotice(existing);
+
+    const attemptId = crypto.randomUUID();
+    body.set('signup-attempt', attemptId);
+    status.textContent = 'Requesting your confirmation email…';
+    await postForm(body, signal);
+
+    const result = await requestNewsletterStatus(email, signal, attemptId).catch(() => 'processing');
+    if (result !== 'requested') return newsletterNotice(result);
   }
 
   document.addEventListener('click', ({ target }) => {
@@ -83,19 +105,22 @@ const { id, title, description, errorMessage, variant } = Astro.props;
     const subject = body.get('subject');
     const email = body.get('email');
     if (subject && email) body.set('subject', `${subject} (${email})`);
+    const newsletter = formName === 'newsletter' && !body.get('bot-field');
 
     const fields = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
       'input:not([type="hidden"]):not([readonly]), textarea:not([readonly])',
     );
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 20000);
+    const timeout = window.setTimeout(() => controller.abort(), newsletter ? 35000 : 20000);
     submit.setAttribute('aria-disabled', 'true');
     fields.forEach((field) => { field.readOnly = true; });
-    status.textContent = 'Submitting…';
+    status.textContent = newsletter ? 'Checking your email…' : 'Submitting…';
 
     try {
-      const notice = formName === 'newsletter' && !body.get('bot-field')
-        ? await checkNewsletter(email, controller.signal) : undefined;
+      let notice;
+      if (newsletter) notice = await submitNewsletter(body, status, controller.signal);
+      else await postForm(body, controller.signal);
+
       if (notice) {
         const heading = dialog.querySelector('h2');
         const description = dialog.querySelector('p');
@@ -107,9 +132,6 @@ const { id, title, description, errorMessage, variant } = Astro.props;
           heading.textContent = previousHeading;
           description.textContent = previousDescription;
         }, { once: true });
-      } else {
-        const response = await fetch('/', { method: 'POST', body, signal: controller.signal });
-        if (!response.ok) throw new Error('Form submission failed');
       }
 
       form.reset();

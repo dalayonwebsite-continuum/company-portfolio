@@ -99,6 +99,11 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-10 — Wait for the newsletter confirmation request
+
+- The homepage keeps the loader visible while it checks Email List membership and processes new signups. Netlify records the verified submission, then the page waits for the result of its Klaviyo request before showing **Check your email to confirm**. Pending and confirmed addresses get their own messages without another confirmation request. A definite rejection keeps the address available for retry. An uncertain result continues to block duplicate requests.
+- Verified the three signup states, a delayed confirmation request, a failed request and retry, concurrent verified events, and an uncertain result in the built site with simulated Netlify and Klaviyo responses. Checked the contact form’s confirmation and subject in the same run. The Astro check, static build, and Netlify function bundle passed. Verify actual opt-in delivery and Email List membership on the next hosted deploy. [Newsletter test steps](README.md#newsletter-signups)
+
 ### 2026-12-10 — Prevent repeat newsletter confirmation requests
 
 - The homepage checks Klaviyo’s **Email List** before posting a signup. Confirmed subscribers see **You’re already subscribed**, other list members see **This email is already registered**, and people waiting to opt in see **We’ve already sent you a confirmation email** after Klaviyo accepts their request. The popup asks them to check their inbox or spam folder and click the confirmation link. The verified submission function rechecks Klaviyo and uses an atomic Netlify Blobs write to send at most one request for concurrent signups.

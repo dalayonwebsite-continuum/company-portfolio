@@ -1,4 +1,4 @@
-import { newsletterEmail, newsletterSettings, newsletterStatus } from '../lib/newsletter.mjs';
+import { newsletterAttemptId, newsletterEmail, newsletterSettings, newsletterStatus, waitForNewsletterRequest } from '../lib/newsletter.mjs';
 
 export const config = {
   rateLimit: { windowLimit: 12, windowSize: 60, aggregateBy: ['ip'] },
@@ -9,10 +9,13 @@ export default async function checkNewsletterStatus(request) {
 
   const data = await request.json().catch(() => null);
   const email = newsletterEmail(data?.email);
-  if (!email) return new Response(null, { status: 400 });
+  const attemptId = newsletterAttemptId(data?.attemptId);
+  if (!email || (data.attemptId !== undefined && !attemptId)) return new Response(null, { status: 400 });
 
   try {
-    const status = await newsletterStatus(email, newsletterSettings());
+    const settings = newsletterSettings();
+    const status = attemptId ? await waitForNewsletterRequest(email, attemptId, settings, request.signal)
+      : await newsletterStatus(email, settings);
     return Response.json({ status }, { headers: { 'Cache-Control': 'no-store' } });
   } catch {
     console.warn('Newsletter signup status lookup failed.');
