@@ -27,7 +27,7 @@ const { id, title, description, errorMessage, variant } = Astro.props;
   const newsletterNotices = {
     subscribed: ['You’re already subscribed', 'Thanks for supporting our newsletter.'],
     registered: ['This email is already registered', 'This email address is already on our newsletter list.'],
-    pending: ['We’ve already sent you a confirmation email', 'Check your inbox or spam folder and click the link to finish subscribing to our newsletter.'],
+    pending: ['You’ve already signed up', 'Check your inbox or spam folder for the confirmation email and click the link to finish subscribing.'],
     processing: ['We’re processing your signup', 'Check your inbox for a confirmation email.'],
     unavailable: ['We couldn’t subscribe this address', 'Please try a different email address.'],
   } as const;
@@ -36,13 +36,13 @@ const { id, title, description, errorMessage, variant } = Astro.props;
     const response = await fetch('/.netlify/functions/newsletter-status', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, attemptId }),
+      body: JSON.stringify(attemptId ? { email, attemptId } : { email, reserve: true }),
       signal,
     });
     if (!response.ok) throw new Error('Newsletter lookup failed');
 
-    const { status }: { status?: unknown } = await response.json();
-    return status;
+    const result: { status?: unknown; attemptId?: unknown } = await response.json();
+    return result;
   }
 
   function newsletterNotice(status: unknown) {
@@ -60,15 +60,16 @@ const { id, title, description, errorMessage, variant } = Astro.props;
 
   async function submitNewsletter(body: URLSearchParams, status: HTMLElement, signal: AbortSignal) {
     const email = body.get('email');
-    const existing = await requestNewsletterStatus(email, signal);
+    const { status: existing, attemptId } = await requestNewsletterStatus(email, signal);
+    if (existing === 'requested') return;
     if (existing !== 'new') return newsletterNotice(existing);
+    if (typeof attemptId !== 'string') throw new Error('Missing newsletter reservation');
 
-    const attemptId = crypto.randomUUID();
     body.set('signup-attempt', attemptId);
     status.textContent = 'Requesting your confirmation email…';
     await postForm(body, signal);
 
-    const result = await requestNewsletterStatus(email, signal, attemptId).catch(() => 'processing');
+    const { status: result } = await requestNewsletterStatus(email, signal, attemptId).catch(() => ({ status: 'processing' }));
     if (result !== 'requested') return newsletterNotice(result);
   }
 

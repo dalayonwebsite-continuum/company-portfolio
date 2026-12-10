@@ -99,6 +99,12 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-10 — Block duplicate newsletter entries before capture
+
+- DALAYON’s Netlify logs show the published `submission-created` handler accepted both requests from the two test entries submitted on the Ready deploy. Saved the verified historical signup in `NEWSLETTER_PREVIOUS_CONFIRMATIONS` for the next build.
+- The homepage reserves each normalized email before posting to Forms. A repeat while awaiting opt-in shows **You’ve already signed up** and asks the visitor to check their inbox or spam. The stored reservation also covers simultaneous submissions and immediate repeats on a Ready deploy. A definite Klaviyo rejection can retry confirmation using the same verified entry.
+- Checked duplicate submissions across desktop and mobile Chrome tabs, case variants, the seeded historical signup, a Ready deploy with an older published event handler, and Klaviyo errors with simulated services. The contact form, Astro check, static build, and Netlify function bundle passed. Verify the Forms count on the next Ready deploy and the complete email flow after publishing. [Newsletter test steps](README.md#newsletter-signups)
+
 ### 2026-12-10 — Wait for the newsletter confirmation request
 
 - The homepage keeps the loader visible while it checks Email List membership and processes new signups. Netlify records the verified submission, then the page waits for the result of its Klaviyo request before showing **Check your email to confirm**. Pending and confirmed addresses get their own messages without another confirmation request. A definite rejection keeps the address available for retry. An uncertain result continues to block duplicate requests.
