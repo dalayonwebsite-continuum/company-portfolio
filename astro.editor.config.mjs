@@ -8,6 +8,7 @@ import sirv from 'sirv';
 import { cp } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { editorContentUpdates } from './src/editor/content-updates.mjs';
+import { websiteActivityEditorRoute } from './src/lib/editor-pages.ts';
 import publicConfig from './astro.config.mjs';
 
 const hosted = process.env.DALAYON_HOSTED_EDITOR === '1';
@@ -27,6 +28,7 @@ export default defineConfig({
           injectRoute({ pattern: '/_cms/settings', entrypoint: './src/editor/SettingsPreview.astro' });
           injectRoute({ pattern: '/_cms/apps/klaviyo', entrypoint: './src/editor/KlaviyoApp.astro' });
           injectRoute({ pattern: '/_cms/apps/klaviyo/status', entrypoint: './src/editor/klaviyo-status.ts' });
+          injectRoute({ pattern: websiteActivityEditorRoute, entrypoint: './src/editor/WebsiteActivity.astro' });
           injectRoute({ pattern: '/_cms/pages/[slug]', entrypoint: './src/editor/SitePagePreview.astro' });
           injectRoute({ pattern: '/_cms/work', entrypoint: './src/editor/WorkPreview.astro' });
           injectRoute({ pattern: '/_cms/page-options', entrypoint: './src/editor/page-options.ts' });

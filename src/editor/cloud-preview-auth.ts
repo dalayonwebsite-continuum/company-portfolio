@@ -26,3 +26,9 @@ export async function getPreviewUser(authorization: string | undefined) {
 export async function canPreview(authorization: string | undefined) {
   return Boolean(await getPreviewUser(authorization));
 }
+
+export function isEditorProjectAdmin(user: TinaCloudUser | undefined) {
+  const ownerId = process.env.TINA_FOLDER_OWNER_ID?.trim();
+  // TinaCloud can return the verified owner ID without a role.
+  return Boolean(user && (user.role === 'admin' || (ownerId && user.id === ownerId)));
+}

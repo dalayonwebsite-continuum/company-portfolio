@@ -17,7 +17,7 @@ const { Content } = await render(post);
 ---
 
 <Layout page={post.data} includeSiteName>
-  <main>
+  <main id="site-main" tabindex="-1">
     <HomeSections data={{ ...post.data, sections: post.data.sections ?? defaultStorySections }} showTitle>
       <ArticleStory entry={post.data} collection="blog" slot="story">
         <Content />

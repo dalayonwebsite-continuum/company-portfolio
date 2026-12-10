@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { articleDirectories, isProjectFolderMarker, validProjectFolderName } from '../lib/editor-pages';
 import { getCloudPageOptions, publishedPath } from './cloud-page-options';
-import { getPreviewUser, previewCookie } from './cloud-preview-auth';
+import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
 
 export const prerender = false;
 
@@ -134,9 +134,7 @@ export const POST: APIRoute = async ({ request, url, cookies }) => {
   if (!user) {
     return Response.json({ error: 'Sign in to the TinaCloud editor to manage folders online.' }, { status: 401 });
   }
-  const ownerId = process.env.TINA_FOLDER_OWNER_ID?.trim();
-  // TinaCloud's current sign-in response can include a verified ID without a role.
-  if (user.role !== 'admin' && (!ownerId || user.id !== ownerId)) {
+  if (!isEditorProjectAdmin(user)) {
     return Response.json({ error: 'Online folder actions require a TinaCloud project admin or the owner configured in Netlify.' }, { status: 403 });
   }
   const editorBranch = cookies.get('x-branch')?.value;

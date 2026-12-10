@@ -21,6 +21,7 @@
         "autoRotate": true,
         "hideArrows": true
       },
+      "hidden": true,
       "_template": "announcement"
     },
     {
@@ -31,11 +32,16 @@
       "links": [
         {
           "label": "Work",
-          "href": "/work/"
+          "href": "/work/",
+          "hidden": true
         },
         {
           "label": "Home",
           "href": "/"
+        },
+        {
+          "label": "Contact",
+          "href": "/#contact"
         }
       ],
       "_template": "header"

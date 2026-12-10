@@ -46,7 +46,7 @@ Astro.response.headers.set('Cache-Control', 'no-store');
 
 <Layout page={missing ? { title: 'Page not found' } : data} includeSiteName={kind !== 'home'} savedPreview
   settings={cloudSettings} header={cloudPage?.data.headerGroup} footer={cloudPage?.data.footerGroup}>
-  <main data-standalone-preview>
+  <main id="site-main" tabindex="-1" data-standalone-preview>
     {missing && <div class="section"><h1>Page not found</h1></div>}
     {article && collection && Content && (
       <HomeSections data={{ ...article.data, sections: article.data.sections ?? defaultStorySections }} showTitle>

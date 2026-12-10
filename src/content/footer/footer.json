@@ -10,15 +10,18 @@
           "links": [
             {
               "label": "Work",
-              "href": "/work/"
+              "href": "/work/",
+              "hidden": true
             },
             {
               "label": "Services",
-              "href": "/services/"
+              "href": "/services/",
+              "hidden": true
             },
             {
               "label": "Blog",
-              "href": "/blog/"
+              "href": "/blog/",
+              "hidden": true
             }
           ],
           "heading": "Explore\n",
@@ -26,6 +29,7 @@
         },
         {
           "heading": "Contact\n",
+          "href": "/#contact",
           "_template": "contact"
         }
       ],

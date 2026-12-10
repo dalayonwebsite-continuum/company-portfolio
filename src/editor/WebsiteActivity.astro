@@ -1,0 +1,142 @@
+---
+import { submissionsEditorApp } from '../lib/editor-pages';
+import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
+import { getContactActivity, getNewsletterActivity } from './website-activity';
+
+export const prerender = false;
+
+const views = [
+  { id: 'newsletter', label: 'Newsletter Subscribers', provider: 'Open Klaviyo', url: 'https://www.klaviyo.com/lists' },
+  { id: 'contacts', label: 'Contact Inquiries', provider: 'Open Netlify Forms', url: 'https://app.netlify.com/projects/dalayon-website-continuum/manage/forms' },
+] as const;
+const view = Astro.url.searchParams.get('tab') === 'contacts' ? views[1] : views[0];
+const contacts = view.id === 'contacts';
+const position = Astro.url.searchParams.get(contacts ? 'page' : 'cursor');
+const local = import.meta.env.DEV;
+const session = Astro.cookies.get(previewCookie)?.value;
+const user = !local && session ? await getPreviewUser(`Bearer ${session}`) : undefined;
+const authorized = isEditorProjectAdmin(user);
+
+Astro.response.headers.set('Cache-Control', 'private, no-store, no-transform');
+Astro.response.headers.set('Content-Security-Policy', "frame-ancestors 'self'");
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+if (!local && !authorized) Astro.response.status = user ? 403 : 401;
+
+const data = authorized ? await (contacts ? getContactActivity(position) : getNewsletterActivity(position)) : undefined;
+const notice = local ? 'Live subscriber and inquiry records are available in the hosted TinaCMS editor.'
+  : !user ? 'Sign in to the TinaCloud editor to view submissions.'
+    : !authorized ? 'Submissions is available to the project owner and TinaCloud admins.'
+      : data?.notice;
+const emptyMessage = contacts ? 'No verified contact inquiries on this page.' : 'No confirmed subscribers on this page.';
+const dateFormat = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' });
+
+function pageHref(tab: typeof view.id, value?: string) {
+  const params = new URLSearchParams({ tab });
+  if (value) params.set(tab === 'contacts' ? 'page' : 'cursor', value);
+  return submissionsEditorApp.url + '?' + params;
+}
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{submissionsEditorApp.label} | DALAYON Apps</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>{submissionsEditorApp.label}</h1>
+        <a class="button" href={view.url} target="_blank" rel="noopener noreferrer">{view.provider}</a>
+      </header>
+
+      <nav class="tabs" aria-label="Submission views">
+        {views.map((tab) => (
+          <a href={pageHref(tab.id)} aria-current={tab.id === view.id ? 'page' : undefined}>{tab.label}</a>
+        ))}
+      </nav>
+
+      <section aria-labelledby="activity-title">
+        <h2 id="activity-title" class="sr-only">{view.label}</h2>
+        {notice ? <p class="notice">{notice}</p> : data?.records.length ? (
+          <div class="table-container" role="region" aria-labelledby="activity-title" tabindex="0">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{contacts ? 'Sender' : 'Subscriber'}</th>
+                  <th scope="col">{contacts ? 'Received' : 'Joined list'}</th>
+                  {contacts && <th scope="col">Message</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {data.records.map((record) => (
+                  <tr>
+                    <td>
+                      <strong>{record.name || record.email || 'Name unavailable'}</strong>
+                      {record.name && record.email && <span class="secondary">{record.email}</span>}
+                      {record.phone && <span class="secondary">{record.phone}</span>}
+                    </td>
+                    <td>{record.date ? <time datetime={record.date}>{dateFormat.format(new Date(record.date))}</time> : '—'}</td>
+                    {contacts && <td>{record.message ? (
+                      <details>
+                        <summary>Read message</summary>
+                        <p class="message">{record.message}</p>
+                      </details>
+                    ) : 'No message'}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p class="notice">{emptyMessage}</p>}
+
+        {!notice && (data?.previous || data?.next || position) && (
+          <nav class="pagination" aria-label="Submission pages">
+            {data?.previous ? <a class="button" href={pageHref(view.id, data.previous)}>Previous page</a>
+              : position && <a class="button" href={pageHref(view.id)}>First page</a>}
+            {data?.next && <a class="button" href={pageHref(view.id, data.next)}>Next page</a>}
+          </nav>
+        )}
+      </section>
+    </main>
+  </body>
+</html>
+
+<style>
+  :global(html) {
+    background: #f8f9fc;
+    color: #16243b;
+    font: 14px/1.55 system-ui, sans-serif;
+  }
+  :global(body) { margin: 0; }
+  main { max-width: 960px; margin-inline: auto; padding: clamp(18px, 4vw, 44px); }
+  header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 18px; justify-content: space-between; }
+  h1 { font-size: clamp(1.85rem, 5vw, 2.5rem); line-height: 1.15; letter-spacing: -.025em; margin: 0; }
+  .button {
+    display: inline-flex; align-items: center; width: fit-content; box-sizing: border-box;
+    min-height: 40px; padding: 7px 12px; border: 1px solid #cbd5e4;
+    border-radius: 7px; background: #fff; color: #244f8f; font-weight: 600; text-decoration: none;
+  }
+  .button:hover { background: #eef4fc; }
+  .tabs { display: flex; gap: 4px 14px; flex-wrap: wrap; border-bottom: 1px solid #cbd5e4; margin-top: 22px; }
+  .tabs a { padding: 10px 7px; border-bottom: 3px solid transparent; color: #43516a; font-weight: 600; text-decoration: none; }
+  .tabs a:hover { color: #244f8f; background: #eef4fc; }
+  .tabs a[aria-current="page"] { color: #244f8f; border-bottom-color: #25568e; }
+  section { margin-top: 16px; }
+  .notice, .table-container { background: #fff; border: 1px solid #d9dfe9; border-radius: 12px; }
+  .notice { margin: 0; padding: 16px; color: #43516a; }
+  .table-container { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: 11px clamp(9px, 3vw, 18px); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+  th { background: #edf2f8; color: #26364f; }
+  td { border-top: 1px solid #e4e9f1; }
+  .secondary { display: block; color: #505d71; }
+  summary { width: fit-content; color: #244f8f; cursor: pointer; }
+  .message { white-space: pre-wrap; margin: 5px 0 0; max-width: 44ch; }
+  .pagination { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  :is(a, summary, .table-container):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+</style>

@@ -1,8 +1,10 @@
 import { articleCategoryKey, filterArticleCategories } from './article-categories';
 import type { EditorPage } from './editor-pages';
+import { getMarqueeIcon } from './marquee';
 import { copyText } from './rich-copy';
 import { sectionImagePath } from './section-media';
-import { internalLinkPath, isExternalSiteLink } from './site-links';
+import { getSectionType, type SectionType } from './page-sections';
+import { internalLinkPath, isExternalSiteLink, isInternalSiteLink } from './site-links';
 import { getSectionVideo, type SectionVideo } from './video-media';
 
 type Content = Record<string, unknown>;
@@ -34,33 +36,51 @@ function hasCopy(node: Content, fields: string[]) {
 function hasCardContent(node: Content) {
   return hasCopy(node, ['heading', 'body', 'eyebrow', 'supportingText']) ||
     image(node.image) || image(node.mobileImage) ||
-    Boolean(copyText(node.buttonLabel) && copyText(node.primaryHref));
+    hasLinkedAction(node, 'buttonLabel', 'primaryHref');
 }
 
-function emptySection(section: Content, document: Content): string | undefined {
-  switch (section._template) {
+function hasLinkedAction(node: Content, labelField: string, hrefField: string) {
+  const href = copyText(node[hrefField]);
+  return Boolean(copyText(node[labelField]) && (isInternalSiteLink(href) || isExternalSiteLink(href)));
+}
+
+export function getIncompleteSectionMessage(value: unknown, page?: unknown): string | undefined {
+  const section = record(value);
+  switch (getSectionType(section as SectionType)) {
     case 'hero': {
       const media = record(section.media);
-      return hasCardContent(section) || image(media.image) || image(media.mobileImage) ? undefined : 'Add a hero image or text.';
+      const secondary = hasLinkedAction(record(section.buttons), 'secondaryLabel', 'secondaryHref');
+      const legacyButton = copyText(section.buttonLabel) && !copyText(section.primaryHref);
+      return hasCardContent(section) || legacyButton || secondary || image(media.image) || image(media.mobileImage)
+        ? undefined : 'Add a hero image or text.';
     }
-    case 'story': return hasCopy(document, ['body', 'summary']) ? undefined : 'Add the story or summary.';
+    case 'story': return hasCopy(record(page), ['body', 'summary']) ? undefined : 'Add the story or summary.';
     case 'faq': return visibleItems(section.questions).some((item) => copyText(item.question) && copyText(item.answer))
       ? undefined : 'Add a complete question and answer.';
     case 'video': return getSectionVideo(record(section.video) as SectionVideo) ? undefined : 'Add a playable video file or URL.';
-    case 'gallery': return visibleItems(section.photos).some((item) => image(item.image)) ? undefined : 'Add an image to the gallery.';
+    case 'gallery': return visibleItems(section.photos).some((item) => image(item.image) || image(item.mobileImage))
+      ? undefined : 'Add an image to the gallery.';
     case 'multicolumn': return visibleItems(section.columns).some(hasCardContent) ? undefined : 'Add content to a visible column.';
     case 'multirow': return visibleItems(section.rows).some(hasCardContent) ? undefined : 'Add content to a visible row.';
     case 'slideshow': return visibleItems(section.slides).some((item) =>
-      hasCardContent(item) || hasCopy(item, ['text'])) ? undefined : 'Add content or an image to a visible slide.';
-    case 'text': return visibleItems(section.blocks).some((item) =>
-      hasCopy(item, ['heading', 'text']) || Boolean(copyText(item.buttonLabel) && copyText(item.primaryHref))) ||
-      hasCopy(section, ['heading', 'body', 'eyebrow', 'supportingText']) ? undefined : 'Add text or a linked button.';
+      image(item.image) || image(item.mobileImage) || hasCopy(item, ['heading', 'text']) || hasLinkedAction(item, 'buttonLabel', 'href'))
+      ? undefined : 'Add content or an image to a visible slide.';
+    case 'text': {
+      const hasBlocks = Array.isArray(section.blocks)
+        ? visibleItems(section.blocks).some((item) => hasCopy(item, ['heading', 'text']) || hasLinkedAction(item, 'label', 'href'))
+        : hasCopy(section, ['heading', 'body', 'eyebrow', 'supportingText']);
+      return hasBlocks ? undefined : 'Add text or a linked button.';
+    }
     case 'image': return hasCardContent(section) ? undefined : 'Add an image or text.';
-    case 'marquee': return visibleItems(section.marqueeBlocks).some((item) =>
-      item._template === 'logo' || (item._template === 'icon' && (copyText(item.icon) || image(item.image))) ||
-      Boolean(copyText(item.text) || image(item.image))) ||
-      visibleItems(section.marqueeItems).some((item) => image(item.image) || copyText(item.text))
-      ? undefined : 'Add marquee text, a logo, or an icon.';
+    case 'marquee': {
+      const hasBlocks = Array.isArray(section.marqueeBlocks) ? visibleItems(section.marqueeBlocks).some((item) => {
+        const kind = item._template ?? copyText(item.__typename).match(/Blocks(Text|Icon|Logo|Divider)$/)?.[1].toLowerCase();
+        return kind === 'logo' || kind === 'divider' ||
+          (kind === 'icon' && (image(item.image) || getMarqueeIcon(copyText(item.icon) || 'sparkle'))) ||
+          (kind === 'text' && copyText(item.text));
+      }) : visibleItems(section.marqueeItems).some((item) => image(item.image) || copyText(item.text));
+      return hasBlocks ? undefined : 'Add marquee text, a logo, an icon, or a divider.';
+    }
     case 'announcement': return visibleItems(section.messages).some((item) => Boolean(copyText(item.text))) || copyText(section.text)
       ? undefined : 'Add a visible announcement.';
     default: return undefined;
@@ -69,7 +89,7 @@ function emptySection(section: Content, document: Content): string | undefined {
 
 export function hasTemplateContent(value: unknown) {
   const document = record(value);
-  return visibleItems(document.sections).some((section) => !emptySection(section, document));
+  return visibleItems(document.sections).some((section) => !getIncompleteSectionMessage(section, document));
 }
 
 const copyFields = ['title', 'heading', 'eyebrow', 'supportingText', 'text', 'caption', 'body', 'summary', 'label', 'buttonLabel', 'secondaryLabel', 'question', 'answer'];
@@ -90,8 +110,11 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
     const href = copyText(node[hrefField]);
     const label = copyText(node[labelField]);
     const destination = internalLinkPath(href);
-    if (!href && (hrefField !== 'href' || path.includes('.links.') || node._template === 'button') && label) {
+    const slide = /\.slides\.\d+$/.test(path);
+    if (!href && label && (hrefField !== 'href' || path.includes('.links.') || node._template === 'button' || slide)) {
       issues.push({ priority: 'fix', path: path + '.' + hrefField, message: 'Choose a destination for “' + label + '”.' });
+    } else if (!href && slide && node.linkSlide === true) {
+      issues.push({ priority: 'fix', path: path + '.href', message: 'Choose a destination for the clickable slide.' });
     } else if (href && ((destination && published && !published.has(destination)) || (!destination && !isExternalSiteLink(href)))) {
       issues.push({ priority: 'fix', path: path + '.' + hrefField, message: 'Check unavailable link ' + href + '.' });
     } else if (destination && pages?.some((page) => page.publishedUrl === destination && page.path !== activePath && page.hasContent === false)) {
@@ -110,8 +133,14 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
     if (copyText(node.cover) && !copyText(node.coverAlt)) {
       issues.push({ priority: 'review', path: 'coverAlt', asset: copyText(node.cover), message: 'Check cover image alt text. Describe any information the image conveys.' });
     }
-    if (node._template !== 'newsletter') checkLink(node, path, 'buttonLabel', 'primaryHref');
-    checkLink(node, path, 'label', 'href');
+    const slide = /\.slides\.\d+$/.test(path);
+    const type = getSectionType(node as SectionType);
+    if (type === 'hero' && copyText(node.buttonLabel) && !copyText(node.primaryHref)) {
+      checkLink({ ...node, primaryHref: '/work/' }, path, 'buttonLabel', 'primaryHref');
+    } else if (!slide && type !== 'newsletter') {
+      checkLink(node, path, 'buttonLabel', 'primaryHref');
+    }
+    checkLink(node, path, slide ? 'buttonLabel' : 'label', 'href');
     if (node.buttons) checkLink(record(node.buttons), path + '.buttons', 'secondaryLabel', 'secondaryHref');
     if (node.media) inspect(record(node.media), path + '.media');
     if (node.videoCaption) inspect(record(node.videoCaption), path + '.videoCaption');
@@ -122,7 +151,7 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
         if (!value || typeof value !== 'object' || value.hidden) return;
         const itemPath = [path, field, index].filter((part) => part !== '').join('.');
         if (field === 'sections') {
-          const empty = emptySection(value, document);
+          const empty = getIncompleteSectionMessage(value, document);
           if (empty) issues.push({ priority: 'review', path: itemPath, message: empty });
           if (pages && ['work', 'listing', 'posts'].includes(value._template)) {
             const blog = value._template === 'posts';

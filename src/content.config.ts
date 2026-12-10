@@ -169,7 +169,7 @@ const pageSection = z.object({
   email: z.string().nullish(),
   primaryHref: z.string().nullish(),
   ...photo.shape,
-  photos: z.array(photo.nullable()).nullish(),
+  photos: z.array(photo.extend({ mobileImage: z.string().nullish() }).nullable()).nullish(),
   blogCategoryFilter: z.string().nullish(),
   projectCategoryFilter: z.string().nullish(),
   blogCard: z.object({

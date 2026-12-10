@@ -20,6 +20,18 @@ body { margin: 0; }
 
 .site > main { flex: 1 0 auto; min-inline-size: 0; }
 
+.site-skip-link {
+  position: absolute;
+  inset-block-start: 0.75rem;
+  inset-inline-start: 0.75rem;
+  z-index: 15;
+  padding: 0.5rem 0.75rem;
+  background: var(--site-color-background);
+}
+
+.site-skip-link:not(:focus) { clip-path: inset(50%); }
+.site:has(.site-header--sticky) #contact { scroll-margin-block-start: 6rem; }
+
 :where(.page-section, .site-header, .site-footer, .site-announcement, .slideshow__content, .marquee-strip__item, .multicolumn-card, .rich-text-section > :is(h2, .section-copy, .button)) {
   --section-heading-size: var(--section-heading-size-desktop);
   --section-text-size: var(--section-text-size-desktop);

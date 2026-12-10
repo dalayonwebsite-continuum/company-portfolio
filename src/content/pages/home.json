@@ -39,6 +39,7 @@
         "interval": "10",
         "hidePlayPause": true
       },
+      "hidden": true,
       "_template": "slideshow"
     },
     {
@@ -46,7 +47,8 @@
       "heading": "DALAYON\n",
       "body": "Company portfolio\n",
       "supportingText": "",
-      "buttonLabel": "View our work",
+      "buttonLabel": "Get in touch",
+      "primaryHref": "/#contact",
       "_template": "hero"
     },
     {
@@ -54,6 +56,7 @@
       "body": "",
       "eyebrow": "",
       "supportingText": "",
+      "hidden": true,
       "_template": "work"
     },
     {
@@ -70,6 +73,7 @@
       "eyebrow": "",
       "body": "",
       "supportingText": "",
+      "hidden": true,
       "_template": "image"
     },
     {
@@ -90,6 +94,7 @@
         "bottomSpacing": "custom",
         "bottomSpacingPixels": 24
       },
+      "hidden": true,
       "_template": "marquee"
     },
     {
@@ -101,7 +106,7 @@
         "openFirstQuestion": true,
         "showQuestionBorders": true
       },
-      "hidden": false,
+      "hidden": true,
       "_template": "faq"
     },
     {
@@ -113,6 +118,7 @@
         "blogLayout": "grid",
         "projectLimit": 3
       },
+      "hidden": true,
       "_template": "posts"
     },
     {
@@ -120,6 +126,7 @@
       "body": "",
       "eyebrow": "",
       "supportingText": "",
+      "hidden": true,
       "_template": "video"
     },
     {
@@ -131,6 +138,7 @@
         "desktopColumns": "3",
         "mobileColumns": "1"
       },
+      "hidden": true,
       "_template": "multicolumn"
     },
     {
@@ -138,6 +146,7 @@
       "body": "",
       "eyebrow": "",
       "supportingText": "",
+      "hidden": true,
       "_template": "multirow"
     },
     {
@@ -166,6 +175,7 @@
       "layout": {
         "galleryLayout": "carousel"
       },
+      "hidden": true,
       "_template": "gallery"
     },
     {

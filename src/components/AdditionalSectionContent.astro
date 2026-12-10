@@ -12,7 +12,7 @@ const { section } = Astro.props;
 const { layout } = section;
 const editorPreview = Boolean(tinaField(section));
 const questions = (section.questions ?? []).flatMap((item, index) =>
-  item && !item.hidden && (item.question?.trim() || editorPreview) ? [{ item, index }] : []);
+  item && !item.hidden && (editorPreview || (item.question?.trim() && copyText(item.answer))) ? [{ item, index }] : []);
 const displayQuestions = questions.length ? questions : Array.from({ length: editorPreview ? 3 : 0 }, () => null);
 ---
 

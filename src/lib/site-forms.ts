@@ -1,3 +1,7 @@
+export function isEditorFormPreview(pathname: string) {
+  return pathname.startsWith('/_cms/');
+}
+
 export function staticFormAttributes(kind: 'contact' | 'newsletter', pathname: string, index: number, primary: boolean) {
   const pageKey = pathname.split('/').filter(Boolean).join('-');
   return {

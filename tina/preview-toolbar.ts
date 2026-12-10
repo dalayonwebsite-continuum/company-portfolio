@@ -7,7 +7,7 @@ import { attachPreviewInspector } from './preview-inspector';
 import { labelRichTextFields } from './rich-copy';
 import { outlineItemLabel } from './section-outline';
 import { outlineStyles } from './section-outline-styles';
-import { klaviyoEditorRoute } from '../src/lib/editor-pages';
+import { activeEditorApp } from '../src/lib/editor-pages';
 
 const previewModes = [
   { value: 'desktop', label: 'Desktop', width: undefined },
@@ -299,7 +299,7 @@ body:has([data-dalayon-preview-viewport]) :has(> a[href^="https://tina.io/docs/r
   white-space: nowrap;
 }
 
-[data-dalayon-editor-collection="klaviyoApp"][aria-current="page"] { background: #e4effe; color: #244f8f; }
+[data-dalayon-app-route] [data-dalayon-editor-collection][aria-current="page"] { background: #e4effe; color: #244f8f; }
 [data-dalayon-app-navigation] { display: none; }
 [data-dalayon-app-route] [data-dalayon-app-empty] { display: block; padding: 16px; text-align: start; }
 [data-dalayon-app-route] [data-dalayon-app-empty] > p { display: none; }
@@ -386,7 +386,7 @@ export function installPreviewToolbar(cms: TinaCMS) {
   previewLink.append('Open saved preview');
   toolbar.append(previewLink);
 
-  const isAppPage = () => window.location.hash === '#/~' + klaviyoEditorRoute;
+  const isAppPage = () => Boolean(activeEditorApp(window.location.hash));
 
   function updatePreviewLink() {
     previewLink.href = editorTemplateUrl(window.location.hash) + '?standalone';

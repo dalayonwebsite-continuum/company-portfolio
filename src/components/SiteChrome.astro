@@ -16,6 +16,7 @@ const { settings, preview, header = headerGroup, footer = footerGroup } = Astro.
 ---
 
 <div class="site" style={getSiteStyles(settings)}>
+  {!preview && <a class="site-skip-link" href="#site-main">Skip to content</a>}
   <slot name="header"><SiteHeader group={header} settings={settings} preview={preview} /></slot>
   <slot />
   <slot name="footer"><SiteFooter group={footer} settings={settings} preview={preview} /></slot>

@@ -1,6 +1,6 @@
 ---
 title: Example blog post
-draft: false
+draft: true
 hideTitle: false
 summary: |
   A draft for trying the blog editor.

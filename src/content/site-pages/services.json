@@ -1,5 +1,5 @@
 {
   "title": "Services",
-  "draft": false,
-  "showInNavigation": true
+  "draft": true,
+  "showInNavigation": false
 }

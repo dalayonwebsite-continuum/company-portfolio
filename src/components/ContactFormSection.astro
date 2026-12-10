@@ -7,7 +7,7 @@ import type { PageSection } from '../lib/page-sections';
 import { copyText } from '../lib/rich-copy';
 import { getSectionStyles } from '../lib/section-layout';
 import { isInquiryEmail } from '../lib/site-links';
-import { staticFormAttributes } from '../lib/site-forms';
+import { isEditorFormPreview, staticFormAttributes } from '../lib/site-forms';
 
 interface Props {
   section: PageSection;
@@ -20,7 +20,7 @@ interface Props {
 const { section, sectionIndex, primary = true, inquiryEmail, preview: editorPreview = false } = Astro.props;
 const { form } = section;
 const field = tinaField(section) || undefined;
-const preview = editorPreview || Boolean(field) || import.meta.env.DEV;
+const preview = editorPreview || Boolean(field) || isEditorFormPreview(Astro.url.pathname) || import.meta.env.DEV;
 const fieldPrefix = 'contact-field-' + (sectionIndex + 1);
 const submission = preview ? { method: 'dialog', 'data-form-preview': '' } as const
   : staticFormAttributes('contact', Astro.url.pathname, sectionIndex, primary);
@@ -31,7 +31,8 @@ const hasIntro = hasHeading || [section.eyebrow, section.body, section.supportin
 const phonePattern = String.raw`(?:\s*\+)?[\s\(\).\-]*(?:\p{Nd}[\s\(\).\-]*)+(?:(?:[xX#]|[eE][xX][tT]\.?)\s*\p{Nd}+\s*)?`;
 ---
 
-<section class="section page-section contact-section" style={getSectionStyles(section.layout)} data-tina-field={field}>
+<section id={primary ? 'contact' : undefined} tabindex={primary ? -1 : undefined} class="section page-section contact-section"
+  style={getSectionStyles(section.layout)} data-tina-field={field}>
   {copyText(section.eyebrow) && <p class="section-eyebrow" data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>}
   {hasHeading && <h2 id={fieldPrefix + '-heading'} data-tina-field={tinaField(section, 'heading') || undefined}><RichCopy value={section.heading} inline /></h2>}
   {field && !hasIntro && <SectionPlaceholder message="Add a heading or introduction for the contact form." />}

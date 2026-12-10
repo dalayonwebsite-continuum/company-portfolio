@@ -3,6 +3,17 @@ export const footerDocument = 'src/content/footer/footer.json';
 export const homeDocument = 'src/content/pages/home.json';
 export const settingsDocument = 'src/content/settings/site.json';
 export const klaviyoEditorRoute = '/_cms/apps/klaviyo';
+export const websiteActivityEditorRoute = '/_cms/apps/website-activity';
+export const submissionsEditorApp = { id: 'websiteActivityApp', label: 'Submissions', url: websiteActivityEditorRoute } as const;
+export const editorApps = [
+  submissionsEditorApp,
+  { id: 'klaviyoApp', label: 'Klaviyo', url: klaviyoEditorRoute },
+] as const;
+
+export function activeEditorApp(hash: string) {
+  const route = hash.split('?', 1)[0].replace(/\/$/, '');
+  return editorApps.find(({ url }) => route === '#/~' + url);
+}
 export const articleDirectories = { blog: 'src/content/blogs/', project: 'src/content/projects/' } as const;
 export type ArticleCollection = keyof typeof articleDirectories;
 export type EditorialCollection = 'sitePage' | ArticleCollection;

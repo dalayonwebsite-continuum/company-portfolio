@@ -99,6 +99,28 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-10 — Configure Netlify access for Submissions
+
+- Created the **DALAYON Submissions** personal access token with no expiration at the site owner's request. Stored it in **Keys and secrets** as `NETLIFY_FORMS_API_TOKEN` and reloaded the project settings to verify Netlify marked it **Secret** and made it available to Functions. The real value is set for Production. Deploy Previews, branch deploys, and agent runs have placeholder values. Local development has no value. [DALAYON Keys and secrets](https://app.netlify.com/projects/dalayon-website-continuum/manage/keys)
+- After the Submissions changes are pushed, verify **Apps → Submissions → Contact Inquiries** with real Netlify records on a new Ready production deploy while signed in as a TinaCloud owner or admin. [Submissions setup](README.md#submissions)
+
+### 2026-12-10 — Move Submissions to the top of Apps
+
+- Renamed Website Activity to **Submissions** in the TinaCMS menu and dashboard and moved it above **Klaviyo**. Verified the menu order and the Newsletter Subscribers and Contact Inquiries tabs in the local editor. [Submissions setup](README.md#submissions)
+
+### 2026-12-10 — Add Website Activity to TinaCMS
+
+- Added **Apps → Website Activity** with read-only **Newsletter Subscribers** and **Contact Inquiries** tabs. The newsletter tab lists active, confirmed members of the configured Klaviyo list. The contact tab shows verified entries from Netlify’s homepage `contact` form, with expandable messages. The server requires a signed-in TinaCloud project owner or admin before it reads either provider.
+- In TinaCMS, checked both app links and verified tab switching by pointer and keyboard, including Tina's query-bearing editor URLs. Checked the layout at mobile width. A production SSR test with mocked APIs covered owner and admin access, member and signed-out denial, pagination, consent filtering, escaped messages, and missing provider configuration.
+- Verify the app with real Klaviyo and Netlify records on the next hosted production build that includes Submissions. [Submissions setup](README.md#submissions)
+
+### 2026-12-10 — Audit TinaCMS and clean up the website
+
+- Hid the sample announcements, promotional images, and incomplete homepage sections while keeping their settings in TinaCMS. Set About, Services, and the example blog post to draft. Kept the Work and Blog routes available and hid their menu links until real content is ready. Linked the hero, header, and footer to the contact form. Added a keyboard skip link and corrected the hosted editor and Netlify deploy links in the README.
+- Aligned Publish readiness with slideshow and rich-text links, verified mobile gallery images are retained by the content schema, and stopped incomplete content sections and unanswered FAQ items from rendering on the website. Kept contact and newsletter submissions simulated in the standalone and embedded Tina previews.
+- Checked all 15 page section templates, both article routes, shared navigation, and the generated Tina field choices. In the browser, verified desktop and 390 px rendering, slideshow and gallery navigation, FAQ expansion, deferred video loading, keyboard skip and contact links, phone country selection, and both form previews. In local TinaCMS, checked the section picker, search, visibility filters, settings, and Apps → Klaviyo. Created and saved a test draft and created and renamed a temporary Case studies folder. Removed both test items after verification. The Astro check, production build, and simulated contact and Klaviyo submission checks passed.
+- Review the next Ready deploy, including signed-in TinaCMS and actual Netlify and Klaviyo delivery. Add approved About and Services copy, case studies, blog posts, and assets before making those sections visible again. [Editing and publishing workflow](README.md#client-workflow)
+
 ### 2026-12-10 — Block duplicate newsletter entries before capture
 
 - DALAYON’s Netlify logs show the published `submission-created` handler accepted both requests from the two test entries submitted on the Ready deploy. Saved the verified historical signup in `NEWSLETTER_PREVIOUS_CONFIRMATIONS` for the next build.

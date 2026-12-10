@@ -13,7 +13,7 @@ const { page } = Astro.props;
 ---
 
 <Layout page={page.data} includeSiteName>
-  <main>
+  <main id="site-main" tabindex="-1">
     <HomeSections data={page.data} showTitle />
   </main>
 </Layout>

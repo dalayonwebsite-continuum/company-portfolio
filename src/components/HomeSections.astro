@@ -20,6 +20,7 @@ import { marqueeDefaultWidth } from '../lib/marquee';
 import { blogPostPath, getBlogPosts } from '../lib/blogs';
 import { allArticleCategories, filterArticleCategories, visibleArticleCategory } from '../lib/article-categories';
 import { getSectionType, isFeaturedProjectLimit, type PageTemplate } from '../lib/page-sections';
+import { getIncompleteSectionMessage } from '../lib/publish-readiness';
 import { copyText } from '../lib/rich-copy';
 import { getSectionStyles } from '../lib/section-layout';
 import { siteSettings, type SiteSettings } from '../lib/site-settings';
@@ -36,7 +37,9 @@ const { data, showTitle = false, preview = false, settings = siteSettings } = As
 const { navigation, removedArticleCategories } = settings;
 const sections = (data.sections ?? []).flatMap((section, sectionIndex) => {
   if (!section || section.hidden) return [];
-  return [{ section, sectionIndex, type: getSectionType(section) }];
+  const type = getSectionType(section);
+  if (!preview && type !== 'story' && getIncompleteSectionMessage(section, data)) return [];
+  return [{ section, sectionIndex, type }];
 });
 const firstContactIndex = sections.findIndex(({ type }) => type === 'contact');
 const firstNewsletterIndex = sections.findIndex(({ type }) => type === 'newsletter');

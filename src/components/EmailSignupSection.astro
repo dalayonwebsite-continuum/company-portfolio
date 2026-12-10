@@ -5,7 +5,7 @@ import RichCopy from './RichCopy.astro';
 import SectionPlaceholder from './SectionPlaceholder.astro';
 import type { PageSection } from '../lib/page-sections';
 import { copyText } from '../lib/rich-copy';
-import { staticFormAttributes } from '../lib/site-forms';
+import { isEditorFormPreview, staticFormAttributes } from '../lib/site-forms';
 import { isHexColor } from '../lib/site-theme';
 
 interface Props {
@@ -19,7 +19,7 @@ interface Props {
 const { section, sectionIndex, primary, styles, preview: editorPreview = false } = Astro.props;
 const { signup, layout } = section;
 const field = tinaField(section) || undefined;
-const preview = editorPreview || Boolean(field) || import.meta.env.DEV;
+const preview = editorPreview || Boolean(field) || isEditorFormPreview(Astro.url.pathname) || import.meta.env.DEV;
 const submission = staticFormAttributes('newsletter', Astro.url.pathname, sectionIndex, primary);
 const formAttributes = preview ? { method: 'dialog', 'data-form-preview': '' } as const : submission;
 const connectsToKlaviyo = submission.name === 'newsletter';

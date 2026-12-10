@@ -4,7 +4,7 @@
 
 | Update | Who handles it |
 | --- | --- |
-| Copy, images, links, page sections, case studies, blog posts, and the shared Header, Footer, or Global Settings | The client or content editor updates these in [online TinaCMS](https://dalayon-portfolio-preview.netlify.app/admin/index.html). |
+| Copy, images, links, page sections, case studies, blog posts, and the shared Header, Footer, or Global Settings | The client or content editor updates these in [online TinaCMS](https://dalayon-website-continuum.netlify.app/admin/index.html). |
 | Template behavior, design defaults, new TinaCMS fields, redirects, build errors, login, or deployment settings | The developer updates the code or configuration and supplies a checked build for review. |
 | Content approval, publishing, and the destination for form submissions | The client or site owner approves the changes and publishes the matching deploy in Netlify. |
 
@@ -12,7 +12,9 @@
 
 1. Edit in TinaCMS and save the group you changed. Keep new content as **Draft** while it is under review. Use **Open saved preview** to review the saved version and the in-editor **Preview** to check unsaved edits and mobile layout.
 2. Check **Publish readiness**, links, images, and shared header or footer changes. Once the content is approved, switch its visibility to **Ready to publish** and save.
-3. Open the matching **Ready** deploy in [Netlify](https://app.netlify.com/projects/dalayon-portfolio-preview/deploys). The site owner reviews its preview, then uses **Publish deploy**. Check the public URL after it goes live.
+3. Open the matching **Ready** deploy in [Netlify](https://app.netlify.com/projects/dalayon-website-continuum/deploys). The site owner reviews its preview, then uses **Publish deploy**. Check the public URL after it goes live.
+
+The example content and unfinished homepage sections are available in TinaCMS. Use **Show on site** on a section after its content is approved. The Work and Blog indexes keep their URLs. Restore their hidden menu links when there are approved entries to show. About, Services, and the example blog post are drafts. The homepage, header, and footer link to the existing contact form at `/#contact`.
 
 An online TinaCMS save creates a GitHub commit and can queue a Netlify build. TinaCMS **Ready to publish** makes a document eligible for the public build. Netlify **Ready** means the build is available for review. The public site updates when the owner publishes that build. [Netlify deploy management](https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/)
 
@@ -213,6 +215,12 @@ The **DALAYON newsletter subscriber alert** flow sends an internal email to `dal
 Open the navigation menu and choose **Apps → Klaviyo**. Use **Open homepage editor** to edit the **Email signup** section. Use the Klaviyo links to manage the newsletter audience, campaigns, and flows in Klaviyo.
 
 Open the signed-in editor for a deploy that includes the dashboard and choose **Check list access** to confirm the expected list name. The check reads `KLAVIYO_LIST_ID` and `KLAVIYO_PRIVATE_API_KEY` from Netlify Functions and requires Klaviyo’s **lists:read** permission. Use the signup test to verify form delivery and double opt-in. [Newsletter signups](#newsletter-signups), [Klaviyo list API](https://developers.klaviyo.com/en/reference/get_list), [Netlify function environment variables](https://docs.netlify.com/build/functions/environment-variables/)
+
+### Submissions
+
+In the hosted editor, sign in as the TinaCloud project owner or an admin and open **Apps → Submissions**. **Newsletter Subscribers** shows confirmed, deliverable members of the configured Klaviyo list. It uses the existing private key and needs **lists:read** and **profiles:read**. **Contact Inquiries** shows verified submissions from the homepage’s Netlify **contact** form. Expand **Read message** to see the inquiry. Manage consent or reply to an inquiry in its source service. [Klaviyo list members API](https://developers.klaviyo.com/en/reference/get_profiles_for_list), [Netlify Forms submissions API](https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/#get-verified-submissions)
+
+For the contact tab, add `NETLIFY_FORMS_API_TOKEN` as a secret available to Netlify Functions. Use a token from a DALAYON account with access to the project’s form submissions. The tab defaults to the DALAYON Netlify project. Set `NETLIFY_FORMS_SITE_ID` if the project changes. Include the token in the deploy context you intend to verify, then build again. Local TinaCMS displays the tabs with a hosted-editor notice. [Netlify API authentication](https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/#authentication)
 
 ## Contact form submissions
 
