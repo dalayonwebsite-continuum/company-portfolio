@@ -99,6 +99,11 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-10 — Open contact inquiries in an inbox
+
+- **Apps → Submissions → Contact Inquiries** now lists message previews alongside a reading pane on desktop. On phones, an inquiry opens with **Back to inbox** to return to the list. **Reply in Gmail** opens a compose window with the visitor's address and a subject, using the DALAYON mailbox when it is signed in. The operator sends the reply in Gmail. [Submissions workflow](README.md#submissions)
+- The Astro type check and editor build passed. With mock TinaCloud, Netlify, and Klaviyo responses, verified admin access, denial for signed-out visitors and non-admin members, inquiry selection and pagination, missing reply addresses, and the Gmail compose link with a plus-addressed recipient. Checked the desktop and 390 px layouts in the browser. Verify Gmail compose from the next Ready deploy using the signed-in DALAYON account.
+
 ### 2026-12-10 — Configure Netlify access for Submissions
 
 - Created the **DALAYON Submissions** personal access token with no expiration at the site owner's request. Stored it in **Keys and secrets** as `NETLIFY_FORMS_API_TOKEN` and reloaded the project settings to verify Netlify marked it **Secret** and made it available to Functions. The real value is set for Production. Deploy Previews, branch deploys, and agent runs have placeholder values. Local development has no value. [DALAYON Keys and secrets](https://app.netlify.com/projects/dalayon-website-continuum/manage/keys)

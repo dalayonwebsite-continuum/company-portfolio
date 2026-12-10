@@ -26,6 +26,7 @@ const klaviyoPage = z.object({
 
 const netlifyForms = z.array(z.object({ id: z.string(), name: z.string() }));
 const netlifySubmissions = z.array(z.object({
+  id: z.string(),
   name: nullableText,
   email: nullableText,
   body: nullableText,
@@ -33,10 +34,11 @@ const netlifySubmissions = z.array(z.object({
   data: z.object({ name: nullableText, email: nullableText, phone: nullableText, message: nullableText }).nullish(),
 }));
 
-type ActivityRecord = { name: string; email: string; date?: string; phone?: string; message?: string };
-export type ActivityPage = { records: ActivityRecord[]; notice?: string; previous?: string; next?: string };
+type ActivityRecord = { name: string; email: string; date?: string };
+type ContactRecord = ActivityRecord & { id: string; phone?: string; message?: string };
+export type ActivityPage<Record = ActivityRecord> = { records: Record[]; notice?: string; previous?: string; next?: string };
 
-function status(notice: string): ActivityPage {
+function status(notice: string): ActivityPage<never> {
   return { records: [], notice };
 }
 
@@ -100,7 +102,7 @@ export async function getNewsletterActivity(cursor?: string | null): Promise<Act
   }
 }
 
-export async function getContactActivity(page: string | null): Promise<ActivityPage> {
+export async function getContactActivity(page: string | null): Promise<ActivityPage<ContactRecord>> {
   const token = process.env.NETLIFY_FORMS_API_TOKEN?.trim();
   const siteId = process.env.NETLIFY_FORMS_SITE_ID?.trim() || 'dalayon-website-continuum.netlify.app';
   if (!token) return status('Set NETLIFY_FORMS_API_TOKEN in Netlify to view contact inquiries here.');
@@ -120,6 +122,7 @@ export async function getContactActivity(page: string | null): Promise<ActivityP
     url.search = new URLSearchParams({ page: String(pageNumber), per_page: String(pageSize) }).toString();
     const { body, link } = await getJson(url, headers, signal);
     const records = netlifySubmissions.parse(body).map((entry) => ({
+      id: entry.id,
       name: entry.data?.name?.trim() || entry.name?.trim() || '',
       email: entry.data?.email?.trim() || entry.email?.trim() || '',
       phone: entry.data?.phone?.trim(),

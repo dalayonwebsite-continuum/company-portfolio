@@ -1,4 +1,5 @@
 ---
+import { z } from 'astro/zod';
 import { submissionsEditorApp } from '../lib/editor-pages';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
 import { getContactActivity, getNewsletterActivity } from './website-activity';
@@ -23,18 +24,38 @@ Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 if (!local && !authorized) Astro.response.status = user ? 403 : 401;
 
-const data = authorized ? await (contacts ? getContactActivity(position) : getNewsletterActivity(position)) : undefined;
+const inbox = authorized && contacts ? await getContactActivity(position) : undefined;
+const newsletter = authorized && !contacts ? await getNewsletterActivity(position) : undefined;
+const data = inbox ?? newsletter;
 const notice = local ? 'Live subscriber and inquiry records are available in the hosted TinaCMS editor.'
   : !user ? 'Sign in to the TinaCloud editor to view submissions.'
     : !authorized ? 'Submissions is available to the project owner and TinaCloud admins.'
       : data?.notice;
-const emptyMessage = contacts ? 'No verified contact inquiries on this page.' : 'No confirmed subscribers on this page.';
 const dateFormat = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' });
+const inquiryId = contacts ? Astro.url.searchParams.get('inquiry') : null;
+const inquiry = inbox?.records.find(({ id }) => id === inquiryId);
+const replyEmail = z.email({ pattern: z.regexes.html5Email });
+const replyHref = inquiry && replyEmail.safeParse(inquiry.email).success
+  ? 'https://mail.google.com/mail/u/dalayonwebsite@gmail.com/?' + new URLSearchParams({
+    view: 'cm', fs: '1', to: inquiry.email, su: 'Re: Your DALAYON contact inquiry',
+  })
+  : undefined;
 
-function pageHref(tab: typeof view.id, value?: string) {
+function pageHref(tab: typeof view.id, value?: string | null, selectedInquiry?: string) {
   const params = new URLSearchParams({ tab });
   if (value) params.set(tab === 'contacts' ? 'page' : 'cursor', value);
-  return submissionsEditorApp.url + '?' + params;
+  if (selectedInquiry) params.set('inquiry', selectedInquiry);
+  return submissionsEditorApp.url + '?' + params + (selectedInquiry ? '#inquiry' : '');
+}
+
+function senderLabel(record: { name: string; email: string }) {
+  return record.name || record.email || 'Name unavailable';
+}
+
+function messagePreview(message?: string) {
+  const summary = message?.replace(/\s+/g, ' ');
+  if (!summary) return 'No message';
+  return summary.length > 130 ? summary.slice(0, 130).trimEnd() + '…' : summary;
 }
 ---
 
@@ -59,39 +80,67 @@ function pageHref(tab: typeof view.id, value?: string) {
         ))}
       </nav>
 
-      <section aria-labelledby="activity-title">
+      <section class:list={{ reading: Boolean(inquiry) }} aria-labelledby="activity-title">
         <h2 id="activity-title" class="sr-only">{view.label}</h2>
-        {notice ? <p class="notice">{notice}</p> : data?.records.length ? (
+        {notice ? <p class="notice">{notice}</p> : inbox?.records.length ? (
+          <div class="inbox">
+            <div class="inbox-list">
+              <h3>Inbox</h3>
+              <ul>
+                {inbox.records.map((record) => (
+                  <li>
+                    <a class="inquiry-link" href={pageHref('contacts', position, record.id)} aria-current={record.id === inquiry?.id ? 'true' : undefined}>
+                      <strong>{senderLabel(record)}</strong>
+                      {record.date && <time datetime={record.date}>{dateFormat.format(new Date(record.date))}</time>}
+                      <span class="inquiry-preview">{messagePreview(record.message)}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {inquiry ? (
+              <article class="inquiry" id="inquiry" tabindex="-1" aria-labelledby="inquiry-title">
+                <a class="back-link" href={pageHref('contacts', position)}>← Back to inbox</a>
+                <div class="inquiry-heading">
+                  <div>
+                    <h3 id="inquiry-title">{senderLabel(inquiry)}</h3>
+                    {inquiry.name && inquiry.email && <span class="secondary">{inquiry.email}</span>}
+                    {inquiry.phone && <span class="secondary">{inquiry.phone}</span>}
+                    {inquiry.date && <time datetime={inquiry.date}>{dateFormat.format(new Date(inquiry.date))}</time>}
+                  </div>
+                  {replyHref && <a class="button reply-button" href={replyHref} target="_blank" rel="noopener noreferrer">Reply in Gmail</a>}
+                </div>
+                <p class="message">{inquiry.message || 'No message'}</p>
+                {!replyHref && <p class="secondary">This inquiry has no valid reply address.</p>}
+              </article>
+            ) : (
+              <p class="inbox-empty">{inquiryId ? 'This inquiry is no longer on this page.' : 'Select an inquiry to read it and reply.'}</p>
+            )}
+          </div>
+        ) : newsletter?.records.length ? (
           <div class="table-container" role="region" aria-labelledby="activity-title" tabindex="0">
             <table>
               <thead>
                 <tr>
-                  <th scope="col">{contacts ? 'Sender' : 'Subscriber'}</th>
-                  <th scope="col">{contacts ? 'Received' : 'Joined list'}</th>
-                  {contacts && <th scope="col">Message</th>}
+                  <th scope="col">Subscriber</th>
+                  <th scope="col">Joined list</th>
                 </tr>
               </thead>
               <tbody>
-                {data.records.map((record) => (
+                {newsletter.records.map((record) => (
                   <tr>
                     <td>
-                      <strong>{record.name || record.email || 'Name unavailable'}</strong>
+                      <strong>{senderLabel(record)}</strong>
                       {record.name && record.email && <span class="secondary">{record.email}</span>}
-                      {record.phone && <span class="secondary">{record.phone}</span>}
                     </td>
                     <td>{record.date ? <time datetime={record.date}>{dateFormat.format(new Date(record.date))}</time> : '—'}</td>
-                    {contacts && <td>{record.message ? (
-                      <details>
-                        <summary>Read message</summary>
-                        <p class="message">{record.message}</p>
-                      </details>
-                    ) : 'No message'}</td>}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        ) : <p class="notice">{emptyMessage}</p>}
+        ) : <p class="notice">{contacts ? 'No verified contact inquiries on this page.' : 'No confirmed subscribers on this page.'}</p>}
 
         {!notice && (data?.previous || data?.next || position) && (
           <nav class="pagination" aria-label="Submission pages">
@@ -134,9 +183,43 @@ function pageHref(tab: typeof view.id, value?: string) {
   th { background: #edf2f8; color: #26364f; }
   td { border-top: 1px solid #e4e9f1; }
   .secondary { display: block; color: #505d71; }
-  summary { width: fit-content; color: #244f8f; cursor: pointer; }
-  .message { white-space: pre-wrap; margin: 5px 0 0; max-width: 44ch; }
+  .inbox {
+    display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 1.6fr);
+    background: #fff; border: 1px solid #d9dfe9; border-radius: 12px;
+  }
+  .inbox-list { border-inline-end: 1px solid #d9dfe9; min-width: 0; }
+  .inbox-list h3 { margin: 0; padding: 12px 16px; font-size: 1rem; }
+  .inbox-list ul { list-style: none; margin: 0; padding: 0; }
+  .inbox-list li { border-top: 1px solid #e4e9f1; }
+  .inquiry-link {
+    display: grid; gap: 2px; padding: 12px 16px; border-inline-start: 3px solid transparent;
+    color: inherit; text-decoration: none; overflow-wrap: anywhere;
+  }
+  .inquiry-link:hover, .inquiry-link[aria-current] { background: #eef4fc; }
+  .inquiry-link[aria-current] { border-inline-start-color: #25568e; }
+  .inquiry-link time, .inquiry time { font-size: .9rem; color: #505d71; }
+  .inquiry-preview {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+    margin-block-start: 3px; color: #43516a;
+  }
+  .inquiry { padding: clamp(16px, 3vw, 26px); overflow-wrap: anywhere; }
+  .back-link { color: #244f8f; font-weight: 600; }
+  .inquiry-heading {
+    display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+    gap: 12px; padding-block: 14px; border-bottom: 1px solid #e4e9f1;
+  }
+  .inquiry-heading h3 { margin: 0; font-size: 1.45rem; }
+  .reply-button { background: #244f8f; border-color: #244f8f; color: #fff; }
+  .reply-button:hover { background: #1d4175; }
+  .message { white-space: pre-wrap; margin: 16px 0 0; }
+  .inbox-empty { margin: 0; padding: 24px; color: #43516a; }
   .pagination { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-  :is(a, summary, .table-container):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
+  :is(a, .table-container):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
+  .inquiry-link:focus-visible { outline-offset: -3px; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+  @media (max-width: 680px) {
+    .inbox { display: block; }
+    .inbox-list { border-inline-end: 0; }
+    .reading :is(.inbox-list, .pagination) { display: none; }
+  }
 </style>
