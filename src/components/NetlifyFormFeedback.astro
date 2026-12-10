@@ -24,6 +24,32 @@ const { id, title, description, errorMessage, variant } = Astro.props;
 </dialog>
 
 <script>
+  const newsletterNotices = {
+    subscribed: ['You’re already subscribed', 'This email address is already on our newsletter list.'],
+    registered: ['This email is already registered', 'This email address is already on our newsletter list.'],
+    pending: ['We’ve already sent you a confirmation email', 'Check your inbox or spam folder and click the link to finish subscribing to our newsletter.'],
+    processing: ['We’re processing your signup', 'Check your inbox for a confirmation email.'],
+    unavailable: ['We couldn’t subscribe this address', 'Please try a different email address.'],
+  } as const;
+
+  async function checkNewsletter(email: string | null, signal: AbortSignal) {
+    const response = await fetch('/.netlify/functions/newsletter-status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+      signal,
+    });
+    if (!response.ok) throw new Error('Newsletter lookup failed');
+
+    const { status }: { status?: unknown } = await response.json();
+    if (status === 'new') return;
+    if (status === 'subscribed' || status === 'registered' || status === 'pending'
+      || status === 'processing' || status === 'unavailable') {
+      return newsletterNotices[status];
+    }
+    throw new Error('Unknown newsletter status');
+  }
+
   document.addEventListener('click', ({ target }) => {
     if (!(target instanceof Element)) return;
     target.closest('.form-feedback__dismiss')?.closest('dialog')?.close();
@@ -68,8 +94,23 @@ const { id, title, description, errorMessage, variant } = Astro.props;
     status.textContent = 'Submitting…';
 
     try {
-      const response = await fetch('/', { method: 'POST', body, signal: controller.signal });
-      if (!response.ok) throw new Error('Form submission failed');
+      const notice = formName === 'newsletter' && !body.get('bot-field')
+        ? await checkNewsletter(email, controller.signal) : undefined;
+      if (notice) {
+        const heading = dialog.querySelector('h2');
+        const description = dialog.querySelector('p');
+        if (!heading || !description) throw new Error('Missing newsletter notice');
+        const previousHeading = heading.textContent;
+        const previousDescription = description.textContent;
+        [heading.textContent, description.textContent] = notice;
+        dialog.addEventListener('close', () => {
+          heading.textContent = previousHeading;
+          description.textContent = previousDescription;
+        }, { once: true });
+      } else {
+        const response = await fetch('/', { method: 'POST', body, signal: controller.signal });
+        if (!response.ok) throw new Error('Form submission failed');
+      }
 
       form.reset();
       status.textContent = '';

@@ -192,13 +192,17 @@ In **Global Settings → SEO**, set the default meta description and social shar
 
 ## Newsletter signups
 
+In TinaCMS, turn off **Preview inspector** to test the signup arrow. The editor, saved preview, and local site show **Newsletter signup preview** after a valid test entry. To check email delivery, use the homepage on a hosted deploy.
+
 The homepage form stays on the page while it submits. The button shows a loading indicator, then a thank-you popup appears when Netlify accepts the submission. The popup reminds new subscribers to check their inbox. The Email List uses double opt-in, so the subscriber joins the list after clicking the confirmation link.
 
-Netlify records each verified form submission. Before requesting a subscription, the forwarding function checks Klaviyo for email consent and list membership. It skips addresses that already subscribe to Email List and keeps existing unsubscribe and suppression records in place.
+The homepage checks Email List membership before sending a signup to Netlify. It shows **You’re already subscribed** for confirmed email subscribers and **This email is already registered** for other list members. Once Klaviyo accepts a confirmation request, repeat signups display **We’ve already sent you a confirmation email** and explain how to finish subscribing.
+
+Netlify records new verified signups. The forwarding function rechecks membership and consent, then reserves one request per address and list in the site’s `newsletter-signup-requests` store. This prevents two verified events from requesting two confirmation emails. Existing unsubscribe and suppression records are respected. For a signup with an uncertain Klaviyo response, check the function log and Klaviyo activity before clearing its request record.
 
 1. Enable Netlify Forms detection before building. Set `KLAVIYO_LIST_ID` and save `KLAVIYO_PRIVATE_API_KEY` as a secret available to production Netlify Functions. The key needs read and write access to Lists, Profiles, and Subscriptions.
 2. On a hosted build with the production Klaviyo settings, submit the homepage form using a new address you control. Confirm that the thank-you popup appears without changing the page. Check **Netlify → Forms → newsletter**, open the opt-in email, then find that address under **Klaviyo → Audience → Lists & segments → Email List → Members**.
-3. Submit the same test address again after it joins Email List. Confirm the `submission-created` log reports that the address was already subscribed and that no new confirmation email arrives. For a new address with no confirmation email, check spam and the function logs. [Netlify Forms events](https://docs.netlify.com/build/functions/trigger-on-events/), [Klaviyo API consent](https://developers.klaviyo.com/en/docs/collect_email_and_sms_consent_via_api)
+3. After Klaviyo accepts the first request, submit the same test address again before opting in. Verify **We’ve already sent you a confirmation email** appears. After opting in, submit it again to verify **You’re already subscribed**. Check that the repeat attempts don’t create another Netlify form entry or confirmation email. For a new address with no confirmation email, check spam and the `submission-created` log. [Netlify Forms events](https://docs.netlify.com/build/functions/trigger-on-events/), [Klaviyo API consent](https://developers.klaviyo.com/en/docs/collect_email_and_sms_consent_via_api)
 
 The **DALAYON newsletter subscriber alert** flow sends an internal email to `dalayonwebsite@gmail.com` when someone joins **Email List**. Website signups join after double opt-in. To change the recipient, edit **Send to** on the internal alert action and confirm the new address through the email Klaviyo sends. [Klaviyo alert flow](https://www.klaviyo.com/flow/TFzCPt/edit)
 

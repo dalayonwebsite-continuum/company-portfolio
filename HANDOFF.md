@@ -99,6 +99,17 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-10 — Prevent repeat newsletter confirmation requests
+
+- The homepage checks Klaviyo’s **Email List** before posting a signup. Confirmed subscribers see **You’re already subscribed**, other list members see **This email is already registered**, and people waiting to opt in see **We’ve already sent you a confirmation email** after Klaviyo accepts their request. The popup asks them to check their inbox or spam folder and click the confirmation link. The verified submission function rechecks Klaviyo and uses an atomic Netlify Blobs write to send at most one request for concurrent signups.
+- Checked `dalayonwebsite@gmail.com` in Klaviyo. It is an **Email List** member and its email consent is **Never subscribed**. Reproduced that state with mocked services on the built homepage, which showed the registered message and sent zero signup requests. Also verified confirmed subscribers, pending requests, concurrent duplicates, suppressed addresses, and recoverable failures. The Astro type check and static build passed. Verify the popup on the next Ready deploy. [Klaviyo Email List](https://www.klaviyo.com/list/XKfYdT)
+- Verified the pending popup copy in the built homepage with a simulated accepted Klaviyo request. The form shows **We’re processing your signup** while the result is unresolved. Both states suppress a second request.
+
+### 2026-12-10 — Make the newsletter arrow work in previews
+
+- Reproduced the inactive newsletter arrow on the hosted saved homepage preview from `48e403c`. The TinaCMS editor, saved preview, and local site now validate the email and show **Newsletter signup preview**. To test Netlify and Klaviyo delivery, use the homepage on a hosted deploy.
+- Verified the local saved preview in DALAYON Chrome and checked the local homepage, saved preview at 390 px, and TinaCMS iframe route for validation, confirmation, dismissal, and zero signup requests. The public build passed simulated Netlify submission and retry checks. The Astro type check and static build passed. Verify the saved preview on the next hosted deploy. [Newsletter test steps](README.md#newsletter-signups)
+
 ### 2026-12-10 — Add contact form placeholders
 
 - Added **Your name**, **you@example.com**, and **How can we help?** as hints in the Name, Email, and Message fields. The phone field continues to show a number example for the selected country.

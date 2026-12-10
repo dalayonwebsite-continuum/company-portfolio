@@ -13,14 +13,17 @@ interface Props {
   sectionIndex: number;
   primary: boolean;
   styles: Record<string, string | undefined>;
+  preview?: boolean;
 }
 
-const { section, sectionIndex, primary, styles } = Astro.props;
+const { section, sectionIndex, primary, styles, preview: editorPreview = false } = Astro.props;
 const { signup, layout } = section;
 const field = tinaField(section) || undefined;
-const preview = Boolean(field) || import.meta.env.DEV;
-const Form = preview ? 'div' : 'form';
+const preview = editorPreview || Boolean(field) || import.meta.env.DEV;
 const submission = staticFormAttributes('newsletter', Astro.url.pathname, sectionIndex, primary);
+const formAttributes = preview ? { method: 'dialog', 'data-form-preview': '' } as const : submission;
+const confirmationDescription = submission.name === 'newsletter'
+  ? 'If you’re new to the list, check your inbox to confirm your subscription.' : undefined;
 const id = 'newsletter-email-' + sectionIndex;
 const buttonLabel = section.buttonLabel?.trim() || 'Subscribe';
 const arrow = signup?.buttonDisplay === 'arrow';
@@ -53,15 +56,15 @@ function measure(value: number | null | undefined, min: number, max: number, uni
     {copyText(section.body) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
     {copyText(section.supportingText) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>}
   </div>
-  <Form class="newsletter-form" data-integrated={signup?.integratedButton ? '' : undefined}
+  <form class="newsletter-form" data-integrated={signup?.integratedButton ? '' : undefined}
     data-border-style={signup?.borderStyle} style={formStyles} aria-labelledby={hasHeading ? id + '-heading' : undefined}
     aria-label={hasHeading ? undefined : 'Email signup'}
-    data-tina-field={tinaField(section, 'signup') || undefined} {...(preview ? {} : submission)}>
+    data-tina-field={tinaField(section, 'signup') || undefined} {...formAttributes}>
     {!preview && <div hidden><label>Leave this blank <input name="bot-field" /></label></div>}
     <div class="newsletter-form__fields">
       <label class="visually-hidden" for={id}>Email address</label>
       <input id={id} type="email" name="email" autocomplete="email" placeholder={signup?.placeholder?.trim() || 'Email address'} required />
-      <button type={preview ? 'button' : 'submit'}
+      <button type="submit"
         class:list={['button', 'newsletter-form__submit', 'form-feedback__submit', {
           'button-secondary': section.buttonStyle === 'secondary',
           'newsletter-form__submit--plain': section.buttonStyle === 'plain',
@@ -74,10 +77,11 @@ function measure(value: number | null | undefined, min: number, max: number, uni
         </span>
       </button>
     </div>
-    {!preview && <NetlifyFormFeedback id={id + '-confirmation'} title="Thank you for subscribing to our newsletter!"
-      description={submission.name === 'newsletter' ? 'If you’re new to the list, check your inbox to confirm your subscription.' : undefined}
-      errorMessage="We couldn’t confirm your signup. Please try again." />}
-  </Form>
+    <NetlifyFormFeedback id={id + '-confirmation'}
+      title={preview ? 'Newsletter signup preview' : 'Thank you for subscribing to our newsletter!'}
+      description={preview ? 'Test signup complete. Use the hosted homepage to test email delivery.' : confirmationDescription}
+      errorMessage="We couldn’t confirm your signup. Please try again." />
+  </form>
 </section>
 
 <style>

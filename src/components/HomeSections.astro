@@ -87,7 +87,8 @@ const postLinks = posts.map((post) => ({ ...post.data, href: blogPostPath(post),
       inquiryEmail={navigation?.inquiryEmail} preview={preview} />;
   }
   if (type === 'newsletter') {
-    return <EmailSignupSection section={section} sectionIndex={sectionIndex} primary={index === firstNewsletterIndex} styles={styles} />;
+    return <EmailSignupSection section={section} sectionIndex={sectionIndex} primary={index === firstNewsletterIndex}
+      styles={styles} preview={preview} />;
   }
 
   const hideMarqueeHeading = type === 'marquee' && section.layout?.showMarqueeHeading !== true;
