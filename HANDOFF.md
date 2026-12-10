@@ -99,6 +99,12 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-10 — Check contact capture and open inquiry conversations in tabs
+
+- In the DALAYON browser, Netlify Forms showed three verified `contact` submissions and two newer contact tests in **Spam**. Both test submissions reached Netlify. The spam classification was left in place. [DALAYON Netlify Forms](https://app.netlify.com/projects/dalayon-website-continuum/manage/forms)
+- Made **Contact Inquiries** the first and default Submissions tab. An inquiry now opens in a separate browser tab with the original message and replies sent from TinaCMS. Netlify Blobs stores the conversation per inquiry and recipient. Follow-ups reuse Gmail's thread ID and include reply headers. Incoming replies remain in Gmail with the current send-only authorization. [Submissions workflow](README.md#submissions)
+- The Astro type check and both editor builds passed, including the Netlify function bundle. With mocked providers, checked reply history, thread separation for the same email address, Gmail reply headers, duplicate suppression, and rejection and retry. In the DALAYON browser, opened a sample inquiry in a new tab and verified that a mocked reply appeared in the conversation. Verify Gmail threading with a controlled inquiry on the next Ready production deploy.
+
 ### 2026-12-10 — Connect DALAYON Gmail for contact replies
 
 - Accepted the approved Google Cloud and Google API setup terms. In the DALAYON account, created the **DALAYON Contact Replies** OAuth client in the Personal mode project `responsive-seat-517311-q6` and enabled the Gmail API. Google granted `gmail.send` for `dalayonwebsite@gmail.com`. The local setup helper exchanged the authorization code for a refresh token through the registered loopback callback. [DALAYON Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com?project=responsive-seat-517311-q6)

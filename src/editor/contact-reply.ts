@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { getStore } from '@netlify/blobs';
 import type { APIRoute } from 'astro';
 import { z } from 'astro/zod';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
 import { contactReplyEmail, contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject } from './contact-reply-settings';
+import { contactConversation, contactReplyKey, type ContactReply } from './contact-reply-thread';
 import { getContactActivity } from './website-activity';
 
 export const prerender = false;
@@ -16,14 +16,11 @@ const replyRequest = z.object({
   message: z.string().trim().min(1).max(contactReplyLimit),
 });
 const accessTokenResponse = z.object({ access_token: z.string().min(1), scope: z.literal(gmailSendScope) });
+const gmailReceipt = z.object({ threadId: z.string().regex(/^[a-z\d_-]{1,128}$/i) });
 const protectionHeaders = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' };
 
-function replyStatus(status: number, message: string, state: 'sent' | 'retry' | 'unknown' = 'retry') {
+function replyStatus(status: number, message: string, state: 'sent' | 'accepted' | 'retry' | 'unknown' = 'retry') {
   return Response.json({ state, message }, { status, headers: protectionHeaders });
-}
-
-function digest(...values: string[]) {
-  return createHash('sha256').update(JSON.stringify(values)).digest('hex');
 }
 
 function sent() {
@@ -47,14 +44,16 @@ async function gmailAccessToken({ clientId, clientSecret, refreshToken }: NonNul
   return accessTokenResponse.parse(await response.json()).access_token;
 }
 
-async function deliverReply(accessToken: string, recipient: string, message: string) {
-  const normalizedText = message.replace(/\r\n|\r|\n/g, '\r\n');
+async function deliverReply(accessToken: string, recipient: string, subject: string, reply: ContactReply, previous?: ContactReply) {
+  const normalizedText = reply.message.replace(/\r\n|\r|\n/g, '\r\n');
   const encodedText = Buffer.from(normalizedText, 'utf8').toString('base64').replace(/.{76}(?=.)/g, '$&\r\n');
   const raw = Buffer.from([
     `From: DALAYON <${contactReplyMailbox}>`,
     `To: ${recipient}`,
-    `Subject: ${contactReplySubject}`,
+    `Subject: ${subject}`,
     `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
+    `Message-ID: ${reply.messageId}`,
+    ...(previous ? [`In-Reply-To: ${previous.messageId}`, `References: ${previous.messageId}`] : []),
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset=UTF-8',
     'Content-Transfer-Encoding: base64',
@@ -65,7 +64,7 @@ async function deliverReply(accessToken: string, recipient: string, message: str
   return fetch(`https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(contactReplyMailbox)}/messages/send`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ raw }),
+    body: JSON.stringify({ raw, threadId: previous?.threadId }),
     redirect: 'error',
     signal: AbortSignal.timeout(10_000),
   });
@@ -97,37 +96,44 @@ export const POST: APIRoute = async ({ request, url, cookies }) => {
   if (!record) return replyStatus(404, 'This inquiry has moved or is no longer available. Reopen it from the inbox.');
   if (!contactReplyEmail.safeParse(record.email).success) return replyStatus(422, 'This inquiry has no valid reply address.');
 
-  const key = digest(inquiry, requestId);
-  const fingerprint = digest(record.email, message);
-  const metadata = { fingerprint };
-
   try {
-    const store = getStore({ name: 'contact-inquiry-replies', consistency: 'strong' });
-    const recordedResult = async () => {
-      const entry = await store.getWithMetadata(key);
-      if (!entry) return;
-      if (entry.metadata?.fingerprint !== fingerprint || entry.data !== 'sent') return uncertain();
-      return sent();
-    };
+    const conversation = contactConversation(inquiry, record.email);
+    const { replies, etag } = await conversation.read();
+    const recorded = replies.find((reply) => reply.requestId === requestId);
+    if (recorded) return recorded.state === 'sent' && recorded.message === message ? sent() : uncertain();
+    if (replies.some((reply) => reply.state === 'sending' && Date.now() - Date.parse(reply.date) < 60_000)) {
+      return replyStatus(409, 'Another reply is being sent in this conversation. Wait a moment and try again.');
+    }
 
-    const previous = await recordedResult();
-    if (previous) return previous;
+    // Keep retries from the previous, send-only implementation from sending again.
+    const legacy = getStore({ name: 'contact-inquiry-replies', consistency: 'strong' });
+    const key = contactReplyKey(inquiry, requestId);
+    const earlier = await legacy.getWithMetadata(key);
+    if (earlier) return earlier.data === 'sent' && earlier.metadata?.fingerprint === contactReplyKey(record.email, message)
+      ? replyStatus(200, 'This reply was already sent.', 'accepted') : uncertain();
 
     const accessToken = await gmailAccessToken(settings).catch(() => undefined);
     if (!accessToken) return replyStatus(502, 'Could not authorize the DALAYON Gmail account. Check its connection and try again.');
 
-    // Claim the attempt before delivery so repeat clicks and network retries cannot send it twice.
-    const claim = await store.set(key, 'sending', { onlyIfNew: true, metadata });
-    if (!claim.modified) return await recordedResult() ?? uncertain();
+    const reply: ContactReply = {
+      requestId, message, date: new Date().toISOString(), state: 'sending',
+      messageId: `<${key}@dalayon-website-continuum.netlify.app>`,
+    };
+    const claim = await conversation.write([...replies, reply], etag);
+    if (!claim.modified || !claim.etag) return replyStatus(409, 'The conversation changed. Try sending again.');
 
-    const response = await deliverReply(accessToken, record.email, message).catch(() => undefined);
+    const previous = replies.findLast(({ state }) => state === 'sent');
+    const response = await deliverReply(accessToken, record.email, contactReplySubject(inquiry), reply, previous).catch(() => undefined);
     if (response?.ok) {
-      // Gmail has accepted the message. A failed receipt write must never trigger a resend.
-      await store.set(key, 'sent', { metadata }).catch(() => undefined);
-      return sent();
+      const receipt = gmailReceipt.safeParse(await response.json().catch(() => undefined));
+      const updated = await conversation.write([...replies, {
+        ...reply, state: 'sent', threadId: receipt.data?.threadId ?? previous?.threadId,
+      }], claim.etag).catch(() => undefined);
+      return updated?.modified ? sent()
+        : replyStatus(200, 'Gmail accepted the reply. TinaCMS could not update the conversation.', 'accepted');
     }
     if (response && [400, 401, 403, 404, 422, 429].includes(response.status)) {
-      await store.delete(key);
+      if (!(await conversation.write(replies, claim.etag)).modified) return uncertain();
       return replyStatus(502, 'Gmail rejected the reply. Check the mailbox connection or try again.');
     }
     return uncertain();

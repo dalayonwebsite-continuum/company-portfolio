@@ -2,15 +2,16 @@
 import { submissionsEditorApp } from '../lib/editor-pages';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
 import { contactReplyEmail, contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject } from './contact-reply-settings';
+import { contactConversation } from './contact-reply-thread';
 import { getContactActivity, getNewsletterActivity } from './website-activity';
 
 export const prerender = false;
 
 const views = [
-  { id: 'newsletter', label: 'Newsletter Subscribers', provider: 'Open Klaviyo', url: 'https://www.klaviyo.com/lists' },
   { id: 'contacts', label: 'Contact Inquiries', provider: 'Open Netlify Forms', url: 'https://app.netlify.com/projects/dalayon-website-continuum/manage/forms' },
+  { id: 'newsletter', label: 'Newsletter Subscribers', provider: 'Open Klaviyo', url: 'https://www.klaviyo.com/lists' },
 ] as const;
-const view = Astro.url.searchParams.get('tab') === 'contacts' ? views[1] : views[0];
+const view = Astro.url.searchParams.get('tab') === 'newsletter' ? views[1] : views[0];
 const contacts = view.id === 'contacts';
 const position = Astro.url.searchParams.get(contacts ? 'page' : 'cursor');
 const local = import.meta.env.DEV;
@@ -36,6 +37,10 @@ const inquiryId = contacts ? Astro.url.searchParams.get('inquiry') : null;
 const inquiry = inbox?.records.find(({ id }) => id === inquiryId);
 const canReply = inquiry && contactReplyEmail.safeParse(inquiry.email).success;
 const gmailConfigured = Boolean(canReply && contactReplySettings());
+const conversation = inquiry && canReply
+  ? await Promise.resolve().then(() => contactConversation(inquiry.id, inquiry.email).read()).catch(() => undefined)
+  : undefined;
+const historyUnavailable = Boolean(canReply && !conversation);
 
 function pageHref(tab: typeof view.id, value?: string | null, selectedInquiry?: string) {
   const params = new URLSearchParams({ tab });
@@ -61,7 +66,7 @@ function messagePreview(message?: string) {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>{submissionsEditorApp.label} | DALAYON Apps</title>
+    <title>{inquiry ? `${senderLabel(inquiry)} | Contact Inquiries` : `${submissionsEditorApp.label} | DALAYON Apps`}</title>
   </head>
   <body>
     <main>
@@ -76,26 +81,9 @@ function messagePreview(message?: string) {
         ))}
       </nav>
 
-      <section class:list={{ reading: Boolean(inquiry) }} aria-labelledby="activity-title">
+      <section aria-labelledby="activity-title">
         <h2 id="activity-title" class="sr-only">{view.label}</h2>
-        {notice ? <p class="notice">{notice}</p> : inbox?.records.length ? (
-          <div class="inbox">
-            <div class="inbox-list">
-              <h3>Inbox</h3>
-              <ul>
-                {inbox.records.map((record) => (
-                  <li>
-                    <a class="inquiry-link" href={pageHref('contacts', position, record.id)} aria-current={record.id === inquiry?.id ? 'true' : undefined}>
-                      <strong>{senderLabel(record)}</strong>
-                      {record.date && <time datetime={record.date}>{dateFormat.format(new Date(record.date))}</time>}
-                      <span class="inquiry-preview">{messagePreview(record.message)}</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {inquiry ? (
+        {notice ? <p class="notice">{notice}</p> : inquiry ? (
               <article class="inquiry" id="inquiry" tabindex="-1" aria-labelledby="inquiry-title">
                 <a class="back-link" href={pageHref('contacts', position)}>← Back to inbox</a>
                 <div class="inquiry-heading">
@@ -106,19 +94,35 @@ function messagePreview(message?: string) {
                     {inquiry.date && <time datetime={inquiry.date}>{dateFormat.format(new Date(inquiry.date))}</time>}
                   </div>
                 </div>
-                <p class="message">{inquiry.message || 'No message'}</p>
+                <ol class="conversation" aria-label="Conversation messages">
+                  <li class="conversation-message">
+                    <strong>{senderLabel(inquiry)}</strong>
+                    <p class="message">{inquiry.message || 'No message'}</p>
+                  </li>
+                  {conversation?.replies.map((reply, index) => (
+                    <li class="conversation-message conversation-message--reply" id={index === conversation.replies.length - 1 ? 'latest-reply' : undefined}>
+                      <div class="message-meta">
+                        <strong>DALAYON</strong>
+                        <time datetime={reply.date}>{dateFormat.format(new Date(reply.date))}</time>
+                        {reply.state === 'sending' && <span>Send unconfirmed</span>}
+                      </div>
+                      <p class="message">{reply.message}</p>
+                    </li>
+                  ))}
+                </ol>
+                {historyUnavailable && <p class="notice">The conversation history could not be loaded. Refresh to try again.</p>}
                 {canReply ? (
                   <form class="reply-form" action={`${submissionsEditorApp.url}/reply`} method="post" aria-labelledby="reply-title"
-                    data-contact-reply={gmailConfigured ? inquiry.id : undefined} data-page={position || undefined}>
+                    data-contact-reply={gmailConfigured && !historyUnavailable ? inquiry.id : undefined} data-page={position || undefined}>
                     <h4 id="reply-title">Reply</h4>
                     <dl class="reply-details">
                       <dt>From</dt><dd>{contactReplyMailbox}</dd>
                       <dt>To</dt><dd>{inquiry.email}</dd>
-                      <dt>Subject</dt><dd>{contactReplySubject}</dd>
+                      <dt>Subject</dt><dd>{contactReplySubject(inquiry.id)}</dd>
                     </dl>
                     <label for="reply-message">Message</label>
                     <textarea id="reply-message" name="message" rows="5" maxlength={contactReplyLimit}
-                      required disabled={!gmailConfigured}></textarea>
+                      required disabled={!gmailConfigured || historyUnavailable}></textarea>
                     <button class="button reply-button" type="submit" disabled>Send reply</button>
                     {gmailConfigured
                       ? <p class="reply-status" data-reply-status role="status"></p>
@@ -126,9 +130,22 @@ function messagePreview(message?: string) {
                   </form>
                 ) : <p class="secondary">This inquiry has no valid reply address.</p>}
               </article>
-            ) : (
-              <p class="inbox-empty">{inquiryId ? 'This inquiry is no longer on this page.' : 'Select an inquiry to read it and reply.'}</p>
-            )}
+        ) : inbox?.records.length ? (
+          <div class="inbox-list">
+            <h3>Inbox</h3>
+            {inquiryId && <p class="notice">This inquiry is no longer on this page.</p>}
+            <ul>
+              {inbox.records.map((record) => (
+                <li>
+                  <a class="inquiry-link" href={pageHref('contacts', position, record.id)} target="_blank" rel="noopener">
+                    <strong>{senderLabel(record)}</strong>
+                    {record.date && <time datetime={record.date}>{dateFormat.format(new Date(record.date))}</time>}
+                    <span class="inquiry-preview">{messagePreview(record.message)}</span>
+                    <span class="sr-only">Opens in a new tab</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
           </div>
         ) : newsletter?.records.length ? (
           <div class="table-container" role="region" aria-labelledby="activity-title" tabindex="0">
@@ -154,7 +171,7 @@ function messagePreview(message?: string) {
           </div>
         ) : <p class="notice">{contacts ? 'No verified contact inquiries on this page.' : 'No confirmed subscribers on this page.'}</p>}
 
-        {!notice && (data?.previous || data?.next || position) && (
+        {!notice && !inquiry && (data?.previous || data?.next || position) && (
           <nav class="pagination" aria-label="Submission pages">
             {data?.previous ? <a class="button" href={pageHref(view.id, data.previous)}>Previous page</a>
               : position && <a class="button" href={pageHref(view.id)}>First page</a>}
@@ -204,9 +221,13 @@ function messagePreview(message?: string) {
         const result = await response.json();
         if (typeof result.message !== 'string') throw new Error('Invalid reply response.');
         status.textContent = result.message;
-        if (response.ok && result.state === 'sent') {
+        if (response.ok && (result.state === 'sent' || result.state === 'accepted')) {
           form.reset();
           requestId = '';
+          if (result.state === 'sent') {
+            history.replaceState(null, '', '#latest-reply');
+            location.reload();
+          }
         }
         if (result.state === 'unknown') nextLabel = 'Check send status';
       } catch {
@@ -250,11 +271,8 @@ function messagePreview(message?: string) {
   th { background: #edf2f8; color: #26364f; }
   td { border-top: 1px solid #e4e9f1; }
   .secondary { display: block; color: #505d71; }
-  .inbox {
-    display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 1.6fr);
-    background: #fff; border: 1px solid #d9dfe9; border-radius: 12px;
-  }
-  .inbox-list { border-inline-end: 1px solid #d9dfe9; min-width: 0; }
+  .inbox-list, .inquiry { background: #fff; border: 1px solid #d9dfe9; border-radius: 12px; }
+  .inbox-list { overflow: hidden; }
   .inbox-list h3 { margin: 0; padding: 12px 16px; font-size: 1rem; }
   .inbox-list ul { list-style: none; margin: 0; padding: 0; }
   .inbox-list li { border-top: 1px solid #e4e9f1; }
@@ -262,8 +280,7 @@ function messagePreview(message?: string) {
     display: grid; gap: 2px; padding: 12px 16px; border-inline-start: 3px solid transparent;
     color: inherit; text-decoration: none; overflow-wrap: anywhere;
   }
-  .inquiry-link:hover, .inquiry-link[aria-current] { background: #eef4fc; }
-  .inquiry-link[aria-current] { border-inline-start-color: #25568e; }
+  .inquiry-link:hover { background: #eef4fc; border-inline-start-color: #25568e; }
   .inquiry-link time, .inquiry time { font-size: .9rem; color: #505d71; }
   .inquiry-preview {
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
@@ -276,7 +293,11 @@ function messagePreview(message?: string) {
     gap: 12px; padding-block: 14px; border-bottom: 1px solid #e4e9f1;
   }
   .inquiry-heading h3 { margin: 0; font-size: 1.45rem; }
-  .message { white-space: pre-wrap; margin: 16px 0 0; }
+  .conversation { display: grid; gap: 12px; padding: 0; margin: 16px 0 0; list-style: none; }
+  .conversation-message { padding: 14px; border: 1px solid #e4e9f1; border-radius: 9px; }
+  .conversation-message--reply { background: #eef4fc; }
+  .message-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px; }
+  .message { white-space: pre-wrap; margin: 5px 0 0; }
   .reply-form { margin-block-start: 20px; padding-block-start: 16px; border-top: 1px solid #e4e9f1; }
   .reply-form h4 { margin: 0; font-size: 1.1rem; }
   .reply-details {
@@ -295,14 +316,8 @@ function messagePreview(message?: string) {
   .reply-button:disabled { background: #e2e8f0; border-color: #e2e8f0; color: #43516a; cursor: default; }
   .reply-status { margin: 9px 0 0; color: #43516a; }
   .reply-status:empty { margin: 0; }
-  .inbox-empty { margin: 0; padding: 24px; color: #43516a; }
   .pagination { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
   :is(a, button, textarea, .table-container):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
   .inquiry-link:focus-visible { outline-offset: -3px; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
-  @media (max-width: 680px) {
-    .inbox { display: block; }
-    .inbox-list { border-inline-end: 0; }
-    .reading :is(.inbox-list, .pagination) { display: none; }
-  }
 </style>
