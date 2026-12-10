@@ -35,6 +35,9 @@ body { margin: 0; }
 }
 
 .site a { color: var(--site-color-link); }
+.site :where(button, a.button[href], summary):not(:where(:disabled, [aria-disabled="true"])) {
+  cursor: pointer;
+}
 a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 .site :is(h1, h2, h3, h4, h5, h6) { font-family: var(--site-heading-font); }
 h1, h2, h3 { line-height: 1.12; margin: 0 0 0.75rem; }
@@ -132,7 +135,7 @@ p { margin: 0 0 1rem; }
   }
 
   .site-header__mobile { display: block; margin-inline-start: auto; }
-  .site-header__mobile summary { cursor: pointer; padding: 0.4em 0; }
+  .site-header__mobile summary { padding: 0.4em 0; }
   .site-header__mobile .site-header__links {
     position: absolute;
     z-index: 2;
@@ -211,7 +214,6 @@ p { margin: 0 0 1rem; }
   color: var(--announcement-link);
   font: inherit;
   text-decoration: underline;
-  cursor: pointer;
 }
 .site-header, .site-footer, .site-announcement { font-size: var(--section-text-size, inherit); }
 
@@ -555,7 +557,6 @@ p { margin: 0 0 1rem; }
   background: var(--site-color-surface);
   color: var(--site-color-text);
   box-shadow: 0 2px 8px rgb(0 0 0 / 14%);
-  cursor: pointer;
   pointer-events: auto;
 }
 .carousel-arrow[data-shape="square"] { border-radius: 0.25rem; }
@@ -637,7 +638,6 @@ p { margin: 0 0 1rem; }
   border-radius: 50%;
   color: var(--control-color);
   font: inherit;
-  cursor: pointer;
   pointer-events: auto;
 }
 .slideshow__pagination button:focus-visible {

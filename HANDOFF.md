@@ -99,6 +99,11 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-10 — Use the pointer cursor on site buttons
+
+- Enabled site buttons, button links, and disclosure controls share a pointer cursor. Forms still show a wait cursor during submission, and unavailable carousel arrows show the default cursor.
+- Checked the built homepage in Chrome at desktop and 390 px widths, including contact and newsletter submit buttons, both confirmation dialogs, and carousel controls. The Astro type check and static build passed. The change is ready for the next hosted deploy.
+
 ### 2026-12-10 — Apply the selected contact confirmation design
 
 - The website contact form now shows **Message sent** after a successful submission, with a centered checkmark, a short email follow-up message, and a **Done** button. TinaCMS and local development previews continue to identify test submissions in the same layout.

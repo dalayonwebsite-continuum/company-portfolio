@@ -215,7 +215,6 @@
   font: inherit;
   font-size: var(--section-button-text-size, inherit);
   overflow-wrap: anywhere;
-  cursor: pointer;
 }
 
 .site .newsletter-form[data-integrated] .newsletter-form__submit {
@@ -357,7 +356,6 @@
   min-block-size: 2.75rem;
   padding-block: 1rem;
   list-style: none;
-  cursor: pointer;
   font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
