@@ -99,10 +99,22 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-10 — Connect DALAYON Gmail for contact replies
+
+- Accepted the approved Google Cloud and Google API setup terms. In the DALAYON account, created the **DALAYON Contact Replies** OAuth client in the Personal mode project `responsive-seat-517311-q6` and enabled the Gmail API. Google granted `gmail.send` for `dalayonwebsite@gmail.com`. The local setup helper exchanged the authorization code for a refresh token through the registered loopback callback. [DALAYON Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com?project=responsive-seat-517311-q6)
+- Saved `GMAIL_CONTACT_CLIENT_ID`, `GMAIL_CONTACT_CLIENT_SECRET`, and `GMAIL_CONTACT_REFRESH_TOKEN` in the DALAYON Netlify project and reloaded the page to verify all three are marked **Secret** and available to Functions. Production has the usable values. Deploy Previews, branch deploys, and agent runs have placeholders. [DALAYON Keys and secrets](https://app.netlify.com/projects/dalayon-website-continuum/manage/keys)
+- After the inline reply changes are pushed, verify a reply to a controlled test address from **Apps → Submissions → Contact Inquiries** on the next Ready production deploy. [Gmail setup](README.md#connect-gmail-for-contact-replies)
+
+### 2026-12-10 — Send contact replies inside TinaCMS
+
+- Added an inline **Reply** composer to **Apps → Submissions → Contact Inquiries**. Only TinaCloud project owners and admins can send. The server looks up the recipient from the verified Netlify inquiry, sends from the DALAYON mailbox using Gmail's `gmail.send` scope, and uses Netlify Blobs to prevent the same send attempt from being delivered twice. The reply body stays out of the send-attempt record.
+- The Astro check and the local and Netlify editor builds passed. Mocked tests covered owner and admin sends, access and origin checks, recipient selection, invalid addresses, repeated and concurrent requests, a Gmail rejection and retry, and an uncertain send. In the browser, the composer showed **Reply sent** after a simulated send and fit at 390 px.
+- Verify delivery to a controlled test address on a Ready production deploy that includes the composer. [Gmail setup](README.md#connect-gmail-for-contact-replies)
+
 ### 2026-12-10 — Open contact inquiries in an inbox
 
 - **Apps → Submissions → Contact Inquiries** now lists message previews alongside a reading pane on desktop. On phones, an inquiry opens with **Back to inbox** to return to the list. **Reply in Gmail** opens a compose window with the visitor's address and a subject, using the DALAYON mailbox when it is signed in. The operator sends the reply in Gmail. [Submissions workflow](README.md#submissions)
-- The Astro type check and editor build passed. With mock TinaCloud, Netlify, and Klaviyo responses, verified admin access, denial for signed-out visitors and non-admin members, inquiry selection and pagination, missing reply addresses, and the Gmail compose link with a plus-addressed recipient. Checked the desktop and 390 px layouts in the browser. Verify Gmail compose from the next Ready deploy using the signed-in DALAYON account.
+- The Astro type check and editor build passed. With mock TinaCloud, Netlify, and Klaviyo responses, verified admin access, denial for signed-out visitors and non-admin members, inquiry selection and pagination, missing reply addresses, and the original Gmail compose link with a plus-addressed recipient. Checked the desktop and 390 px layouts in the browser.
 
 ### 2026-12-10 — Configure Netlify access for Submissions
 

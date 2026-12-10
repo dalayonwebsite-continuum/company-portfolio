@@ -29,6 +29,7 @@ export default defineConfig({
           injectRoute({ pattern: '/_cms/apps/klaviyo', entrypoint: './src/editor/KlaviyoApp.astro' });
           injectRoute({ pattern: '/_cms/apps/klaviyo/status', entrypoint: './src/editor/klaviyo-status.ts' });
           injectRoute({ pattern: websiteActivityEditorRoute, entrypoint: './src/editor/WebsiteActivity.astro' });
+          injectRoute({ pattern: `${websiteActivityEditorRoute}/reply`, entrypoint: './src/editor/contact-reply.ts' });
           injectRoute({ pattern: '/_cms/pages/[slug]', entrypoint: './src/editor/SitePagePreview.astro' });
           injectRoute({ pattern: '/_cms/work', entrypoint: './src/editor/WorkPreview.astro' });
           injectRoute({ pattern: '/_cms/page-options', entrypoint: './src/editor/page-options.ts' });
