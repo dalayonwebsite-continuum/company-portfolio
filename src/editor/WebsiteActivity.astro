@@ -3,7 +3,7 @@ import { submissionsEditorApp } from '../lib/editor-pages';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
 import { contactReplyEmail, contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject } from './contact-reply-settings';
 import { contactConversation } from './contact-reply-thread';
-import { getContactActivity, getNewsletterActivity } from './website-activity';
+import { getContactActivity, getNewsletterActivity, type ContactFolder } from './website-activity';
 
 export const prerender = false;
 
@@ -13,6 +13,12 @@ const views = [
 ] as const;
 const view = Astro.url.searchParams.get('tab') === 'newsletter' ? views[1] : views[0];
 const contacts = view.id === 'contacts';
+const contactFolders = [
+  { id: 'inbox', label: 'Inbox' },
+  { id: 'spam', label: 'Spam' },
+] as const;
+const folder = contacts && Astro.url.searchParams.get('folder') === 'spam' ? contactFolders[1] : contactFolders[0];
+const spam = folder.id === 'spam';
 const position = Astro.url.searchParams.get(contacts ? 'page' : 'cursor');
 const local = import.meta.env.DEV;
 const session = Astro.cookies.get(previewCookie)?.value;
@@ -25,28 +31,29 @@ Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 if (!local && !authorized) Astro.response.status = user ? 403 : 401;
 
-const inbox = authorized && contacts ? await getContactActivity(position) : undefined;
+const contactActivity = authorized && contacts ? await getContactActivity(position, folder.id) : undefined;
 const newsletter = authorized && !contacts ? await getNewsletterActivity(position) : undefined;
-const data = inbox ?? newsletter;
+const data = contactActivity ?? newsletter;
 const notice = local ? 'Live subscriber and inquiry records are available in the hosted TinaCMS editor.'
   : !user ? 'Sign in to the TinaCloud editor to view submissions.'
     : !authorized ? 'Submissions is available to the project owner and TinaCloud admins.'
       : data?.notice;
 const dateFormat = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' });
 const inquiryId = contacts ? Astro.url.searchParams.get('inquiry') : null;
-const inquiry = inbox?.records.find(({ id }) => id === inquiryId);
-const canReply = inquiry && contactReplyEmail.safeParse(inquiry.email).success;
+const inquiry = contactActivity?.records.find(({ id }) => id === inquiryId);
+const canReply = !spam && inquiry && contactReplyEmail.safeParse(inquiry.email).success;
 const gmailConfigured = Boolean(canReply && contactReplySettings());
 const conversation = inquiry && canReply
   ? await Promise.resolve().then(() => contactConversation(inquiry.id, inquiry.email).read()).catch(() => undefined)
   : undefined;
 const historyUnavailable = Boolean(canReply && !conversation);
 
-function pageHref(tab: typeof view.id, value?: string | null, selectedInquiry?: string) {
+function pageHref(tab: typeof view.id, options: { position?: string | null; inquiry?: string; folder?: ContactFolder } = {}) {
   const params = new URLSearchParams({ tab });
-  if (value) params.set(tab === 'contacts' ? 'page' : 'cursor', value);
-  if (selectedInquiry) params.set('inquiry', selectedInquiry);
-  return submissionsEditorApp.url + '?' + params + (selectedInquiry ? '#inquiry' : '');
+  if (tab === 'contacts' && options.folder === 'spam') params.set('folder', 'spam');
+  if (options.position) params.set(tab === 'contacts' ? 'page' : 'cursor', options.position);
+  if (options.inquiry) params.set('inquiry', options.inquiry);
+  return submissionsEditorApp.url + '?' + params + (options.inquiry ? '#inquiry' : '');
 }
 
 function senderLabel(record: { name: string; email: string }) {
@@ -72,7 +79,7 @@ function messagePreview(message?: string) {
     <main>
       <header>
         <h1>{submissionsEditorApp.label}</h1>
-        <a class="button" href={view.url} target="_blank" rel="noopener noreferrer">{view.provider}</a>
+        <a class="button" href={spam ? view.url + '?show=spam' : view.url} target="_blank" rel="noopener noreferrer">{view.provider}</a>
       </header>
 
       <nav class="tabs" aria-label="Submission views">
@@ -83,9 +90,16 @@ function messagePreview(message?: string) {
 
       <section aria-labelledby="activity-title">
         <h2 id="activity-title" class="sr-only">{view.label}</h2>
+        {contacts && (
+          <nav class="folders" aria-label="Contact inquiry folders">
+            {contactFolders.map(({ id, label }) => (
+              <a href={pageHref('contacts', { folder: id })} aria-current={id === folder.id ? 'page' : undefined}>{label}</a>
+            ))}
+          </nav>
+        )}
         {notice ? <p class="notice">{notice}</p> : inquiry ? (
               <article class="inquiry" id="inquiry" tabindex="-1" aria-labelledby="inquiry-title">
-                <a class="back-link" href={pageHref('contacts', position)}>← Back to inbox</a>
+                <a class="back-link" href={pageHref('contacts', { position, folder: folder.id })}>← Back to {spam ? 'spam' : 'inbox'}</a>
                 <div class="inquiry-heading">
                   <div>
                     <h3 id="inquiry-title">{senderLabel(inquiry)}</h3>
@@ -111,7 +125,7 @@ function messagePreview(message?: string) {
                   ))}
                 </ol>
                 {historyUnavailable && <p class="notice">The conversation history could not be loaded. Refresh to try again.</p>}
-                {canReply ? (
+                {spam ? <p class="secondary">Mark this inquiry as verified in Netlify Forms to reply.</p> : canReply ? (
                   <form class="reply-form" action={`${submissionsEditorApp.url}/reply`} method="post" aria-labelledby="reply-title"
                     data-contact-reply={gmailConfigured && !historyUnavailable ? inquiry.id : undefined} data-page={position || undefined}>
                     <h4 id="reply-title">Reply</h4>
@@ -130,18 +144,16 @@ function messagePreview(message?: string) {
                   </form>
                 ) : <p class="secondary">This inquiry has no valid reply address.</p>}
               </article>
-        ) : inbox?.records.length ? (
+        ) : contactActivity?.records.length ? (
           <div class="inbox-list">
-            <h3>Inbox</h3>
             {inquiryId && <p class="notice">This inquiry is no longer on this page.</p>}
             <ul>
-              {inbox.records.map((record) => (
+              {contactActivity.records.map((record) => (
                 <li>
-                  <a class="inquiry-link" href={pageHref('contacts', position, record.id)} target="_blank" rel="noopener">
+                  <a class="inquiry-link" href={pageHref('contacts', { position, inquiry: record.id, folder: folder.id })}>
                     <strong>{senderLabel(record)}</strong>
                     {record.date && <time datetime={record.date}>{dateFormat.format(new Date(record.date))}</time>}
                     <span class="inquiry-preview">{messagePreview(record.message)}</span>
-                    <span class="sr-only">Opens in a new tab</span>
                   </a>
                 </li>
               ))}
@@ -169,13 +181,13 @@ function messagePreview(message?: string) {
               </tbody>
             </table>
           </div>
-        ) : <p class="notice">{contacts ? 'No verified contact inquiries on this page.' : 'No confirmed subscribers on this page.'}</p>}
+        ) : <p class="notice">{spam ? 'No spam inquiries on this page.' : contacts ? 'No verified contact inquiries on this page.' : 'No confirmed subscribers on this page.'}</p>}
 
         {!notice && !inquiry && (data?.previous || data?.next || position) && (
           <nav class="pagination" aria-label="Submission pages">
-            {data?.previous ? <a class="button" href={pageHref(view.id, data.previous)}>Previous page</a>
-              : position && <a class="button" href={pageHref(view.id)}>First page</a>}
-            {data?.next && <a class="button" href={pageHref(view.id, data.next)}>Next page</a>}
+            {data?.previous ? <a class="button" href={pageHref(view.id, { position: data.previous, folder: folder.id })}>Previous page</a>
+              : position && <a class="button" href={pageHref(view.id, { folder: folder.id })}>First page</a>}
+            {data?.next && <a class="button" href={pageHref(view.id, { position: data.next, folder: folder.id })}>Next page</a>}
           </nav>
         )}
       </section>
@@ -263,6 +275,10 @@ function messagePreview(message?: string) {
   .tabs a:hover { color: #244f8f; background: #eef4fc; }
   .tabs a[aria-current="page"] { color: #244f8f; border-bottom-color: #25568e; }
   section { margin-top: 16px; }
+  .folders { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .folders a { padding: 7px 14px; border-radius: 7px; color: #43516a; font-weight: 600; text-decoration: none; }
+  .folders a:hover, .folders a[aria-current="page"] { background: #eef4fc; color: #244f8f; }
+  .folders a[aria-current="page"] { box-shadow: inset 0 -2px #25568e; }
   .notice, .table-container { background: #fff; border: 1px solid #d9dfe9; border-radius: 12px; }
   .notice { margin: 0; padding: 16px; color: #43516a; }
   .table-container { overflow-x: auto; }
@@ -273,9 +289,8 @@ function messagePreview(message?: string) {
   .secondary { display: block; color: #505d71; }
   .inbox-list, .inquiry { background: #fff; border: 1px solid #d9dfe9; border-radius: 12px; }
   .inbox-list { overflow: hidden; }
-  .inbox-list h3 { margin: 0; padding: 12px 16px; font-size: 1rem; }
   .inbox-list ul { list-style: none; margin: 0; padding: 0; }
-  .inbox-list li { border-top: 1px solid #e4e9f1; }
+  .inbox-list li + li { border-top: 1px solid #e4e9f1; }
   .inquiry-link {
     display: grid; gap: 2px; padding: 12px 16px; border-inline-start: 3px solid transparent;
     color: inherit; text-decoration: none; overflow-wrap: anywhere;

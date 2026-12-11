@@ -99,6 +99,11 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-11 — Keep inquiry conversations in TinaCMS and show Spam
+
+- **Apps → Submissions → Contact Inquiries** opens to **Inbox** with **Spam** beside it. Both folders open inquiry details in the editor pane with the TinaCMS sidebar visible. **Back to inbox** and **Back to spam** return to the selected folder and page. Spam shows Netlify's flagged contact messages for review. Sending a reply requires a verified inquiry. [Submissions workflow](README.md#submissions)
+- The Astro type check and Netlify editor build passed. Checked verified and spam lists with mock Netlify responses, including pagination, message details, access control, and the verified-inquiry check on the reply endpoint. In a browser editor-frame fixture, opened a message from each folder and confirmed the sidebar stayed visible. Verify both folders with DALAYON records in the next Ready deploy.
+
 ### 2026-12-10 — Check contact capture and open inquiry conversations in tabs
 
 - In the DALAYON browser, Netlify Forms showed three verified `contact` submissions and two newer contact tests in **Spam**. Both test submissions reached Netlify. The spam classification was left in place. [DALAYON Netlify Forms](https://app.netlify.com/projects/dalayon-website-continuum/manage/forms)

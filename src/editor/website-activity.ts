@@ -36,6 +36,7 @@ const netlifySubmissions = z.array(z.object({
 
 type ActivityRecord = { name: string; email: string; date?: string };
 type ContactRecord = ActivityRecord & { id: string; phone?: string; message?: string };
+export type ContactFolder = 'inbox' | 'spam';
 export type ActivityPage<Record = ActivityRecord> = { records: Record[]; notice?: string; previous?: string; next?: string };
 
 function status(notice: string): ActivityPage<never> {
@@ -102,7 +103,7 @@ export async function getNewsletterActivity(cursor?: string | null): Promise<Act
   }
 }
 
-export async function getContactActivity(page: string | null): Promise<ActivityPage<ContactRecord>> {
+export async function getContactActivity(page: string | null, folder: ContactFolder = 'inbox'): Promise<ActivityPage<ContactRecord>> {
   const token = process.env.NETLIFY_FORMS_API_TOKEN?.trim();
   const siteId = process.env.NETLIFY_FORMS_SITE_ID?.trim() || 'dalayon-website-continuum.netlify.app';
   if (!token) return status('Set NETLIFY_FORMS_API_TOKEN in Netlify to view contact inquiries here.');
@@ -117,9 +118,10 @@ export async function getContactActivity(page: string | null): Promise<ActivityP
     if (!form) return status('Netlify has no form named contact for this project yet.');
     if (!formIdentifier.test(form.id)) throw new Error('Netlify returned an invalid form ID.');
 
-    // Netlify returns verified submissions by default for this endpoint.
+    // The default (also used by the reply endpoint) is the verified Inbox.
     const url = new URL(`https://api.netlify.com/api/v1/forms/${form.id}/submissions`);
     url.search = new URLSearchParams({ page: String(pageNumber), per_page: String(pageSize) }).toString();
+    if (folder === 'spam') url.searchParams.set('state', 'spam');
     const { body, link } = await getJson(url, headers, signal);
     const records = netlifySubmissions.parse(body).map((entry) => ({
       id: entry.id,
