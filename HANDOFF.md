@@ -105,7 +105,8 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 - Checked the headers in the controlled recipient's Gmail. Gmail had assigned the first outgoing message a different `Message-ID`, and the second TinaCMS send referenced the ID TinaCMS originally supplied. The customer reply and first message stayed together, while the TinaCMS follow-up appeared in a separate conversation.
 - Follow-ups now read Gmail's recorded headers, link to the latest usable message in the original inquiry thread, and include its reply references. New messages use Gmail-assigned IDs. TinaCMS reports a problem if it cannot verify where to send a follow-up. [Submissions workflow](README.md#submissions)
-- Astro type checking, the local Netlify editor build, and a mocked regression passed. The regression covered the delivered Gmail ID, replies to a customer response, recovery after a split, and retrying without duplicate sends. The recipient-side check on the new Ready deploy is pending. Netlify showed Auto publish off and `e4a078c` live before queuing it.
+- On Ready deploy `b36b9b4`, the follow-up used a real customer `Message-ID` from a branch the recipient already saw as split. Gmail grouped both branches on the DALAYON side. The sender's **Show original** confirmed the first message had the same Gmail-assigned ID as the recipient's first message. The correction now follows the direct reply references from that first message, so messages on the disconnected branch cannot become the parent. The account-aware **Open in Gmail** link was checked with the DALAYON mailbox.
+- The follow-up regression passed with a later customer message on the split branch and a customer message on the original branch. The new Ready deploy still needs a recipient-side Gmail check.
 
 ### 2026-12-12 — Authorize Gmail reading for an unpublished deploy
 

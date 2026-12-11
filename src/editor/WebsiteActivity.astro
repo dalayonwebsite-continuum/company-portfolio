@@ -59,7 +59,7 @@ const incomingReplies = inquiry ? incoming?.replies.get(inquiry.id) ?? [] : [];
 const sentReplies = conversation?.replies ?? [];
 const latestOutgoing = sentReplies.at(-1);
 const gmailThread = linkedContactThread(sentReplies)?.threadId;
-const gmailThreadUrl = gmailThread ? `https://mail.google.com/mail/u/${encodeURIComponent(contactReplyMailbox)}/#all/${gmailThread}` : undefined;
+const gmailThreadUrl = gmailThread ? `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(contactReplyMailbox)}#all/${gmailThread}` : undefined;
 const messages = [
   ...sentReplies.map((reply) => ({ ...reply, outgoing: true as const })),
   ...incomingReplies.flatMap(({ date, message }) => date ? [{ date, message, outgoing: false as const }] : []),

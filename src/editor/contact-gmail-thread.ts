@@ -75,13 +75,14 @@ export async function findGmailReplyParent(token: string, thread: string, recipi
   if (start === -1) return undefined;
   const connected = new Set<string>();
   let parent: GmailReplyParent | undefined;
-  for (const [index, { outgoing, headerId, references, inReplyTo }] of members.slice(start).entries()) {
+  for (const [index, { headerId, references, inReplyTo }] of members.slice(start).entries()) {
     if (excludedIds.has(headerId)) continue;
-    const ancestry = references.length ? references : inReplyTo;
-    // An earlier TinaCMS follow-up can be in Gmail's thread while referencing a Message-ID that never reached the recipient.
-    if (index > 0 && (outgoing ? ![...references, ...inReplyTo].some((id) => connected.has(id)) : !ancestry.length)) continue;
+    const directParent = inReplyTo.at(-1) ?? references.at(-1);
+    // Gmail can group both sides of a split conversation in the sender's mailbox.
+    if (index > 0 && (!directParent || !connected.has(directParent))) continue;
+    const ancestry = [...references, ...inReplyTo].filter((id) => id !== headerId && connected.has(id));
     connected.add(headerId);
-    parent = { messageId: headerId, references: [...new Set(ancestry.filter((id) => id !== headerId && !excludedIds.has(id)))] };
+    parent = { messageId: headerId, references: [...new Set(ancestry)] };
   }
   return parent;
 }
