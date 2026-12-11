@@ -2,6 +2,7 @@ import { z } from 'astro/zod';
 import { klaviyoListSettings } from './klaviyo-status';
 
 const pageSize = 25;
+const overviewPageSize = 100;
 const siteIdentifier = /^[a-z\d][a-z\d.-]{0,127}$/i;
 const formIdentifier = /^[a-z\d_-]{1,128}$/i;
 const nullableText = z.string().nullish();
@@ -35,7 +36,7 @@ const netlifySubmissions = z.array(z.object({
 }));
 
 type ActivityRecord = { name: string; email: string; date?: string };
-type ContactRecord = ActivityRecord & { id: string; phone?: string; message?: string };
+export type ContactRecord = ActivityRecord & { id: string; phone?: string; message?: string };
 export type ContactFolder = 'inbox' | 'spam';
 export type ActivityPage<Record = ActivityRecord> = { records: Record[]; notice?: string; previous?: string; next?: string };
 
@@ -103,38 +104,92 @@ export async function getNewsletterActivity(cursor?: string | null): Promise<Act
   }
 }
 
-export async function getContactActivity(page: string | null, folder: ContactFolder = 'inbox'): Promise<ActivityPage<ContactRecord>> {
+const contactLoadError = 'Netlify could not load contact inquiries. Check the project and Forms API connection, then try again.';
+
+export function contactSiteId() {
+  return process.env.NETLIFY_FORMS_SITE_ID?.trim() || 'dalayon-website-continuum.netlify.app';
+}
+
+function contactPageNumber(page: string | null) {
+  return page && /^[1-9]\d{0,5}$/.test(page) ? Number(page) : 1;
+}
+
+type ContactForm = { id: string; headers: HeadersInit };
+
+async function contactForm(): Promise<ContactForm | { notice: string }> {
   const token = process.env.NETLIFY_FORMS_API_TOKEN?.trim();
-  const siteId = process.env.NETLIFY_FORMS_SITE_ID?.trim() || 'dalayon-website-continuum.netlify.app';
-  if (!token) return status('Set NETLIFY_FORMS_API_TOKEN in Netlify to view contact inquiries here.');
-  if (!siteIdentifier.test(siteId)) return status('Check the configured Netlify project ID.');
-
+  const siteId = contactSiteId();
+  if (!token) return { notice: 'Set NETLIFY_FORMS_API_TOKEN in Netlify to view contact inquiries here.' };
+  if (!siteIdentifier.test(siteId)) return { notice: 'Check the configured Netlify project ID.' };
   try {
-    const pageNumber = page && /^[1-9]\d{0,5}$/.test(page) ? Number(page) : 1;
     const headers = { Authorization: 'Bearer ' + token, Accept: 'application/json' };
-    const signal = AbortSignal.timeout(6_000);
-    const { body: forms } = await getJson(`https://api.netlify.com/api/v1/sites/${siteId}/forms`, headers, signal);
+    const { body: forms } = await getJson(`https://api.netlify.com/api/v1/sites/${siteId}/forms`, headers);
     const form = netlifyForms.parse(forms).find(({ name }) => name === 'contact');
-    if (!form) return status('Netlify has no form named contact for this project yet.');
+    if (!form) return { notice: 'Netlify has no form named contact for this project yet.' };
     if (!formIdentifier.test(form.id)) throw new Error('Netlify returned an invalid form ID.');
-
-    // The default (also used by the reply endpoint) is the verified Inbox.
-    const url = new URL(`https://api.netlify.com/api/v1/forms/${form.id}/submissions`);
-    url.search = new URLSearchParams({ page: String(pageNumber), per_page: String(pageSize) }).toString();
-    if (folder === 'spam') url.searchParams.set('state', 'spam');
-    const { body, link } = await getJson(url, headers, signal);
-    const records = netlifySubmissions.parse(body).map((entry) => ({
-      id: entry.id,
-      name: entry.data?.name?.trim() || entry.name?.trim() || '',
-      email: entry.data?.email?.trim() || entry.email?.trim() || '',
-      phone: entry.data?.phone?.trim(),
-      message: entry.data?.message?.trim() || entry.body?.trim(),
-      date: dateText(entry.created_at),
-    }));
-    const hasNext = link ? /;\s*rel="next"/i.test(link) : records.length >= pageSize;
-    return { records, previous: pageNumber > 1 ? String(pageNumber - 1) : undefined,
-      next: hasNext && pageNumber < 999999 ? String(pageNumber + 1) : undefined };
+    return { id: form.id, headers };
   } catch {
-    return status('Netlify could not load contact inquiries. Check the project and Forms API connection, then try again.');
+    return { notice: contactLoadError };
   }
+}
+
+async function contactPage(form: ContactForm, page: number, folder: ContactFolder, size: number, signal?: AbortSignal) {
+  const url = new URL(`https://api.netlify.com/api/v1/forms/${form.id}/submissions`);
+  url.search = new URLSearchParams({ page: String(page), per_page: String(size) }).toString();
+  if (folder === 'spam') url.searchParams.set('state', 'spam');
+  const { body, link } = await getJson(url, form.headers, signal);
+  const records = netlifySubmissions.parse(body).map((entry) => ({
+    id: entry.id,
+    name: entry.data?.name?.trim() || entry.name?.trim() || '',
+    email: entry.data?.email?.trim() || entry.email?.trim() || '',
+    phone: entry.data?.phone?.trim(),
+    message: entry.data?.message?.trim() || entry.body?.trim(),
+    date: dateText(entry.created_at),
+  }));
+  const hasNext = link ? /;\s*rel="next"/i.test(link) : records.length >= size;
+  return { records, hasNext };
+}
+
+async function getContactPage(form: ContactForm, page: number, folder: ContactFolder): Promise<ActivityPage<ContactRecord>> {
+  try {
+    const { records, hasNext } = await contactPage(form, page, folder, pageSize);
+    return { records, previous: page > 1 ? String(page - 1) : undefined,
+      next: hasNext && page < 999999 ? String(page + 1) : undefined };
+  } catch {
+    return status(contactLoadError);
+  }
+}
+
+export async function getContactActivity(page: string | null, folder: ContactFolder = 'inbox'): Promise<ActivityPage<ContactRecord>> {
+  const form = await contactForm();
+  return 'notice' in form ? status(form.notice) : getContactPage(form, contactPageNumber(page), folder);
+}
+
+async function allContacts(form: ContactForm, folder: ContactFolder) {
+  const signal = AbortSignal.timeout(6_000);
+  const records = new Map<string, ContactRecord>();
+  for (let page = 1; ; page++) {
+    const result = await contactPage(form, page, folder, overviewPageSize, signal);
+    const before = records.size;
+    for (const record of result.records) records.set(record.id, record);
+    if (!result.hasNext) return [...records.values()];
+    if (records.size === before) throw new Error('Netlify repeated a page of contact inquiries.');
+  }
+}
+
+export async function getContactOverview(position: string | null, folder: ContactFolder, showPage: boolean) {
+  const form = await contactForm();
+  if ('notice' in form) return { activity: status(form.notice), inbox: undefined, spam: undefined };
+
+  const [inbox, spam] = await Promise.all([
+    allContacts(form, 'inbox').catch(() => undefined),
+    allContacts(form, 'spam').catch(() => undefined),
+  ]);
+  const page = contactPageNumber(position);
+  const selected = folder === 'spam' ? spam : inbox;
+  const activity: ActivityPage<ContactRecord> | undefined = !showPage ? undefined : selected
+    ? { records: selected.slice((page - 1) * pageSize, page * pageSize), previous: page > 1 ? String(page - 1) : undefined,
+      next: selected.length > page * pageSize ? String(page + 1) : undefined }
+    : await getContactPage(form, page, folder);
+  return { activity, inbox, spam };
 }

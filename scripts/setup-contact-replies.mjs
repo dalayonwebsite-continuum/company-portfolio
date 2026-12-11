@@ -4,12 +4,16 @@ import { createServer } from 'node:http';
 
 const origin = 'http://127.0.0.1:4391';
 const redirect = `${origin}/oauth2callback`;
-const scope = 'https://www.googleapis.com/auth/gmail.send';
+const read = process.argv.slice(2).includes('--read');
+const separateSecret = read && process.argv.slice(2).includes('--separate-secret');
+const scope = `https://www.googleapis.com/auth/gmail.${read ? 'readonly' : 'send'}`;
+const permission = read ? 'read-only' : 'send-only';
 const mailbox = 'dalayonwebsite@gmail.com';
-const keys = ['GMAIL_CONTACT_CLIENT_ID', 'GMAIL_CONTACT_CLIENT_SECRET', 'GMAIL_CONTACT_REFRESH_TOKEN'];
+const keys = read ? ['GMAIL_CONTACT_READ_REFRESH_TOKEN', ...(separateSecret ? ['GMAIL_CONTACT_READ_CLIENT_SECRET'] : [])]
+  : ['GMAIL_CONTACT_CLIENT_ID', 'GMAIL_CONTACT_CLIENT_SECRET', 'GMAIL_CONTACT_REFRESH_TOKEN'];
 const randomToken = () => randomBytes(32).toString('base64url');
 
-const [clientFile] = process.argv.slice(2);
+const [clientFile] = process.argv.slice(2).filter((arg) => arg !== '--read' && arg !== '--separate-secret');
 if (!clientFile) {
   console.error('Pass the downloaded DALAYON Google OAuth client JSON as the first argument.');
   process.exit(1);
@@ -49,7 +53,7 @@ const server = createServer(async (req, res) => {
   const signedIn = req.headers.cookie?.split('; ').includes(sessionCookie);
 
   if (req.method === 'GET' && url.pathname === '/') {
-    page(res, `<p>Connect ${mailbox} with permission to send email from the TinaCMS inbox.</p><p><a href="/authorize">Authorize DALAYON Gmail</a></p>`);
+    page(res, `<p>Connect ${mailbox} with ${permission} permission for the TinaCMS inbox.</p><p><a href="/authorize">Authorize DALAYON Gmail</a></p>`);
     return;
   }
 
@@ -90,9 +94,9 @@ const server = createServer(async (req, res) => {
       });
       if (!response.ok) throw new Error('Authorization exchange failed.');
       const { scope: granted, refresh_token: token } = await response.json();
-      if (granted !== scope || typeof token !== 'string' || !token) throw new Error('A send-only refresh token is required.');
-      values = [client.client_id, client.client_secret, token];
-      console.log('Gmail send-only authorization received. Copy the three values into Netlify using the local setup page.');
+      if (granted !== scope || typeof token !== 'string' || !token) throw new Error(`A ${permission} refresh token is required.`);
+      values = read ? [token, ...(separateSecret ? [client.client_secret] : [])] : [client.client_id, client.client_secret, token];
+      console.log(`Gmail ${permission} authorization received. Copy the values into Netlify using the local setup page.`);
     } catch {
       return res.writeHead(303, { Location: '/retry' }).end();
     }
@@ -100,7 +104,7 @@ const server = createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/retry') {
-    page(res, '<p>Google did not return a send-only refresh token. Check the DALAYON account and try again.</p><p><a href="/authorize">Retry authorization</a></p>');
+    page(res, `<p>Google did not return a ${permission} refresh token. Check the DALAYON account and try again.</p><p><a href="/authorize">Retry authorization</a></p>`);
     return;
   }
 
@@ -124,7 +128,7 @@ const server = createServer(async (req, res) => {
   }
 
   const field = url.pathname.match(/^\/value\/([0-2])$/)?.[1];
-  if (req.method === 'POST' && field && values && signedIn && req.headers.origin === origin) {
+  if (req.method === 'POST' && field && values?.[Number(field)] && signedIn && req.headers.origin === origin) {
     return sendText(res, 200, values[Number(field)]);
   }
   return sendText(res, 404, 'Open the local setup page.');

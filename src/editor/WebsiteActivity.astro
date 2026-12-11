@@ -1,9 +1,11 @@
 ---
 import { submissionsEditorApp } from '../lib/editor-pages';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
-import { contactReplyEmail, contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject } from './contact-reply-settings';
+import { getContactIncoming } from './contact-incoming';
+import { contactReceiptKey, getContactReadReceipts } from './contact-read-state';
+import { contactReplyEmail, contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject, gmailReadScope } from './contact-reply-settings';
 import { contactConversation } from './contact-reply-thread';
-import { getContactActivity, getNewsletterActivity, type ContactFolder } from './website-activity';
+import { getContactOverview, getNewsletterActivity, type ContactFolder, type ContactRecord } from './website-activity';
 
 export const prerender = false;
 
@@ -31,8 +33,12 @@ Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 if (!local && !authorized) Astro.response.status = user ? 403 : 401;
 
-const contactActivity = authorized && contacts ? await getContactActivity(position, folder.id) : undefined;
-const newsletter = authorized && !contacts ? await getNewsletterActivity(position) : undefined;
+const [overview, newsletter, readReceipts] = authorized ? await Promise.all([
+  getContactOverview(contacts ? position : null, folder.id, contacts),
+  contacts ? undefined : getNewsletterActivity(position),
+  getContactReadReceipts().catch(() => undefined),
+]) : [];
+const contactActivity = overview?.activity;
 const data = contactActivity ?? newsletter;
 const notice = local ? 'Live subscriber and inquiry records are available in the hosted TinaCMS editor.'
   : !user ? 'Sign in to the TinaCloud editor to view submissions.'
@@ -47,6 +53,29 @@ const conversation = inquiry && canReply
   ? await Promise.resolve().then(() => contactConversation(inquiry.id, inquiry.email).read()).catch(() => undefined)
   : undefined;
 const historyUnavailable = Boolean(canReply && !conversation);
+const incoming = authorized ? await getContactIncoming(overview?.inbox ?? [], inquiry && conversation
+  ? { record: inquiry, replies: conversation.replies } : undefined) : undefined;
+const incomingReplies = inquiry ? incoming?.replies.get(inquiry.id) ?? [] : [];
+const sentReplies = conversation?.replies ?? [];
+const latestOutgoing = sentReplies.at(-1);
+const gmailThread = sentReplies.findLast(({ state, threadId }) => state === 'sent' && threadId)?.threadId;
+const gmailThreadUrl = gmailThread ? `https://mail.google.com/mail/u/${encodeURIComponent(contactReplyMailbox)}/#all/${gmailThread}` : undefined;
+const messages = [
+  ...sentReplies.map((reply) => ({ ...reply, outgoing: true as const })),
+  ...incomingReplies.flatMap(({ date, message }) => date ? [{ date, message, outgoing: false as const }] : []),
+].sort((a, b) => a.date.localeCompare(b.date));
+
+function unreadReceipts(record: ContactRecord) {
+  if (!readReceipts) return [];
+  return ['original', ...(incoming?.replies.get(record.id) ?? []).map(({ id }) => `email-${id}`)]
+    .filter((receipt) => !readReceipts.has(contactReceiptKey(record.id, receipt)));
+}
+
+const inboxUnread = overview?.inbox && readReceipts ? overview.inbox.filter((record) => unreadReceipts(record).length).length : undefined;
+const spamUnread = overview?.spam && readReceipts ? overview.spam.filter((record) => unreadReceipts(record).length).length : undefined;
+const totalUnread = inboxUnread === undefined || spamUnread === undefined ? undefined : inboxUnread + spamUnread;
+const openedReceipts = inquiry ? unreadReceipts(inquiry) : [];
+const counterUnavailable = Boolean(authorized && !notice && (!readReceipts || totalUnread === undefined));
 
 function pageHref(tab: typeof view.id, options: { position?: string | null; inquiry?: string; folder?: ContactFolder } = {}) {
   const params = new URLSearchParams({ tab });
@@ -84,21 +113,40 @@ function messagePreview(message?: string) {
 
       <nav class="tabs" aria-label="Submission views">
         {views.map((tab) => (
-          <a href={pageHref(tab.id)} aria-current={tab.id === view.id ? 'page' : undefined}>{tab.label}</a>
+          <a href={pageHref(tab.id)} aria-current={tab.id === view.id ? 'page' : undefined}>
+            {tab.label}
+            {tab.id === 'contacts' && Boolean(totalUnread) &&
+              <span class="unread-count" data-unread-count="contacts">
+                <span aria-hidden="true">{totalUnread}</span><span class="sr-only">{totalUnread} unread</span>
+              </span>}
+          </a>
         ))}
       </nav>
 
       <section aria-labelledby="activity-title">
         <h2 id="activity-title" class="sr-only">{view.label}</h2>
         {contacts && (
-          <nav class="folders" aria-label="Contact inquiry folders">
-            {contactFolders.map(({ id, label }) => (
-              <a href={pageHref('contacts', { folder: id })} aria-current={id === folder.id ? 'page' : undefined}>{label}</a>
-            ))}
-          </nav>
+          <div class="folder-bar">
+            <nav class="folders" aria-label="Contact inquiry folders">
+              {contactFolders.map(({ id, label }) => {
+                const count = id === 'spam' ? spamUnread : inboxUnread;
+                return <a href={pageHref('contacts', { folder: id })} aria-current={id === folder.id ? 'page' : undefined}>
+                  {label}
+                  {Boolean(count) && <span class="unread-count" data-unread-count={id}>
+                    <span aria-hidden="true">{count}</span><span class="sr-only">{count} unread</span>
+                  </span>}
+                </a>;
+              })}
+            </nav>
+            {authorized && <button class="button refresh-button" type="button" data-refresh-submissions>Refresh</button>}
+          </div>
         )}
+        {contacts && counterUnavailable && <p class="activity-status">Unread counts could not be loaded for all folders.</p>}
+        {contacts && incoming?.unavailable && <p class="activity-status">Some Gmail replies could not be loaded. Refresh to try again.</p>}
         {notice ? <p class="notice">{notice}</p> : inquiry ? (
-              <article class="inquiry" id="inquiry" tabindex="-1" aria-labelledby="inquiry-title">
+              <article class="inquiry" id="inquiry" tabindex="-1" aria-labelledby="inquiry-title"
+                data-opened-inquiry={openedReceipts.length ? inquiry.id : undefined} data-opened-folder={folder.id}
+                data-read-receipts={openedReceipts.length ? JSON.stringify(openedReceipts) : undefined}>
                 <a class="back-link" href={pageHref('contacts', { position, folder: folder.id })}>← Back to {spam ? 'spam' : 'inbox'}</a>
                 <div class="inquiry-heading">
                   <div>
@@ -107,24 +155,28 @@ function messagePreview(message?: string) {
                     {inquiry.phone && <span class="secondary">{inquiry.phone}</span>}
                     {inquiry.date && <time datetime={inquiry.date}>{dateFormat.format(new Date(inquiry.date))}</time>}
                   </div>
+                  {gmailThreadUrl && <a class="button" href={gmailThreadUrl} target="_blank" rel="noopener noreferrer">Open in Gmail</a>}
                 </div>
                 <ol class="conversation" aria-label="Conversation messages">
                   <li class="conversation-message">
                     <strong>{senderLabel(inquiry)}</strong>
                     <p class="message">{inquiry.message || 'No message'}</p>
                   </li>
-                  {conversation?.replies.map((reply, index) => (
-                    <li class="conversation-message conversation-message--reply" id={index === conversation.replies.length - 1 ? 'latest-reply' : undefined}>
+                  {messages.map((reply) => (
+                    <li class:list={['conversation-message', reply.outgoing && 'conversation-message--reply']}
+                      id={reply.outgoing && latestOutgoing?.requestId === reply.requestId ? 'latest-reply' : undefined}>
                       <div class="message-meta">
-                        <strong>DALAYON</strong>
+                        <strong>{reply.outgoing ? 'DALAYON' : senderLabel(inquiry)}</strong>
                         <time datetime={reply.date}>{dateFormat.format(new Date(reply.date))}</time>
-                        {reply.state === 'sending' && <span>Send unconfirmed</span>}
+                        {reply.outgoing && reply.state === 'sending' && <span>Send unconfirmed</span>}
                       </div>
-                      <p class="message">{reply.message}</p>
+                      <p class="message">{reply.message || 'Open this reply in Gmail to see its contents.'}</p>
                     </li>
                   ))}
                 </ol>
+                <p class="activity-status" data-read-status role="status"></p>
                 {historyUnavailable && <p class="notice">The conversation history could not be loaded. Refresh to try again.</p>}
+                {gmailThread && !contactReplySettings(gmailReadScope) && <p class="activity-status">Connect read access to DALAYON Gmail to see customer replies here.</p>}
                 {spam ? <p class="secondary">Mark this inquiry as verified in Netlify Forms to reply.</p> : canReply ? (
                   <form class="reply-form" action={`${submissionsEditorApp.url}/reply`} method="post" aria-labelledby="reply-title"
                     data-contact-reply={gmailConfigured && !historyUnavailable ? inquiry.id : undefined} data-page={position || undefined}>
@@ -148,15 +200,19 @@ function messagePreview(message?: string) {
           <div class="inbox-list">
             {inquiryId && <p class="notice">This inquiry is no longer on this page.</p>}
             <ul>
-              {contactActivity.records.map((record) => (
-                <li>
-                  <a class="inquiry-link" href={pageHref('contacts', { position, inquiry: record.id, folder: folder.id })}>
-                    <strong>{senderLabel(record)}</strong>
+              {contactActivity.records.map((record) => {
+                const unread = unreadReceipts(record).length > 0;
+                return <li>
+                  <a class:list={['inquiry-link', unread && 'inquiry-link--unread']} href={pageHref('contacts', { position, inquiry: record.id, folder: folder.id })}>
+                    <span class="inquiry-sender">
+                      {unread && <><span class="unread-dot" aria-hidden="true"></span><span class="sr-only">Unread</span></>}
+                      <strong>{senderLabel(record)}</strong>
+                    </span>
                     {record.date && <time datetime={record.date}>{dateFormat.format(new Date(record.date))}</time>}
                     <span class="inquiry-preview">{messagePreview(record.message)}</span>
                   </a>
-                </li>
-              ))}
+                </li>;
+              })}
             </ul>
           </div>
         ) : newsletter?.records.length ? (
@@ -196,6 +252,46 @@ function messagePreview(message?: string) {
 </html>
 
 <script>
+  document.querySelector('[data-refresh-submissions]')?.addEventListener('click', () => location.reload());
+
+  const opened = document.querySelector<HTMLElement>('[data-opened-inquiry]');
+  if (opened) {
+    async function markAsRead() {
+      if (!opened || document.visibilityState !== 'visible') return;
+      document.removeEventListener('visibilitychange', markAsRead);
+      try {
+        const receipts: string[] = JSON.parse(opened.dataset.readReceipts ?? '[]');
+        const endpoint = new URL(location.href);
+        endpoint.pathname = endpoint.pathname.replace(/\/$/, '') + '/read';
+        endpoint.search = '';
+        endpoint.hash = '';
+        for (let index = 0; index < receipts.length; index += 25) {
+          const response = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ inquiry: opened.dataset.openedInquiry, receipts: receipts.slice(index, index + 25) }),
+          });
+          if (response.status !== 204) throw new Error('Read receipt was not saved.');
+        }
+        for (const badge of document.querySelectorAll<HTMLElement>('[data-unread-count]')) {
+          if (!['contacts', opened.dataset.openedFolder].includes(badge.dataset.unreadCount)) continue;
+          const number = badge.querySelector('[aria-hidden]');
+          const label = badge.querySelector('.sr-only');
+          if (!number || !label) continue;
+          const count = Number(number.textContent) - 1;
+          number.textContent = String(count);
+          label.textContent = `${count} unread`;
+          badge.hidden = count <= 0;
+        }
+      } catch {
+        const status = opened.querySelector('[data-read-status]');
+        if (status) status.textContent = 'Could not mark this inquiry as read. Refresh to try again.';
+      }
+    }
+    document.addEventListener('visibilitychange', markAsRead);
+    void markAsRead();
+  }
+
   const form = document.querySelector<HTMLFormElement>('[data-contact-reply]');
   const field = form?.querySelector('textarea');
   const send = form?.querySelector('button');
@@ -275,10 +371,19 @@ function messagePreview(message?: string) {
   .tabs a:hover { color: #244f8f; background: #eef4fc; }
   .tabs a[aria-current="page"] { color: #244f8f; border-bottom-color: #25568e; }
   section { margin-top: 16px; }
-  .folders { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .folder-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  .folders { display: flex; flex-wrap: wrap; gap: 6px; }
   .folders a { padding: 7px 14px; border-radius: 7px; color: #43516a; font-weight: 600; text-decoration: none; }
   .folders a:hover, .folders a[aria-current="page"] { background: #eef4fc; color: #244f8f; }
   .folders a[aria-current="page"] { box-shadow: inset 0 -2px #25568e; }
+  .tabs a, .folders a { display: inline-flex; align-items: center; gap: 7px; }
+  .unread-count {
+    min-inline-size: 1.15rem; padding-inline: .3rem; border-radius: 1em; text-align: center;
+    background: #244f8f; color: #fff; font-size: .8rem; font-variant-numeric: tabular-nums;
+  }
+  .activity-status { margin-block: 9px; color: #505d71; }
+  .activity-status:empty { display: none; }
+  .refresh-button { font: inherit; font-weight: 600; cursor: pointer; }
   .notice, .table-container { background: #fff; border: 1px solid #d9dfe9; border-radius: 12px; }
   .notice { margin: 0; padding: 16px; color: #43516a; }
   .table-container { overflow-x: auto; }
@@ -296,6 +401,9 @@ function messagePreview(message?: string) {
     color: inherit; text-decoration: none; overflow-wrap: anywhere;
   }
   .inquiry-link:hover { background: #eef4fc; border-inline-start-color: #25568e; }
+  .inquiry-link--unread { background: #f4f7fc; border-inline-start-color: #25568e; }
+  .inquiry-sender { display: flex; align-items: center; gap: 7px; }
+  .unread-dot { flex: 0 0 7px; block-size: 7px; border-radius: 50%; background: #25568e; }
   .inquiry-link time, .inquiry time { font-size: .9rem; color: #505d71; }
   .inquiry-preview {
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;

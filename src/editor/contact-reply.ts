@@ -2,20 +2,18 @@ import { getStore } from '@netlify/blobs';
 import type { APIRoute } from 'astro';
 import { z } from 'astro/zod';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
-import { contactReplyEmail, contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject } from './contact-reply-settings';
+import { contactReplyEmail, contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject, gmailAccessToken } from './contact-reply-settings';
 import { contactConversation, contactReplyKey, type ContactReply } from './contact-reply-thread';
 import { getContactActivity } from './website-activity';
 
 export const prerender = false;
 
-const gmailSendScope = 'https://www.googleapis.com/auth/gmail.send';
 const replyRequest = z.object({
   inquiry: z.string().regex(/^[a-z\d_-]{1,128}$/i),
   page: z.string().nullable(),
   requestId: z.uuid(),
   message: z.string().trim().min(1).max(contactReplyLimit),
 });
-const accessTokenResponse = z.object({ access_token: z.string().min(1), scope: z.literal(gmailSendScope) });
 const gmailReceipt = z.object({ threadId: z.string().regex(/^[a-z\d_-]{1,128}$/i) });
 const protectionHeaders = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' };
 
@@ -29,19 +27,6 @@ function sent() {
 
 function uncertain() {
   return replyStatus(409, 'Gmail has not confirmed this reply. Check the DALAYON Sent folder before sending it again.', 'unknown');
-}
-
-async function gmailAccessToken({ clientId, clientSecret, refreshToken }: NonNullable<ReturnType<typeof contactReplySettings>>) {
-  const response = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    body: new URLSearchParams({
-      grant_type: 'refresh_token', client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken,
-    }),
-    redirect: 'error',
-    signal: AbortSignal.timeout(7_000),
-  });
-  if (!response.ok) throw new Error('Gmail authorization failed.');
-  return accessTokenResponse.parse(await response.json()).access_token;
 }
 
 async function deliverReply(accessToken: string, recipient: string, subject: string, reply: ContactReply, previous?: ContactReply) {

@@ -99,6 +99,18 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-12 — Authorize Gmail reading for an unpublished deploy
+
+- Google granted `gmail.readonly` for the DALAYON mailbox. Added a second secret to the existing OAuth client and saved `GMAIL_CONTACT_READ_CLIENT_SECRET` and `GMAIL_CONTACT_READ_REFRESH_TOKEN` as Netlify secrets. Production has the active values. Other contexts have disabled placeholders. Netlify's current plan includes Functions and does not let this project narrow the scopes further. [DALAYON Keys and secrets](https://app.netlify.com/projects/dalayon-website-continuum/manage/keys)
+- Confirmed **Auto publish** is off and `e4a078c` is live before queuing the new build. The Astro type check passed with zero diagnostics. The round trip is pending on the new Ready deploy. [DALAYON deploy status](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
+
+### 2026-12-12 — Append customer replies and show unread inquiries
+
+- Customer replies in a linked Gmail conversation appear in chronological order above the TinaCMS reply composer. **Refresh** checks for new activity, and **Open in Gmail** opens the original email conversation for attachments. [Submissions workflow](README.md#submissions)
+- **Inbox** and **Spam** show unread conversation counts across all pages. **Contact Inquiries** shows their sum. Opening the conversation marks the displayed messages as read for all admins. A later reply makes it unread again. Older submissions start unread on first use.
+- The Astro type check and local Netlify editor build passed. Mocked provider and Chrome checks covered desktop and narrow editor panes, counts across multiple pages, an incoming HTML email, same-address inquiry separation, shared read status, admin and origin checks, duplicate sends, and send-only fallback.
+- The changes are local. The DALAYON mailbox owner needs to grant read-only Gmail access and add the read token in Netlify. On the next Ready production deploy, verify the round trip using a separate customer email address and reopen an inquiry in Spam to check its read state. [Gmail read setup and hosted verification](README.md#show-customer-replies-in-tinacms)
+
 ### 2026-12-11 — Keep inquiry conversations in TinaCMS and show Spam
 
 - **Apps → Submissions → Contact Inquiries** opens to **Inbox** with **Spam** beside it. Both folders open inquiry details in the editor pane with the TinaCMS sidebar visible. **Back to inbox** and **Back to spam** return to the selected folder and page. Spam shows Netlify's flagged contact messages for review. Sending a reply requires a verified inquiry. [Submissions workflow](README.md#submissions)

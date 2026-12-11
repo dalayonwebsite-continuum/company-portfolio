@@ -17,8 +17,17 @@ export function contactReplyKey(...values: string[]) {
   return createHash('sha256').update(JSON.stringify(values)).digest('hex');
 }
 
+function conversations() {
+  return getStore({ name: 'contact-inquiry-conversations', consistency: 'strong' });
+}
+
+export async function contactConversationKeys() {
+  const { blobs } = await conversations().list();
+  return new Set(blobs.map(({ key }) => key));
+}
+
 export function contactConversation(inquiry: string, email: string) {
-  const store = getStore({ name: 'contact-inquiry-conversations', consistency: 'strong' });
+  const store = conversations();
   const key = contactReplyKey(inquiry, email);
   return {
     async read() {

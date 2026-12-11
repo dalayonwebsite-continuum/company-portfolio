@@ -29,6 +29,7 @@
     "@netlify/blobs": "11.1.12",
     "astro": "^7.4.13",
     "embla-carousel": "8.6.0",
+    "html-to-text": "10.0.1",
     "intl-tel-input": "29.5.13"
   },
   "devDependencies": {
@@ -39,6 +40,7 @@
     "@tinacms/auth": "^1.1.5",
     "@tinacms/cli": "^4.0.5",
     "@tinacms/mdx": "2.4.2",
+    "@types/html-to-text": "9.0.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "react": "^19.3.1",
