@@ -1,17 +1,23 @@
 import { createHash } from 'node:crypto';
 import { getStore } from '@netlify/blobs';
 import { z } from 'astro/zod';
+import { gmailId } from './contact-gmail-thread';
 
 const reply = z.object({
   requestId: z.uuid(),
   message: z.string(),
   date: z.iso.datetime(),
   state: z.enum(['sending', 'sent']),
-  messageId: z.string().regex(/^<[a-f\d]{64}@dalayon-website-continuum\.netlify\.app>$/),
-  threadId: z.string().regex(/^[a-z\d_-]{1,128}$/i).optional(),
+  messageId: z.string().regex(/^<[a-f\d]{64}@dalayon-website-continuum\.netlify\.app>$/).optional(),
+  gmailMessageId: gmailId.optional(),
+  threadId: gmailId.optional(),
 });
 const conversation = z.array(reply);
 export type ContactReply = z.infer<typeof reply>;
+
+export function linkedContactThread(replies: ContactReply[]) {
+  return replies.find((reply): reply is ContactReply & { threadId: string } => reply.state === 'sent' && Boolean(reply.threadId));
+}
 
 export function contactReplyKey(...values: string[]) {
   return createHash('sha256').update(JSON.stringify(values)).digest('hex');

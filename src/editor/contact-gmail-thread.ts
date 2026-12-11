@@ -1,0 +1,87 @@
+import { z } from 'astro/zod';
+import { contactReplyMailbox } from './contact-reply-settings';
+
+export type MimePart = {
+  mimeType?: string;
+  filename?: string;
+  headers?: { name: string; value: string }[];
+  body?: { data?: string };
+  parts?: MimePart[];
+};
+
+const mimePart: z.ZodType<MimePart> = z.lazy(() => z.object({
+  mimeType: z.string().optional(),
+  filename: z.string().optional(),
+  headers: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
+  body: z.object({ data: z.string().optional() }).optional(),
+  parts: z.array(mimePart).optional(),
+}));
+export const gmailId = z.string().regex(/^[a-z\d_-]{1,128}$/i);
+const gmailThread = z.object({ messages: z.array(z.object({
+  id: gmailId,
+  internalDate: z.string().regex(/^\d{1,15}$/).optional(),
+  labelIds: z.array(z.string()).default([]),
+  payload: mimePart.optional(),
+  snippet: z.string().optional(),
+})) });
+
+const messageId = z.string().max(254).regex(/^<[^<>\s@]+@[^<>\s@]+>$/).regex(/^[\x21-\x7e]+$/);
+const headersForReply = ['Subject', 'From', 'To', 'Message-ID', 'References', 'In-Reply-To'];
+export type GmailReplyParent = { messageId: string; references: string[] };
+
+export function gmailHeader(payload: MimePart | undefined, name: string) {
+  return payload?.headers?.find((header) => header.name.toLowerCase() === name.toLowerCase())?.value.trim();
+}
+
+export function gmailAddress(value?: string) {
+  return (value?.match(/<([^<>]+)>\s*$/)?.[1] ?? value)?.trim().toLowerCase();
+}
+
+export async function readGmailThread(token: string, thread: string, headers: string[] | undefined, signal: AbortSignal) {
+  const url = new URL(`https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(contactReplyMailbox)}/threads/${thread}`);
+  url.searchParams.set('format', headers ? 'metadata' : 'full');
+  for (const header of headers ?? []) url.searchParams.append('metadataHeaders', header);
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal });
+  if (response.status === 404) return [];
+  if (!response.ok) throw new Error('Gmail could not load the inquiry thread.');
+  return gmailThread.parse(await response.json()).messages;
+}
+
+function messageIds(value?: string) {
+  return (value?.match(/<[^<>]+>/g) ?? []).filter((id) => messageId.safeParse(id).success);
+}
+
+function bareSubject(value?: string) {
+  return value?.replace(/^(?:re:\s*)+/i, '').trim();
+}
+
+export async function findGmailReplyParent(token: string, thread: string, recipient: string, subject: string, originalGmailId?: string, oldMessageIds: string[] = []) {
+  const messages = await readGmailThread(token, thread, headersForReply, AbortSignal.timeout(6_000));
+  const email = recipient.toLowerCase();
+  const excludedIds = new Set(oldMessageIds);
+  const members = messages.flatMap(({ id, labelIds, payload }) => {
+    if (labelIds.some((label) => ['DRAFT', 'SPAM', 'TRASH'].includes(label)) || bareSubject(gmailHeader(payload, 'Subject')) !== bareSubject(subject)) return [];
+    const from = gmailAddress(gmailHeader(payload, 'From'));
+    const outgoing = labelIds.includes('SENT');
+    if (outgoing ? from !== contactReplyMailbox || gmailAddress(gmailHeader(payload, 'To')) !== email : from !== email) return [];
+    const headerId = messageId.safeParse(gmailHeader(payload, 'Message-ID')).data;
+    if (!headerId) return [];
+    const references = messageIds(gmailHeader(payload, 'References'));
+    const inReplyTo = messageIds(gmailHeader(payload, 'In-Reply-To'));
+    return [{ id, outgoing, headerId, references, inReplyTo }];
+  });
+
+  const start = members.findIndex(({ id, outgoing }) => outgoing && (!originalGmailId || id === originalGmailId));
+  if (start === -1) return undefined;
+  const connected = new Set<string>();
+  let parent: GmailReplyParent | undefined;
+  for (const [index, { outgoing, headerId, references, inReplyTo }] of members.slice(start).entries()) {
+    if (excludedIds.has(headerId)) continue;
+    const ancestry = references.length ? references : inReplyTo;
+    // An earlier TinaCMS follow-up can be in Gmail's thread while referencing a Message-ID that never reached the recipient.
+    if (index > 0 && (outgoing ? ![...references, ...inReplyTo].some((id) => connected.has(id)) : !ancestry.length)) continue;
+    connected.add(headerId);
+    parent = { messageId: headerId, references: [...new Set(ancestry.filter((id) => id !== headerId && !excludedIds.has(id)))] };
+  }
+  return parent;
+}

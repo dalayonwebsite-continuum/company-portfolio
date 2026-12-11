@@ -4,7 +4,7 @@ import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-pre
 import { getContactIncoming } from './contact-incoming';
 import { contactReceiptKey, getContactReadReceipts } from './contact-read-state';
 import { contactReplyEmail, contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject, gmailReadScope } from './contact-reply-settings';
-import { contactConversation } from './contact-reply-thread';
+import { contactConversation, linkedContactThread } from './contact-reply-thread';
 import { getContactOverview, getNewsletterActivity, type ContactFolder, type ContactRecord } from './website-activity';
 
 export const prerender = false;
@@ -58,7 +58,7 @@ const incoming = authorized ? await getContactIncoming(overview?.inbox ?? [], in
 const incomingReplies = inquiry ? incoming?.replies.get(inquiry.id) ?? [] : [];
 const sentReplies = conversation?.replies ?? [];
 const latestOutgoing = sentReplies.at(-1);
-const gmailThread = sentReplies.findLast(({ state, threadId }) => state === 'sent' && threadId)?.threadId;
+const gmailThread = linkedContactThread(sentReplies)?.threadId;
 const gmailThreadUrl = gmailThread ? `https://mail.google.com/mail/u/${encodeURIComponent(contactReplyMailbox)}/#all/${gmailThread}` : undefined;
 const messages = [
   ...sentReplies.map((reply) => ({ ...reply, outgoing: true as const })),

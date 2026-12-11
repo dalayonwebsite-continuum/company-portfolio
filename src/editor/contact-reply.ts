@@ -2,8 +2,9 @@ import { getStore } from '@netlify/blobs';
 import type { APIRoute } from 'astro';
 import { z } from 'astro/zod';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
-import { contactReplyEmail, contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject, gmailAccessToken } from './contact-reply-settings';
-import { contactConversation, contactReplyKey, type ContactReply } from './contact-reply-thread';
+import { findGmailReplyParent, gmailId, type GmailReplyParent } from './contact-gmail-thread';
+import { contactReplyEmail, contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject, gmailAccessToken, gmailReadScope } from './contact-reply-settings';
+import { contactConversation, contactReplyKey, linkedContactThread, type ContactReply } from './contact-reply-thread';
 import { getContactActivity } from './website-activity';
 
 export const prerender = false;
@@ -14,7 +15,7 @@ const replyRequest = z.object({
   requestId: z.uuid(),
   message: z.string().trim().min(1).max(contactReplyLimit),
 });
-const gmailReceipt = z.object({ threadId: z.string().regex(/^[a-z\d_-]{1,128}$/i) });
+const gmailReceipt = z.object({ id: gmailId.optional(), threadId: gmailId });
 const protectionHeaders = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' };
 
 function replyStatus(status: number, message: string, state: 'sent' | 'accepted' | 'retry' | 'unknown' = 'retry') {
@@ -29,7 +30,7 @@ function uncertain() {
   return replyStatus(409, 'Gmail has not confirmed this reply. Check the DALAYON Sent folder before sending it again.', 'unknown');
 }
 
-async function deliverReply(accessToken: string, recipient: string, subject: string, reply: ContactReply, previous?: ContactReply) {
+async function deliverReply(accessToken: string, recipient: string, subject: string, reply: ContactReply, threadId?: string, parent?: GmailReplyParent) {
   const normalizedText = reply.message.replace(/\r\n|\r|\n/g, '\r\n');
   const encodedText = Buffer.from(normalizedText, 'utf8').toString('base64').replace(/.{76}(?=.)/g, '$&\r\n');
   const raw = Buffer.from([
@@ -37,8 +38,7 @@ async function deliverReply(accessToken: string, recipient: string, subject: str
     `To: ${recipient}`,
     `Subject: ${subject}`,
     `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
-    `Message-ID: ${reply.messageId}`,
-    ...(previous ? [`In-Reply-To: ${previous.messageId}`, `References: ${previous.messageId}`] : []),
+    ...(parent ? [`In-Reply-To: ${parent.messageId}`, `References: ${[...parent.references, parent.messageId].join('\r\n ')}`] : []),
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset=UTF-8',
     'Content-Transfer-Encoding: base64',
@@ -49,7 +49,7 @@ async function deliverReply(accessToken: string, recipient: string, subject: str
   return fetch(`https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(contactReplyMailbox)}/messages/send`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ raw, threadId: previous?.threadId }),
+    body: JSON.stringify({ raw, threadId }),
     redirect: 'error',
     signal: AbortSignal.timeout(10_000),
   });
@@ -97,25 +97,41 @@ export const POST: APIRoute = async ({ request, url, cookies }) => {
     if (earlier) return earlier.data === 'sent' && earlier.metadata?.fingerprint === contactReplyKey(record.email, message)
       ? replyStatus(200, 'This reply was already sent.', 'accepted') : uncertain();
 
-    const accessToken = await gmailAccessToken(settings).catch(() => undefined);
+    const subject = contactReplySubject(inquiry);
+    const thread = linkedContactThread(replies);
+    const readSettings = thread && contactReplySettings(gmailReadScope);
+    if (replies.some(({ state }) => state === 'sent') && !thread) {
+      return replyStatus(503, 'TinaCMS has no Gmail thread for this conversation. Continue it in Gmail.');
+    }
+    if (thread && !readSettings) return replyStatus(503, 'Connect Gmail read access to send a follow-up in this conversation.');
+
+    const [accessToken, parent] = await Promise.all([
+      gmailAccessToken(settings).catch(() => undefined),
+      thread && readSettings ? gmailAccessToken(readSettings)
+        .then((token) => findGmailReplyParent(token, thread.threadId, record.email, subject, thread.gmailMessageId,
+          replies.flatMap(({ messageId }) => messageId ? [messageId] : [])))
+        .catch(() => undefined) : undefined,
+    ]);
     if (!accessToken) return replyStatus(502, 'Could not authorize the DALAYON Gmail account. Check its connection and try again.');
+    if (thread && !parent) return replyStatus(502, 'Could not verify the Gmail thread. Try again or continue the conversation in Gmail.');
 
     const reply: ContactReply = {
       requestId, message, date: new Date().toISOString(), state: 'sending',
-      messageId: `<${key}@dalayon-website-continuum.netlify.app>`,
     };
     const claim = await conversation.write([...replies, reply], etag);
     if (!claim.modified || !claim.etag) return replyStatus(409, 'The conversation changed. Try sending again.');
 
-    const previous = replies.findLast(({ state }) => state === 'sent');
-    const response = await deliverReply(accessToken, record.email, contactReplySubject(inquiry), reply, previous).catch(() => undefined);
+    const response = await deliverReply(accessToken, record.email, subject, reply, thread?.threadId, parent).catch(() => undefined);
     if (response?.ok) {
       const receipt = gmailReceipt.safeParse(await response.json().catch(() => undefined));
       const updated = await conversation.write([...replies, {
-        ...reply, state: 'sent', threadId: receipt.data?.threadId ?? previous?.threadId,
+        ...reply, state: 'sent', threadId: receipt.data?.threadId ?? thread?.threadId, gmailMessageId: receipt.data?.id,
       }], claim.etag).catch(() => undefined);
-      return updated?.modified ? sent()
-        : replyStatus(200, 'Gmail accepted the reply. TinaCMS could not update the conversation.', 'accepted');
+      if (!updated?.modified) return replyStatus(200, 'Gmail accepted the reply. TinaCMS could not update the conversation.', 'accepted');
+      if (thread && receipt.data && receipt.data.threadId !== thread.threadId) {
+        return replyStatus(200, 'Gmail accepted the reply in a different conversation. Check Gmail for the message.', 'accepted');
+      }
+      return sent();
     }
     if (response && [400, 401, 403, 404, 422, 429].includes(response.status)) {
       if (!(await conversation.write(replies, claim.etag)).modified) return uncertain();

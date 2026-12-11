@@ -1,6 +1,8 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 10 December 2026.** Netlify shows `e4a078c` as the live production commit. **Check list access** on the live Klaviyo dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
+**Status on 12 December 2026.** Netlify shows `e4a078c` live and `a724570` Ready for review with Auto publish off. The signed-in TinaCMS review verified that a customer reply appeared in the existing inquiry and changed the unread badges. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
+
+**Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
 ## Handoff workflow
 
@@ -99,17 +101,24 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-12 — Keep TinaCMS follow-ups in the recipient's Gmail thread
+
+- Checked the headers in the controlled recipient's Gmail. Gmail had assigned the first outgoing message a different `Message-ID`, and the second TinaCMS send referenced the ID TinaCMS originally supplied. The customer reply and first message stayed together, while the TinaCMS follow-up appeared in a separate conversation.
+- Follow-ups now read Gmail's recorded headers, link to the latest usable message in the original inquiry thread, and include its reply references. New messages use Gmail-assigned IDs. TinaCMS reports a problem if it cannot verify where to send a follow-up. [Submissions workflow](README.md#submissions)
+- Astro type checking, the local Netlify editor build, and a mocked regression passed. The regression covered the delivered Gmail ID, replies to a customer response, recovery after a split, and retrying without duplicate sends. The recipient-side check on the new Ready deploy is pending. Netlify showed Auto publish off and `e4a078c` live before queuing it.
+
 ### 2026-12-12 — Authorize Gmail reading for an unpublished deploy
 
 - Google granted `gmail.readonly` for the DALAYON mailbox. Added a second secret to the existing OAuth client and saved `GMAIL_CONTACT_READ_CLIENT_SECRET` and `GMAIL_CONTACT_READ_REFRESH_TOKEN` as Netlify secrets. Production has the active values. Other contexts have disabled placeholders. Netlify's current plan includes Functions and does not let this project narrow the scopes further. [DALAYON Keys and secrets](https://app.netlify.com/projects/dalayon-website-continuum/manage/keys)
-- Confirmed **Auto publish** is off and `e4a078c` is live before queuing the new build. The Astro type check passed with zero diagnostics. The round trip is pending on the new Ready deploy. [DALAYON deploy status](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
+- Confirmed **Auto publish** is off and `e4a078c` remains live. The Astro type check passed with zero diagnostics, and Netlify's `a724570` production-context build reached **Ready** with no exposed secrets detected. Added the exact Ready permalink origin to TinaCloud's Site URLs with approval so admins can sign in to review it. The Ready deploy is unpublished. [DALAYON deploy status](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1c36690d305a611c57ef17)
+- On that Ready deploy, verified the controlled inquiry `D1212-A724570` in Netlify Forms and TinaCMS. Opened it, sent a reply from TinaCMS, and replied in the same thread from the approved separate mailbox. After **Refresh**, the customer reply appeared below the DALAYON reply. Inbox went from 3 to 4 unread and Contact Inquiries from 5 to 6. Reopening returned both to baseline. Spam stayed at 2 unread during the exchange. The test reply included the sender's quoted copy of the earlier email. [Verified TinaCMS conversation](https://6b1c36690d305a611c57ef17--dalayon-website-continuum.netlify.app/admin/#/~/_cms/apps/website-activity?tab=contacts&inquiry=6b1c36dd54512768e61ad029#inquiry)
 
 ### 2026-12-12 — Append customer replies and show unread inquiries
 
 - Customer replies in a linked Gmail conversation appear in chronological order above the TinaCMS reply composer. **Refresh** checks for new activity, and **Open in Gmail** opens the original email conversation for attachments. [Submissions workflow](README.md#submissions)
 - **Inbox** and **Spam** show unread conversation counts across all pages. **Contact Inquiries** shows their sum. Opening the conversation marks the displayed messages as read for all admins. A later reply makes it unread again. Older submissions start unread on first use.
 - The Astro type check and local Netlify editor build passed. Mocked provider and Chrome checks covered desktop and narrow editor panes, counts across multiple pages, an incoming HTML email, same-address inquiry separation, shared read status, admin and origin checks, duplicate sends, and send-only fallback.
-- The changes are local. The DALAYON mailbox owner needs to grant read-only Gmail access and add the read token in Netlify. On the next Ready production deploy, verify the round trip using a separate customer email address and reopen an inquiry in Spam to check its read state. [Gmail read setup and hosted verification](README.md#show-customer-replies-in-tinacms)
+- The initial implementation used simulated provider responses. The same-day entry above records hosted verification of a customer reply and its Inbox unread count. Opening a Spam inquiry has been checked with simulated submissions. [Gmail read setup and hosted verification](README.md#show-customer-replies-in-tinacms)
 
 ### 2026-12-11 — Keep inquiry conversations in TinaCMS and show Spam
 

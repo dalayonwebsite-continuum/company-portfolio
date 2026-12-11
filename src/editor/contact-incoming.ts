@@ -1,32 +1,8 @@
 import { convert } from 'html-to-text';
-import { z } from 'astro/zod';
-import { contactReplyEmail, contactReplyLimit, contactReplyMailbox, contactReplySettings, gmailAccessToken, gmailReadScope } from './contact-reply-settings';
+import { gmailAddress, gmailHeader, readGmailThread, type MimePart } from './contact-gmail-thread';
+import { contactReplyEmail, contactReplyLimit, contactReplySettings, gmailAccessToken, gmailReadScope } from './contact-reply-settings';
 import { contactConversation, contactConversationKeys, contactReplyKey, type ContactReply } from './contact-reply-thread';
 import type { ContactRecord } from './website-activity';
-
-type MimePart = {
-  mimeType?: string;
-  filename?: string;
-  headers?: { name: string; value: string }[];
-  body?: { data?: string };
-  parts?: MimePart[];
-};
-
-const mimePart: z.ZodType<MimePart> = z.lazy(() => z.object({
-  mimeType: z.string().optional(),
-  filename: z.string().optional(),
-  headers: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
-  body: z.object({ data: z.string().optional() }).optional(),
-  parts: z.array(mimePart).optional(),
-}));
-const gmailId = z.string().regex(/^[a-z\d_-]{1,128}$/i);
-const gmailThread = z.object({ messages: z.array(z.object({
-  id: gmailId,
-  internalDate: z.string().regex(/^\d{1,15}$/).optional(),
-  labelIds: z.array(z.string()).default([]),
-  payload: mimePart.optional(),
-  snippet: z.string().optional(),
-})) });
 
 type IncomingReply = { id: string; date?: string; message?: string };
 type IncomingActivity = { replies: Map<string, IncomingReply[]>; unavailable: boolean };
@@ -57,18 +33,10 @@ function replyText(payload?: MimePart, snippet?: string) {
 }
 
 async function threadReplies(token: string, thread: string, email: string, full: boolean, signal: AbortSignal) {
-  const url = new URL(`https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(contactReplyMailbox)}/threads/${thread}`);
-  url.searchParams.set('format', full ? 'full' : 'metadata');
-  if (!full) url.searchParams.set('metadataHeaders', 'From');
-  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal });
-  if (response.status === 404) return [];
-  if (!response.ok) throw new Error('Gmail could not load the inquiry thread.');
-  const { messages } = gmailThread.parse(await response.json());
+  const messages = await readGmailThread(token, thread, full ? undefined : ['From'], signal);
   return messages.flatMap(({ id, internalDate, labelIds, payload, snippet }) => {
     if (labelIds.some((label) => ['SENT', 'DRAFT', 'SPAM', 'TRASH'].includes(label))) return [];
-    const from = payload?.headers?.find(({ name }) => name.toLowerCase() === 'from')?.value.trim();
-    const address = from?.match(/<([^<>]+)>\s*$/)?.[1] ?? from;
-    if (address?.trim().toLowerCase() !== email.toLowerCase()) return [];
+    if (gmailAddress(gmailHeader(payload, 'From')) !== email.toLowerCase()) return [];
     if (!full) return [{ id }];
     if (!internalDate) throw new Error('Gmail did not return the reply date.');
     return [{ id, date: new Date(Number(internalDate)).toISOString(), message: replyText(payload, snippet) }];
