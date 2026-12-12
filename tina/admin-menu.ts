@@ -145,7 +145,8 @@ function watchGmailUnread(root: HTMLElement, signal: AbortSignal) {
       let response = await getUnread();
       if (response.status === 401 && !signal.aborted) {
         const session = await renewCloudPreviewSession();
-        if (session === 'ready' && !signal.aborted) response = await getUnread();
+        if (session === 'unavailable' || signal.aborted) return;
+        if (session === 'ready') response = await getUnread();
       }
       if (response.ok) {
         const result = await response.json();

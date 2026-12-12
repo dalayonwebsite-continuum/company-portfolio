@@ -104,7 +104,7 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 ### 2026-12-12 — Resume Gmail after the TinaCMS preview session expires
 
 - When Gmail refresh encounters an expired preview session, the current TinaCMS editor renews the session and Gmail retries in the same frame. The inbox and sidebar also reconnect on return to the editor. The open inquiry and reply draft stay in place. [Gmail editor workflow](README.md#gmail)
-- Astro’s type check and editor build passed. In the browser fixture, expiring the session triggered a fresh cookie and loaded a new reply without reloading the frame or losing the draft. Also verified automatic retry after a temporary session error, the sign-in prompt when the editor has no token, and sidebar recovery.
+- Astro’s type check and editor build passed. In the browser fixture, expiring the session triggered a fresh cookie and loaded a new reply without reloading the frame or losing the draft. Also verified automatic retry after a temporary session error, the sign-in prompt when the editor has no token, sidebar recovery with the last count visible during a failure, and TinaCloud’s redirect login callback.
 
 ### 2026-12-12 — Verify automatic Gmail updates on the unpublished preview
 

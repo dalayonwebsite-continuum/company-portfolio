@@ -53,11 +53,12 @@ export function refreshCloudPreview(cms: TinaCMS) {
   if (!client || client.isLocalMode || typeof window === 'undefined') return;
   readTokens = () => client.authProvider.getToken();
   client.onLogin = async ({ token }) => {
-    if (await startCloudPreview(token) !== 'ready') {
+    const status = await startCloudPreview(token);
+    if (status !== 'ready' && (token?.id_token || token?.access_token)) {
       throw new Error('TinaCloud signed in, but the site could not open an authenticated preview.');
     }
     signedOut = false;
-    window.dispatchEvent(new Event(cloudPreviewReady));
+    if (status === 'ready') window.dispatchEvent(new Event(cloudPreviewReady));
   };
   client.onLogout = stopCloudPreview;
 
