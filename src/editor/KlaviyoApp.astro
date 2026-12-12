@@ -1,11 +1,36 @@
 ---
 import { klaviyoEditorRoute } from '../lib/editor-pages';
+import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
 import { klaviyoListSettings } from './klaviyo-status';
+import { getNewsletterActivity } from './website-activity';
 
 export const prerender = false;
 
 const { apiKey, listId } = klaviyoListSettings();
 const configured = Boolean(apiKey && listId);
+const subscribers = Astro.url.searchParams.get('tab') === 'subscribers';
+const cursor = Astro.url.searchParams.get('cursor');
+const hosted = !import.meta.env.DEV;
+const session = subscribers ? Astro.cookies.get(previewCookie)?.value : undefined;
+const user = hosted && session ? await getPreviewUser('Bearer ' + session) : undefined;
+const authorized = isEditorProjectAdmin(user);
+const newsletter = subscribers && authorized ? await getNewsletterActivity(cursor) : undefined;
+const notice = !hosted ? 'Live subscribers are available in the hosted TinaCMS editor.'
+  : !user ? 'Sign in to the TinaCloud editor to view newsletter subscribers.'
+    : !authorized ? 'Newsletter subscribers are available to the project owner and TinaCloud admins.'
+      : newsletter?.notice;
+if (subscribers) {
+  Astro.response.headers.set('Cache-Control', 'private, no-store, no-transform');
+  Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+  if (hosted && !authorized) Astro.response.status = user ? 403 : 401;
+}
+const dateFormat = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' });
+function subscribersHref(position?: string) {
+  const params = new URLSearchParams({ tab: 'subscribers' });
+  if (position) params.set('cursor', position);
+  return klaviyoEditorRoute + '?' + params;
+}
 const links = [
   { label: 'Lists & segments', url: 'https://www.klaviyo.com/lists', detail: 'Manage your newsletter audience.' },
   { label: 'Campaigns', url: 'https://www.klaviyo.com/campaigns', detail: 'Write and send portfolio updates.' },
@@ -27,13 +52,47 @@ const links = [
         <div>
           <p class="breadcrumb">Apps <span aria-hidden="true">/</span> Klaviyo</p>
           <h1>Klaviyo</h1>
-          <p>Check the newsletter list and manage where visitors can sign up.</p>
+          {!subscribers && <p>Check the newsletter list and manage where visitors can sign up.</p>}
         </div>
         <a class="button primary" href="https://www.klaviyo.com/dashboard" target="_blank" rel="noopener noreferrer">
           Open Klaviyo
         </a>
       </header>
 
+      <nav class="app-tabs" aria-label="Klaviyo views">
+        <a href={klaviyoEditorRoute} aria-current={!subscribers ? 'page' : undefined}>Overview</a>
+        <a href={subscribersHref()} aria-current={subscribers ? 'page' : undefined}>Newsletter Subscribers</a>
+      </nav>
+
+      {subscribers ? (
+        <section class="card" aria-label="Newsletter Subscribers">
+          {notice ? <p>{notice}</p> : newsletter?.records.length ? (
+            <div class="table-container" role="region" aria-label="Subscriber list" tabindex="0">
+              <table>
+                <thead><tr><th scope="col">Subscriber</th><th scope="col">Joined list</th></tr></thead>
+                <tbody>
+                  {newsletter.records.map((record) => (
+                    <tr>
+                      <td>
+                        <strong>{record.name || record.email}</strong>
+                        {record.name && <span class="subscriber-email">{record.email}</span>}
+                      </td>
+                      <td>{record.date ? <time datetime={record.date}>{dateFormat.format(new Date(record.date))}</time> : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <p>No confirmed subscribers on this page.</p>}
+          {!notice && (newsletter?.previous || newsletter?.next || cursor) && (
+            <nav class="pagination" aria-label="Subscriber pages">
+              {newsletter?.previous ? <a class="button" href={subscribersHref(newsletter.previous)}>Previous page</a>
+                : cursor && <a class="button" href={subscribersHref()}>First page</a>}
+              {newsletter?.next && <a class="button" href={subscribersHref(newsletter.next)}>Next page</a>}
+            </nav>
+          )}
+        </section>
+      ) : <>
       <div class="cards">
         <section class="card" aria-labelledby="klaviyo-connection">
           <h2 id="klaviyo-connection">Klaviyo list access</h2>
@@ -75,6 +134,7 @@ const links = [
           ))}
         </ul>
       </section>
+      </>}
     </main>
   </body>
 </html>
@@ -134,6 +194,16 @@ const links = [
   p, .breadcrumb, .shortcuts li span { color: #505d71; }
   .breadcrumb { font-size: .91rem; }
   .breadcrumb span { margin-inline: 2px; }
+  .app-tabs { display: flex; flex-wrap: wrap; gap: 4px 16px; border-block-end: 1px solid #cbd5e4; margin-block-end: 16px; }
+  .app-tabs a { padding: 8px 5px; border-block-end: 3px solid transparent; color: #43516a; font-weight: 600; text-decoration: none; }
+  .app-tabs a[aria-current="page"] { color: #244f8f; border-block-end-color: #25568e; }
+  .table-container { overflow-x: auto; }
+  table { border-collapse: collapse; inline-size: 100%; }
+  th, td { padding: 11px clamp(8px, 3vw, 16px); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+  th { background: #edf2f8; }
+  td { border-block-start: 1px solid #e4e9f1; }
+  .subscriber-email { display: block; color: #505d71; }
+  .pagination { display: flex; flex-wrap: wrap; gap: 10px; }
   .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .card {
     background: #fff;
@@ -163,7 +233,7 @@ const links = [
   .button:disabled { cursor: wait; opacity: .65; }
   .primary { background: #25568e; border-color: #25568e; color: #fff; }
   .primary:hover { background: #1d4474; color: #fff; }
-  :is(a, button, summary):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
+  :is(a, button, summary, .table-container):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
   [data-connection-state] {
     display: inline-block;
     border-radius: 999px;

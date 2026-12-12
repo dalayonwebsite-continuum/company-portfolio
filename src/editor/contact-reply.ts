@@ -5,13 +5,12 @@ import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-pre
 import { findGmailReplyParent, gmailId, type GmailReplyParent } from './contact-gmail-thread';
 import { contactReplyEmail, contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject, gmailAccessToken, gmailReadScope } from './contact-reply-settings';
 import { contactConversation, contactReplyKey, linkedContactThread, type ContactReply } from './contact-reply-thread';
-import { getContactActivity } from './website-activity';
+import { getVerifiedContact } from './website-activity';
 
 export const prerender = false;
 
 const replyRequest = z.object({
   inquiry: z.string().regex(/^[a-z\d_-]{1,128}$/i),
-  page: z.string().nullable(),
   requestId: z.uuid(),
   message: z.string().trim().min(1).max(contactReplyLimit),
 });
@@ -73,11 +72,10 @@ export const POST: APIRoute = async ({ request, url, cookies }) => {
   if (Number(request.headers.get('content-length')) > 64_000) return replyStatus(413, 'This reply is too long.');
   const parsed = replyRequest.safeParse(await request.json().catch(() => undefined));
   if (!parsed.success) return replyStatus(400, `Write a reply of up to ${contactReplyLimit.toLocaleString('en-US')} characters.`);
-  const { inquiry, page, requestId, message } = parsed.data;
+  const { inquiry, requestId, message } = parsed.data;
 
-  const activity = await getContactActivity(page);
-  if (activity.notice) return replyStatus(502, 'Could not load the inquiry from Netlify. Try again.');
-  const record = activity.records.find(({ id }) => id === inquiry);
+  const { record, notice } = await getVerifiedContact(inquiry);
+  if (notice) return replyStatus(502, 'Could not load the inquiry from Netlify. Try again.');
   if (!record) return replyStatus(404, 'This inquiry has moved or is no longer available. Reopen it from the inbox.');
   if (!contactReplyEmail.safeParse(record.email).success) return replyStatus(422, 'This inquiry has no valid reply address.');
 

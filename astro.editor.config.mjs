@@ -31,6 +31,8 @@ export default defineConfig({
           injectRoute({ pattern: websiteActivityEditorRoute, entrypoint: './src/editor/WebsiteActivity.astro' });
           injectRoute({ pattern: `${websiteActivityEditorRoute}/reply`, entrypoint: './src/editor/contact-reply.ts' });
           injectRoute({ pattern: `${websiteActivityEditorRoute}/read`, entrypoint: './src/editor/contact-read-state.ts' });
+          injectRoute({ pattern: `${websiteActivityEditorRoute}/archive`, entrypoint: './src/editor/contact-archive.ts' });
+          injectRoute({ pattern: `${websiteActivityEditorRoute}/unread`, entrypoint: './src/editor/gmail-unread.ts' });
           injectRoute({ pattern: '/_cms/pages/[slug]', entrypoint: './src/editor/SitePagePreview.astro' });
           injectRoute({ pattern: '/_cms/work', entrypoint: './src/editor/WorkPreview.astro' });
           injectRoute({ pattern: '/_cms/page-options', entrypoint: './src/editor/page-options.ts' });

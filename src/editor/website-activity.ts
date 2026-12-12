@@ -37,7 +37,8 @@ const netlifySubmissions = z.array(z.object({
 
 type ActivityRecord = { name: string; email: string; date?: string };
 export type ContactRecord = ActivityRecord & { id: string; phone?: string; message?: string };
-export type ContactFolder = 'inbox' | 'spam';
+export type ContactFolder = 'inbox' | 'spam' | 'archive';
+type FormsFolder = Exclude<ContactFolder, 'archive'>;
 export type ActivityPage<Record = ActivityRecord> = { records: Record[]; notice?: string; previous?: string; next?: string };
 
 function status(notice: string): ActivityPage<never> {
@@ -133,7 +134,7 @@ async function contactForm(): Promise<ContactForm | { notice: string }> {
   }
 }
 
-async function contactPage(form: ContactForm, page: number, folder: ContactFolder, size: number, signal?: AbortSignal) {
+async function contactPage(form: ContactForm, page: number, folder: FormsFolder, size: number, signal?: AbortSignal) {
   const url = new URL(`https://api.netlify.com/api/v1/forms/${form.id}/submissions`);
   url.search = new URLSearchParams({ page: String(page), per_page: String(size) }).toString();
   if (folder === 'spam') url.searchParams.set('state', 'spam');
@@ -150,46 +151,45 @@ async function contactPage(form: ContactForm, page: number, folder: ContactFolde
   return { records, hasNext };
 }
 
-async function getContactPage(form: ContactForm, page: number, folder: ContactFolder): Promise<ActivityPage<ContactRecord>> {
+export async function getVerifiedContact(id: string) {
+  const form = await contactForm();
+  if ('notice' in form) return { notice: form.notice };
   try {
-    const { records, hasNext } = await contactPage(form, page, folder, pageSize);
-    return { records, previous: page > 1 ? String(page - 1) : undefined,
-      next: hasNext && page < 999999 ? String(page + 1) : undefined };
+    return { record: (await allContacts(form, 'inbox', id)).find((record) => record.id === id) };
   } catch {
-    return status(contactLoadError);
+    return { notice: contactLoadError };
   }
 }
 
-export async function getContactActivity(page: string | null, folder: ContactFolder = 'inbox'): Promise<ActivityPage<ContactRecord>> {
-  const form = await contactForm();
-  return 'notice' in form ? status(form.notice) : getContactPage(form, contactPageNumber(page), folder);
-}
-
-async function allContacts(form: ContactForm, folder: ContactFolder) {
+async function allContacts(form: ContactForm, folder: FormsFolder, until?: string) {
   const signal = AbortSignal.timeout(6_000);
   const records = new Map<string, ContactRecord>();
   for (let page = 1; ; page++) {
     const result = await contactPage(form, page, folder, overviewPageSize, signal);
     const before = records.size;
     for (const record of result.records) records.set(record.id, record);
-    if (!result.hasNext) return [...records.values()];
+    if (!result.hasNext || (until && records.has(until))) return [...records.values()];
     if (records.size === before) throw new Error('Netlify repeated a page of contact inquiries.');
   }
 }
 
-export async function getContactOverview(position: string | null, folder: ContactFolder, showPage: boolean) {
+export async function getContactOverview() {
   const form = await contactForm();
-  if ('notice' in form) return { activity: status(form.notice), inbox: undefined, spam: undefined };
+  if ('notice' in form) return { notice: form.notice };
 
   const [inbox, spam] = await Promise.all([
     allContacts(form, 'inbox').catch(() => undefined),
     allContacts(form, 'spam').catch(() => undefined),
   ]);
+  return { inbox, spam };
+}
+
+export function paginateContacts(records: ContactRecord[] | undefined, position: string | null): ActivityPage<ContactRecord> {
+  if (!records) return status(contactLoadError);
   const page = contactPageNumber(position);
-  const selected = folder === 'spam' ? spam : inbox;
-  const activity: ActivityPage<ContactRecord> | undefined = !showPage ? undefined : selected
-    ? { records: selected.slice((page - 1) * pageSize, page * pageSize), previous: page > 1 ? String(page - 1) : undefined,
-      next: selected.length > page * pageSize ? String(page + 1) : undefined }
-    : await getContactPage(form, page, folder);
-  return { activity, inbox, spam };
+  return {
+    records: records.slice((page - 1) * pageSize, page * pageSize),
+    previous: page > 1 ? String(page - 1) : undefined,
+    next: records.length > page * pageSize ? String(page + 1) : undefined,
+  };
 }

@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 12 December 2026.** Netlify shows `e4a078c` live and `a724570` Ready for review with Auto publish off. The signed-in TinaCMS review verified that a customer reply appeared in the existing inquiry and changed the unread badges. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
+**Status on 12 December 2026.** Netlify shows `e4a078c` live and `4008e88` Ready for review with Auto publish off. A signed-in review of `a724570` verified the incoming reply and unread badges. The recipient's Gmail confirmed a follow-up from `4008e88` arrived in the original conversation. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -101,12 +101,25 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-12 — Refresh Gmail automatically and move the subscriber list
+
+- Renamed the TinaCMS sidebar app to **Gmail**. The sidebar badge totals unread Inbox and Spam conversations. Gmail checks for updates every 15 seconds while visible. The sidebar checks every 30 seconds on other editor pages. Refreshing an open conversation preserves reply drafts.
+- Added the shared **Archive** folder and **Move to Inbox**. Archive is stored in Netlify Blobs for TinaCMS and keeps the original Gmail thread accessible. Moved **Newsletter Subscribers** into **Apps → Klaviyo** and redirected old subscriber links to the new view.
+- Astro’s type check and browser tests with mocked providers passed. Tests covered incoming replies without reload, draft preservation, sidebar counts across both apps, archive and restore across admin sessions, subscriber filtering, admin authorization, and Gmail threading. Netlify showed Auto publish off and `e4a078c` live before staging. Verify provider data on the new signed-in preview. [Gmail and Klaviyo workflow](README.md#open-apps-in-tinacms)
+
+### 2026-12-12 — Queue TinaCMS inbox work for 13 December
+
+- Update the TinaCMS inbox and open conversations automatically in the background when new messages arrive. Update unread counts at the same time so editors can see new replies without pressing **Refresh**.
+- Add an unread message badge beside **Submissions** in the TinaCMS Apps sidebar, then rename **Submissions** to **Gmail** so the badge appears beside **Gmail**.
+- Move **Newsletter Subscribers** into the **Klaviyo** app.
+- Add an **Archive** action for Gmail conversations and an **Archive** view to find archived messages.
+
 ### 2026-12-12 — Keep TinaCMS follow-ups in the recipient's Gmail thread
 
 - Checked the headers in the controlled recipient's Gmail. Gmail had assigned the first outgoing message a different `Message-ID`, and the second TinaCMS send referenced the ID TinaCMS originally supplied. The customer reply and first message stayed together, while the TinaCMS follow-up appeared in a separate conversation.
 - Follow-ups now read Gmail's recorded headers, link to the latest usable message in the original inquiry thread, and include its reply references. New messages use Gmail-assigned IDs. TinaCMS reports a problem if it cannot verify where to send a follow-up. [Submissions workflow](README.md#submissions)
 - On Ready deploy `b36b9b4`, the follow-up used a real customer `Message-ID` from a branch the recipient already saw as split. Gmail grouped both branches on the DALAYON side. The sender's **Show original** confirmed the first message had the same Gmail-assigned ID as the recipient's first message. The correction now follows the direct reply references from that first message, so messages on the disconnected branch cannot become the parent. The account-aware **Open in Gmail** link was checked with the DALAYON mailbox.
-- The follow-up regression passed with a later customer message on the split branch and a customer message on the original branch. The new Ready deploy still needs a recipient-side Gmail check.
+- The follow-up regression passed with a later customer message on the split branch and a customer message on the original branch. Astro's type check passed. Added the approved exact preview origin to TinaCloud and sent `D1212-4008E88` from the existing test inquiry. The recipient's Gmail reported the same thread ID as the first DALAYON message and an `In-Reply-To` header matching the last customer reply on the original branch. Confirmed `4008e88` is Ready and `e4a078c` is still live. [Corrected Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1c3aa92d801d90fcf70507)
 
 ### 2026-12-12 — Authorize Gmail reading for an unpublished deploy
 
