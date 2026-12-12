@@ -25,14 +25,18 @@ const klaviyoPage = z.object({
   links: z.object({ next: nullableText, prev: nullableText }).nullish(),
 });
 
-const netlifyForms = z.array(z.object({ id: z.string(), name: z.string() }));
+const netlifyForms = z.array(z.object({
+  id: z.string(),
+  name: z.string(),
+  fields: z.array(z.object({ name: z.string(), type: nullableText })).nullish().catch(undefined),
+}));
 const netlifySubmissions = z.array(z.object({
   id: z.string(),
   name: nullableText,
   email: nullableText,
   body: nullableText,
   created_at: nullableText,
-  data: z.object({ name: nullableText, email: nullableText, phone: nullableText, message: nullableText }).nullish(),
+  data: z.object({ name: nullableText, email: nullableText, phone: nullableText, message: nullableText }).catchall(z.unknown()).nullish(),
 }));
 
 type ActivityRecord = { name: string; email: string; date?: string };
@@ -141,17 +145,24 @@ function contactPageNumber(page: string | null) {
   return page && /^[1-9]\d{0,5}$/.test(page) ? Number(page) : 1;
 }
 
-type ContactForm = { id: string; headers: HeadersInit };
+type NetlifyForm = z.infer<typeof netlifyForms>[number];
+type NetlifySubmission = z.infer<typeof netlifySubmissions>[number];
+type FormAccess = { id: string; headers: HeadersInit };
 
-async function contactForm(): Promise<ContactForm | { notice: string }> {
+async function siteForms(siteId: string, token: string, signal?: AbortSignal) {
+  const headers = { Authorization: 'Bearer ' + token, Accept: 'application/json' };
+  const { body } = await getJson(`https://api.netlify.com/api/v1/sites/${siteId}/forms`, headers, signal);
+  return { forms: netlifyForms.parse(body), headers };
+}
+
+async function contactForm(): Promise<FormAccess | { notice: string }> {
   const token = process.env.NETLIFY_FORMS_API_TOKEN?.trim();
   const siteId = contactSiteId();
   if (!token) return { notice: 'Set NETLIFY_FORMS_API_TOKEN in Netlify to view contact inquiries here.' };
   if (!siteIdentifier.test(siteId)) return { notice: 'Check the configured Netlify project ID.' };
   try {
-    const headers = { Authorization: 'Bearer ' + token, Accept: 'application/json' };
-    const { body: forms } = await getJson(`https://api.netlify.com/api/v1/sites/${siteId}/forms`, headers);
-    const form = netlifyForms.parse(forms).find(({ name }) => name === 'contact');
+    const { forms, headers } = await siteForms(siteId, token);
+    const form = forms.find(({ name }) => name === 'contact');
     if (!form) return { notice: 'Netlify has no form named contact for this project yet.' };
     if (!formIdentifier.test(form.id)) throw new Error('Netlify returned an invalid form ID.');
     return { id: form.id, headers };
@@ -160,19 +171,12 @@ async function contactForm(): Promise<ContactForm | { notice: string }> {
   }
 }
 
-async function contactPage(form: ContactForm, page: number, folder: FormsFolder, size: number, signal?: AbortSignal) {
+async function formPage(form: FormAccess, page: number, folder: FormsFolder, size: number, signal: AbortSignal) {
   const url = new URL(`https://api.netlify.com/api/v1/forms/${form.id}/submissions`);
   url.search = new URLSearchParams({ page: String(page), per_page: String(size) }).toString();
   if (folder === 'spam') url.searchParams.set('state', 'spam');
   const { body, link } = await getJson(url, form.headers, signal);
-  const records = netlifySubmissions.parse(body).map((entry) => ({
-    id: entry.id,
-    name: entry.data?.name?.trim() || entry.name?.trim() || '',
-    email: entry.data?.email?.trim() || entry.email?.trim() || '',
-    phone: entry.data?.phone?.trim(),
-    message: entry.data?.message?.trim() || entry.body?.trim(),
-    date: dateText(entry.created_at),
-  }));
+  const records = netlifySubmissions.parse(body);
   const hasNext = link ? /;\s*rel="next"/i.test(link) : records.length >= size;
   return { records, hasNext };
 }
@@ -193,16 +197,30 @@ export function getVerifiedContact(id: string) {
   return findContact(id);
 }
 
-async function allContacts(form: ContactForm, folder: FormsFolder, until?: string) {
-  const signal = AbortSignal.timeout(6_000);
-  const records = new Map<string, ContactRecord>();
+async function allFormSubmissions(form: FormAccess, folder: FormsFolder, signal: AbortSignal, until?: string) {
+  const records = new Map<string, NetlifySubmission>();
   for (let page = 1; ; page++) {
-    const result = await contactPage(form, page, folder, overviewPageSize, signal);
+    const result = await formPage(form, page, folder, overviewPageSize, signal);
     const before = records.size;
     for (const record of result.records) records.set(record.id, record);
     if (!result.hasNext || (until && records.has(until))) return [...records.values()];
-    if (records.size === before) throw new Error('Netlify repeated a page of contact inquiries.');
+    if (records.size === before) throw new Error('Netlify repeated a page of form submissions.');
   }
+}
+
+function contactRecord(entry: NetlifySubmission): ContactRecord {
+  return {
+    id: entry.id,
+    name: entry.data?.name?.trim() || entry.name?.trim() || '',
+    email: entry.data?.email?.trim() || entry.email?.trim() || '',
+    phone: entry.data?.phone?.trim(),
+    message: entry.data?.message?.trim() || entry.body?.trim(),
+    date: dateText(entry.created_at),
+  };
+}
+
+async function allContacts(form: FormAccess, folder: FormsFolder, until?: string) {
+  return (await allFormSubmissions(form, folder, AbortSignal.timeout(6_000), until)).map(contactRecord);
 }
 
 export async function getContactOverview() {
@@ -224,4 +242,63 @@ export function paginateContacts(records: ContactRecord[] | undefined, position:
     previous: page > 1 ? String(page - 1) : undefined,
     next: records.length > page * pageSize ? String(page + 1) : undefined,
   };
+}
+
+const internalFormFields = new Set(['bot-field', 'form-name', 'signup-attempt', 'subject', 'ip', 'user_agent', 'name', 'email', 'phone', 'message']);
+
+function websiteSubmission(form: NetlifyForm, entry: NetlifySubmission) {
+  const { id, name, email, phone, date } = contactRecord(entry);
+  const contact = form.name === 'contact' || form.name.startsWith('contact-');
+  const message = entry.data?.message?.trim() || (contact ? entry.body?.trim() : undefined);
+  const details = (form.fields ?? []).flatMap(({ name: field, type }) => {
+    if (type === 'hidden' || internalFormFields.has(field.toLowerCase()) || !entry.data || !Object.hasOwn(entry.data, field)) return [];
+    const raw = entry.data[field];
+    const value = (Array.isArray(raw) ? raw : [raw])
+      .filter((item) => typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean')
+      .map((item) => String(item).trim()).filter(Boolean).join(', ');
+    return value ? [{ label: field.replace(/[_-]+/g, ' '), value }] : [];
+  });
+  return { id, name, email, date, message, phone, formName: form.name, details };
+}
+
+type WebsiteSubmissions = {
+  forms: { id: string; name: string; count: number }[];
+  total: number;
+  selectedId?: string;
+  records: ReturnType<typeof websiteSubmission>[];
+  previous?: number;
+  next?: number;
+};
+
+export async function getWebsiteFormSubmissions(selectedId: string | null, spam: boolean, position: string | null):
+  Promise<WebsiteSubmissions | { notice: string }> {
+  const token = process.env.NETLIFY_FORMS_API_TOKEN?.trim();
+  const siteId = contactSiteId();
+  if (!token) return { notice: 'Set NETLIFY_FORMS_API_TOKEN in Netlify to view website submissions.' };
+  if (!siteIdentifier.test(siteId)) return { notice: 'Check the configured Netlify project ID.' };
+
+  try {
+    const signal = AbortSignal.timeout(8_000);
+    const { forms, headers } = await siteForms(siteId, token, signal);
+    const groups = await Promise.all(forms.map(async (form) => {
+      if (!formIdentifier.test(form.id)) throw new Error('Netlify returned an invalid form ID.');
+      const entries = await allFormSubmissions({ id: form.id, headers }, spam ? 'spam' : 'inbox', signal);
+      return { form, entries };
+    }));
+    const selectedForm = groups.find(({ form }) => form.id === selectedId);
+    const matches = (selectedForm ? [selectedForm] : groups).flatMap(({ form, entries }) =>
+      entries.map((entry) => websiteSubmission(form, entry)));
+    matches.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || a.id.localeCompare(b.id));
+    const page = contactPageNumber(position);
+    return {
+      forms: groups.map(({ form, entries }) => ({ id: form.id, name: form.name, count: entries.length })),
+      total: groups.reduce((count, group) => count + group.entries.length, 0),
+      selectedId: selectedForm?.form.id,
+      records: matches.slice((page - 1) * pageSize, page * pageSize),
+      previous: page > 1 ? page - 1 : undefined,
+      next: matches.length > page * pageSize ? page + 1 : undefined,
+    };
+  } catch {
+    return { notice: 'Netlify could not load the website submissions. Check the Forms API connection and try again.' };
+  }
 }

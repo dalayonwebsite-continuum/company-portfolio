@@ -228,6 +228,8 @@ In the hosted editor, sign in as the TinaCloud project owner or an admin and ope
 
 Open **Spam** beside **Inbox** to review flagged contact messages. To reply to a legitimate inquiry from Spam, mark it as verified in Netlify Forms, then open it from Inbox. [Netlify form submissions](https://docs.netlify.com/manage/forms/submissions/)
 
+The **Open Gmail** button at the top opens the DALAYON Gmail inbox in a separate tab.
+
 Use **Search messages** to look for a sender name, email address, or text in an inquiry or its linked Gmail replies. Search runs in the selected folder and includes all of its pages. **Sort by** offers newest and oldest by last message date and sender names in either direction. **Clear search** keeps the selected sort order.
 
 The inbox, open conversation, and unread badges check for updates every 15 seconds while Gmail is visible. **Refresh** checks immediately. When you return after being idle, Gmail reconnects through your TinaCMS session and keeps the current conversation and reply draft open. The Gmail sidebar badge refreshes every 30 seconds elsewhere in the visible editor and totals unread **Inbox** and **Spam** conversations. Each row shows the latest message and timestamp, with the most recently active inquiries first. Replies sent from DALAYON Gmail appear in the same linked conversation and show **DALAYON:** in the preview. New customer replies make the inquiry unread again. Sent replies leave the count unchanged. A new email that is outside a linked Gmail conversation stays in Gmail.
@@ -262,6 +264,10 @@ If DALAYON uses a second secret on the same OAuth client for read access, add `-
 1. Create a dedicated Web application OAuth client for mailbox changes in the same DALAYON Google Cloud project, with `http://127.0.0.1:4391/oauth2callback` as its authorized redirect URI. Run `node scripts/setup-contact-replies.mjs --modify "C:\path\to\oauth-client.json"` and authorize the DALAYON mailbox for `gmail.modify`. [Google Gmail API scopes](https://developers.google.com/workspace/gmail/api/auth/scopes)
 2. Use the helper’s copy buttons to save `GMAIL_CONTACT_MODIFY_CLIENT_ID`, `GMAIL_CONTACT_MODIFY_CLIENT_SECRET`, and `GMAIL_CONTACT_MODIFY_REFRESH_TOKEN` as secrets in Netlify. Use real values only in the Production deploy context. Limit access to Functions when the plan supports scope selection. Keep the send and read credentials in place. [DALAYON Keys and secrets](https://app.netlify.com/projects/dalayon-website-continuum/manage/keys)
 3. On a new **Ready** deploy, open a linked test inquiry with a customer reply. From the **⋯** menu, mark it unread and check the Gmail message, TinaCMS Inbox count, and sidebar badge. Archive the test inquiry and check that it leaves both inboxes. Restore it. Move it to Trash, verify both Trash views, then restore it again.
+
+### Netlify Forms
+
+Open **Apps → Netlify Forms** to review website submissions for the configured Netlify project. Choose **All forms** or a particular form, switch between **Verified** and **Spam**, and expand a message for its submitted details. **Open Netlify Forms** opens the project's Forms dashboard. The TinaCMS view is read-only and uses the same server-side `NETLIFY_FORMS_API_TOKEN` and project setting as Gmail. [Netlify submissions API](https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/#forms)
 
 ## Contact form submissions
 

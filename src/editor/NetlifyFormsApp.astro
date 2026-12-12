@@ -1,0 +1,163 @@
+---
+import { netlifyFormsEditorRoute } from '../lib/editor-pages';
+import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
+import { getWebsiteFormSubmissions } from './website-activity';
+
+export const prerender = false;
+
+const hosted = !import.meta.env.DEV;
+const session = Astro.cookies.get(previewCookie)?.value;
+const user = hosted && session ? await getPreviewUser('Bearer ' + session) : undefined;
+const authorized = isEditorProjectAdmin(user);
+const params = Astro.url.searchParams;
+const spam = params.get('state') === 'spam';
+const result = authorized ? await getWebsiteFormSubmissions(params.get('form'), spam, params.get('page')) : undefined;
+const submissions = result && 'forms' in result ? result : undefined;
+const loadNotice = result && 'notice' in result ? result.notice : undefined;
+const notice = !hosted ? 'Website submissions are available in the hosted TinaCMS editor.'
+  : !user ? 'Sign in to TinaCMS to view website submissions.'
+    : !authorized ? 'Website submissions are available to the project owner and TinaCloud admins.'
+      : loadNotice;
+
+Astro.response.headers.set('Cache-Control', 'private, no-store, no-transform');
+Astro.response.headers.set('Content-Security-Policy', "frame-ancestors 'self'");
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+if (hosted && !authorized) Astro.response.status = user ? 403 : 401;
+
+const netlifyFormsUrl = 'https://app.netlify.com/projects/dalayon-website-continuum/manage/forms';
+const dateFormat = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' });
+
+function submissionsHref(form?: string, showSpam = spam, page?: number) {
+  const query = new URLSearchParams();
+  if (form) query.set('form', form);
+  if (showSpam) query.set('state', 'spam');
+  if (page && page > 1) query.set('page', String(page));
+  return netlifyFormsEditorRoute + (query.size ? '?' + query : '');
+}
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Netlify Forms | DALAYON Apps</title>
+  </head>
+  <body>
+    <main>
+      <header class="app-header">
+        <h1>Netlify Forms</h1>
+        <a class="button" href={netlifyFormsUrl} target="_blank" rel="noopener noreferrer">Open Netlify Forms</a>
+      </header>
+
+      {notice && <p class="notice">{notice}</p>}
+      {submissions && (
+        <section aria-labelledby="submissions-title">
+          <div class="list-heading">
+            <h2 id="submissions-title">Website submissions</h2>
+            <nav aria-label="Submission status" class="status-options">
+              <a href={submissionsHref(submissions.selectedId, false)} aria-current={!spam ? 'page' : undefined}>Verified</a>
+              <a href={submissionsHref(submissions.selectedId, true)} aria-current={spam ? 'page' : undefined}>Spam</a>
+            </nav>
+          </div>
+          {submissions.forms.length ? (
+            <>
+              <nav class="forms" aria-label="Filter by form">
+                <a href={submissionsHref()} aria-current={!submissions.selectedId ? 'page' : undefined}>
+                  All forms <span class="form-count">{submissions.total}</span>
+                </a>
+                {submissions.forms.map((form) => (
+                  <a href={submissionsHref(form.id)} aria-current={submissions.selectedId === form.id ? 'page' : undefined}>
+                    {form.name} <span class="form-count">{form.count}</span>
+                  </a>
+                ))}
+              </nav>
+
+              {submissions.records.length ? (
+                <div class="table-region" role="region" aria-label="Website submissions table" tabindex="0">
+                  <table aria-labelledby="submissions-title">
+                    <thead><tr><th scope="col">From</th><th scope="col">Form</th><th scope="col">Message</th><th scope="col">Sent</th></tr></thead>
+                    <tbody>
+                      {submissions.records.map((record) => (
+                        <tr>
+                          <td>
+                            <strong>{record.name || record.email || '—'}</strong>
+                            {record.name && record.email && record.name !== record.email && <span class="sender-email">{record.email}</span>}
+                          </td>
+                          <td>{record.formName}</td>
+                          <td>
+                            {record.message || record.phone || record.details.length ? (
+                              <details>
+                                <summary><span class="message-preview">{record.message || 'Show details'}</span></summary>
+                                {record.message && <p class="message">{record.message}</p>}
+                                {(record.phone || record.details.length > 0) && <dl>
+                                  {record.phone && <><dt>Phone</dt><dd>{record.phone}</dd></>}
+                                  {record.details.map(({ label, value }) => <><dt>{label}</dt><dd>{value}</dd></>)}
+                                </dl>}
+                              </details>
+                            ) : <span class="empty-message">—</span>}
+                          </td>
+                          <td>{record.date ? <time datetime={record.date}>{dateFormat.format(new Date(record.date))}</time> : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : <p class="notice">No {spam ? 'spam' : 'verified'} submissions for this selection.</p>}
+
+              {(submissions.previous || submissions.next) && <nav class="pagination" aria-label="Submission pages">
+                {submissions.previous && <a class="button" href={submissionsHref(submissions.selectedId, spam, submissions.previous)}>Previous page</a>}
+                {submissions.next && <a class="button" href={submissionsHref(submissions.selectedId, spam, submissions.next)}>Next page</a>}
+              </nav>}
+            </>
+          ) : <p class="notice">Netlify has no forms for this website yet.</p>}
+        </section>
+      )}
+    </main>
+  </body>
+</html>
+
+<style>
+  :global(html) { background: #f8f9fc; color: #16243b; font: 14px/1.55 system-ui, sans-serif; }
+  :global(body) { margin: 0; }
+  main { max-width: 1100px; margin-inline: auto; padding: clamp(18px, 4vw, 44px); }
+  .app-header, .list-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px 18px; }
+  .app-header { margin-block-end: 24px; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: clamp(1.85rem, 5vw, 2.5rem); line-height: 1.15; letter-spacing: -.025em; }
+  h2 { font-size: 1.1rem; }
+  .button, .forms a, .status-options a {
+    display: inline-flex; align-items: center; gap: 7px; box-sizing: border-box; border: 1px solid #cbd5e4;
+    background: #fff; color: #244f8f; font-weight: 600; text-decoration: none;
+  }
+  .button { min-height: 40px; padding: 7px 12px; border-radius: 7px; }
+  .button:hover, .forms a:hover, .status-options a:hover { background: #eef4fc; }
+  .status-options, .forms, .pagination { display: flex; flex-wrap: wrap; gap: 8px; }
+  .status-options a { min-height: 36px; padding: 5px 10px; border-radius: 6px; }
+  .forms { margin-block: 14px; }
+  .forms a { min-height: 38px; padding: 5px 11px; border-radius: 999px; overflow-wrap: anywhere; }
+  .forms a[aria-current="page"], .status-options a[aria-current="page"] { border-color: #25568e; background: #e8f0fc; color: #193e72; }
+  .form-count { color: #43516a; font-variant-numeric: tabular-nums; }
+  .table-region, .notice { border: 1px solid #d9dfe9; border-radius: 12px; background: #fff; }
+  .table-region { overflow-x: auto; }
+  table { inline-size: 100%; min-inline-size: 560px; border-collapse: collapse; }
+  th, td { padding: 11px clamp(10px, 2.5vw, 17px); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+  th { background: #eef3fa; color: #43516a; }
+  td { border-block-start: 1px solid #e4e9f1; }
+  td:nth-child(1) { inline-size: 26%; }
+  td:nth-child(2) { inline-size: 16%; }
+  td:last-child { inline-size: 17%; }
+  .sender-email, .empty-message, time { color: #505d71; }
+  .sender-email { display: block; }
+  summary { cursor: pointer; color: #244f8f; }
+  .message-preview { display: -webkit-inline-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; vertical-align: top; }
+  .message { margin-block-start: 7px; white-space: pre-wrap; }
+  dl { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 3px 9px; margin-block: 8px 0; }
+  dt { font-weight: 600; text-transform: capitalize; }
+  dd { margin: 0; }
+  .notice { padding: 15px 16px; color: #43516a; }
+  .pagination { margin-block-start: 14px; }
+  :is(a, summary, .table-region):focus-visible { outline: 2px solid #25568e; outline-offset: 2px; }
+</style>

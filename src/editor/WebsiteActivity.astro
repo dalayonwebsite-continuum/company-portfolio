@@ -42,7 +42,6 @@ const sort = gmailSortOptions.find(({ value }) => value === params.get('sort'))?
 const data = authorized ? await getGmailActivity(requestedFolder, position, inquiryId, { query: search, sort }) : undefined;
 const inquiry = data?.inquiry;
 const folder = data?.selectedFolder ?? requestedFolder;
-const spam = folder === 'spam';
 const trashed = folder === 'trash';
 const folderLabel = folders.find(({ id }) => id === folder)!.label;
 const canReply = Boolean(inquiry && data?.canReply);
@@ -60,7 +59,7 @@ const messages = inquiry ? data?.mail.replies.get(inquiry.id) ?? [] : [];
 const gmailThread = linkedContactThread(sentReplies)?.threadId;
 const gmailThreadUrl = gmailThread ? 'https://mail.google.com/mail/u/?authuser=' + encodeURIComponent(contactReplyMailbox) + '#all/' + gmailThread : undefined;
 const openedReceipts = inquiry && !trashed ? data?.unreadReceipts(inquiry) ?? [] : [];
-const netlifyFormsUrl = 'https://app.netlify.com/projects/dalayon-website-continuum/manage/forms';
+const gmailInboxUrl = 'https://mail.google.com/mail/u/?authuser=' + encodeURIComponent(contactReplyMailbox) + '#inbox';
 
 function pageHref(folder: ContactFolder, page?: string | null, inquiry?: string, searchText = search) {
   const query = new URLSearchParams({ tab: 'contacts' });
@@ -102,8 +101,7 @@ function messagePreview(message?: string) {
             <span aria-hidden="true">{data?.totalUnread ?? 0}</span><span class="sr-only">{data?.totalUnread ?? 0} unread</span>
           </span>
         </h1>
-        <a class="button" data-gmail-fragment="provider" href={spam ? netlifyFormsUrl + '?show=spam' : netlifyFormsUrl}
-          target="_blank" rel="noopener noreferrer">Open Netlify Forms</a>
+        <a class="button" href={gmailInboxUrl} target="_blank" rel="noopener noreferrer">Open Gmail</a>
       </header>
 
       <section aria-labelledby="activity-title">

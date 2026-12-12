@@ -101,6 +101,12 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-12 — Add the Netlify Forms app to TinaCMS
+
+- Changed Gmail's header button to **Open Gmail**. It opens the DALAYON mailbox's Inbox in a separate tab. **Netlify Forms** now appears below Klaviyo and links to the project's Netlify dashboard.
+- The owner and admins can browse original website submissions in a read-only table. Filters show counts for **All forms** and each site form, with separate **Verified** and **Spam** views. Messages expand to show submitted details. The app uses the configured project's existing Forms API connection.
+- Astro check, editor build, and the browser fixture passed. Checked access restrictions, site and form scoping, counts and pagination, details, mobile scrolling, spam, and both external links. Existing Gmail and Klaviyo checks passed. [Netlify Forms editor guide](README.md#netlify-forms)
+
 ### 2026-12-12 — Show new Klaviyo subscribers in the TinaCMS sidebar
 
 - Added a number beside **Apps → Klaviyo** for confirmed, deliverable newsletter subscribers who joined the configured list since the admin last opened **Newsletter Subscribers**. The first check establishes a baseline. The visible sidebar checks every 30 seconds, and each admin's last-viewed time persists across sessions on this project.
