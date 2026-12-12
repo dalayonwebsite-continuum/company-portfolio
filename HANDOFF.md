@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 12 December 2026.** Netlify shows `e4a078c` live and locked, with `176c747` **Ready** and unpublished. A signed-in check verified automatic refresh for both directions of the linked Gmail conversation. Gmail modify authorization for linked folder actions is pending. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1cb8dbde36721119c3ef54)
+**Status on 12 December 2026.** Netlify shows `e4a078c` live and locked, with `5e4d85a` **Ready** and unpublished. Gmail session recovery passed in the signed-in preview after expiring its temporary cookie. A signed-in check of `176c747` verified both directions of Gmail refresh. Gmail modify authorization for linked folder actions is pending. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1cd1d984c0af8db804bff7)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -101,10 +101,22 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-12 — Authorize a dedicated Gmail client for inquiry actions
+
+- Created the approved **DALAYON Gmail Inquiry Actions** OAuth client in the existing DALAYON Google Auth project. Authorized `gmail.modify` for the DALAYON mailbox with the local helper. The existing Gmail read and send connections are still in place.
+- Saved all three Gmail action keys as hidden Netlify secrets. DALAYON’s current plan makes secrets available to Builds, Functions, and Runtime. The real values are set only for Production, with disabled values for other hosted contexts. Verify the configuration on a new unpublished deploy using the controlled Gmail conversation, and test both verified and spam form submissions.
+
+### 2026-12-12 — Verify idle Gmail recovery on the unpublished preview
+
+- Added the approved exact `5e4d85a` preview origin to TinaCloud Site URLs. Signed in and opened the existing controlled inquiry `2768E61AD029`.
+- Removed only the preview’s temporary `__Host-dalayon-editor` cookie to simulate expiry. The next automatic Gmail fetch returned `401`, TinaCMS renewed the preview session with `204`, and Gmail’s retry returned `200`. The inquiry stayed open and the test draft remained in place without a page or frame reload. Cleared the test draft after verifying it.
+- A final Netlify API check confirmed `5e4d85a` remains **Ready** and unpublished, and `e4a078c` is still live and locked.
+
 ### 2026-12-12 — Resume Gmail after the TinaCMS preview session expires
 
 - When Gmail refresh encounters an expired preview session, the current TinaCMS editor renews the session and Gmail retries in the same frame. The inbox and sidebar also reconnect on return to the editor. The open inquiry and reply draft stay in place. [Gmail editor workflow](README.md#gmail)
 - Astro’s type check and editor build passed. In the browser fixture, expiring the session triggered a fresh cookie and loaded a new reply without reloading the frame or losing the draft. Also verified automatic retry after a temporary session error, the sign-in prompt when the editor has no token, sidebar recovery with the last count visible during a failure, and TinaCloud’s redirect login callback.
+- Netlify confirmed `5e4d85a` is **Ready** and unpublished, with `e4a078c` still live and locked. A signed-in idle test on the new host remains pending.
 
 ### 2026-12-12 — Verify automatic Gmail updates on the unpublished preview
 

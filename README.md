@@ -256,7 +256,7 @@ If DALAYON uses a second secret on the same OAuth client for read access, add `-
 #### Sync inquiry actions to Gmail
 
 1. Create a dedicated Web application OAuth client for mailbox changes in the same DALAYON Google Cloud project, with `http://127.0.0.1:4391/oauth2callback` as its authorized redirect URI. Run `node scripts/setup-contact-replies.mjs --modify "C:\path\to\oauth-client.json"` and authorize the DALAYON mailbox for `gmail.modify`. [Google Gmail API scopes](https://developers.google.com/workspace/gmail/api/auth/scopes)
-2. Use the helper’s copy buttons to save `GMAIL_CONTACT_MODIFY_CLIENT_ID`, `GMAIL_CONTACT_MODIFY_CLIENT_SECRET`, and `GMAIL_CONTACT_MODIFY_REFRESH_TOKEN` for Production Functions in Netlify. Keep the send and read credentials in place. [DALAYON Keys and secrets](https://app.netlify.com/projects/dalayon-website-continuum/manage/keys)
+2. Use the helper’s copy buttons to save `GMAIL_CONTACT_MODIFY_CLIENT_ID`, `GMAIL_CONTACT_MODIFY_CLIENT_SECRET`, and `GMAIL_CONTACT_MODIFY_REFRESH_TOKEN` as secrets in Netlify. Use real values only in the Production deploy context. Limit access to Functions when the plan supports scope selection. Keep the send and read credentials in place. [DALAYON Keys and secrets](https://app.netlify.com/projects/dalayon-website-continuum/manage/keys)
 3. On a new **Ready** deploy, open a linked test inquiry with a customer reply. From the **⋯** menu, mark it unread and check the Gmail message, TinaCMS Inbox count, and sidebar badge. Archive the test inquiry and check that it leaves both inboxes. Restore it. Move it to Trash, verify both Trash views, then restore it again.
 
 ## Contact form submissions
