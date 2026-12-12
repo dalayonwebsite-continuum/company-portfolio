@@ -101,6 +101,11 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-12 — Show new Klaviyo subscribers in the TinaCMS sidebar
+
+- Added a number beside **Apps → Klaviyo** for confirmed, deliverable newsletter subscribers who joined the configured list since the admin last opened **Newsletter Subscribers**. The first check establishes a baseline. The visible sidebar checks every 30 seconds, and each admin's last-viewed time persists across sessions on this project.
+- Astro check, editor build, and the local browser and provider fixture passed. Verified new counts across Klaviyo pages, pending and suppressed profile exclusion, permission checks, per-admin clearing when the subscriber list opens, and preservation during a connection failure. The existing Gmail sidebar, search, and folder behavior passed regression checks. [Klaviyo editor guide](README.md#open-apps-in-tinacms)
+
 ### 2026-12-12 — Add message search and sorting in TinaCMS Gmail
 
 - Added **Search messages** and **Sort by** within each original Gmail folder view. Search matches senders, inquiry text, and linked replies across all pages of the folder. Gmail's read-only search can find text beyond the reply preview. The sort menu uses the latest message date or the sender name.

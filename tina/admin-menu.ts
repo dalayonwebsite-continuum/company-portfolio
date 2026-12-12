@@ -4,7 +4,7 @@ import { navigateEditorPage } from './editor-pages';
 import { protectEditorNavigation } from './editor-navigation';
 import { installMediaAccessibility } from './media-accessibility';
 import { installCollectionListStyles } from './collection-list-styles';
-import { activeEditorApp, editorApps, gmailEditorApp, gmailUnreadMessage } from '../src/lib/editor-pages';
+import { activeEditorApp, editorApps, gmailEditorApp, gmailUnreadMessage, klaviyoEditorApp, klaviyoNewSubscribersMessage } from '../src/lib/editor-pages';
 import { cloudPreviewReady, renewCloudPreviewSession } from './cloud-preview';
 import type { TinaCMS } from 'tinacms';
 
@@ -26,7 +26,26 @@ const homepageLink = collectionLink('page');
 const groupLinks = [...new Set([...menuGroups.map(({ firstCollection }) => firstCollection), ...editorRoutes.keys()])].map(collectionLink).join(',');
 let menuObserver: MutationObserver | undefined;
 let menuEvents: AbortController | undefined;
-let gmailUnread = 0;
+type AppCounter = {
+  app: typeof editorApps[number];
+  attribute: string;
+  endpoint: string;
+  message: string;
+  field: string;
+  count: number;
+  description: (count: number) => string;
+  liveView?: string;
+};
+const appCounters: AppCounter[] = [
+  {
+    app: gmailEditorApp, attribute: 'data-dalayon-gmail-count', endpoint: '/unread', message: gmailUnreadMessage,
+    field: 'totalUnread', count: 0, description: (count) => `${count} unread`, liveView: '[data-gmail-view][data-live]',
+  },
+  {
+    app: klaviyoEditorApp, attribute: 'data-dalayon-klaviyo-count', endpoint: '/new-subscribers', message: klaviyoNewSubscribersMessage,
+    field: 'newSubscribers', count: 0, description: (count) => `${count} new subscriber${count === 1 ? '' : 's'}`,
+  },
+];
 const searchableCollections = new Set(['sitePage', 'project', 'blog']);
 
 function updateCollectionRoute(root: HTMLElement) {
@@ -102,55 +121,57 @@ function appLink({ id, label, url }: typeof editorApps[number]) {
   link.dataset.dalayonEditorCollection = id;
   link.href = '#/~' + url;
   link.textContent = label;
-  if (id === gmailEditorApp.id) {
+  const counter = appCounters.find(({ app }) => app.id === id);
+  if (counter) {
     const badge = document.createElement('span');
-    badge.dataset.dalayonGmailCount = '';
+    badge.setAttribute(counter.attribute, '');
     badge.setAttribute('aria-hidden', 'true');
     Object.assign(badge.style, {
       marginInlineStart: 'auto', paddingInline: '0.45rem', borderRadius: '1rem',
       background: '#e1edfd', color: '#244f8f', fontSize: '0.75rem', fontVariantNumeric: 'tabular-nums',
     });
     link.append(badge);
-    updateGmailLink(link, badge);
+    updateAppCounter(counter, link, badge);
   }
   return link;
 }
 
-function updateGmailLink(link: HTMLElement, badge: HTMLElement) {
-  badge.hidden = gmailUnread === 0;
-  badge.textContent = String(gmailUnread);
-  if (gmailUnread) link.setAttribute('aria-label', 'Gmail, ' + gmailUnread + ' unread');
+function updateAppCounter(counter: AppCounter, link: HTMLElement, badge: HTMLElement) {
+  badge.hidden = counter.count === 0;
+  badge.textContent = String(counter.count);
+  if (counter.count) link.setAttribute('aria-label', `${counter.app.label}, ${counter.description(counter.count)}`);
   else link.removeAttribute('aria-label');
 }
 
-function watchGmailUnread(root: HTMLElement, signal: AbortSignal) {
+function watchAppCounter(counter: AppCounter, root: HTMLElement, signal: AbortSignal) {
   let fetching = false;
   let version = 0;
   const frame = () => document.querySelector<HTMLIFrameElement>('#tina-iframe');
   const show = (count: unknown) => {
     if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) return;
-    gmailUnread = count;
-    for (const badge of root.querySelectorAll<HTMLElement>('[data-dalayon-gmail-count]')) {
-      if (badge.parentElement) updateGmailLink(badge.parentElement, badge);
+    counter.count = count;
+    for (const badge of root.querySelectorAll<HTMLElement>(`[${counter.attribute}]`)) {
+      if (badge.parentElement) updateAppCounter(counter, badge.parentElement, badge);
     }
   };
 
   async function refresh() {
     if (fetching || document.hidden || signal.aborted) return;
-    if (activeEditorApp(location.hash)?.id === gmailEditorApp.id && frame()?.contentDocument?.querySelector('[data-gmail-view][data-live]')) return;
+    if (counter.liveView && activeEditorApp(location.hash)?.id === counter.app.id &&
+      frame()?.contentDocument?.querySelector(counter.liveView)) return;
     const requestedVersion = version;
     fetching = true;
     try {
-      const getUnread = () => fetch(gmailEditorApp.url + '/unread', { cache: 'no-store', signal });
-      let response = await getUnread();
+      const getCount = () => fetch(counter.app.url + counter.endpoint, { cache: 'no-store', signal });
+      let response = await getCount();
       if (response.status === 401 && !signal.aborted) {
         const session = await renewCloudPreviewSession();
         if (session === 'unavailable' || signal.aborted) return;
-        if (session === 'ready') response = await getUnread();
+        if (session === 'ready') response = await getCount();
       }
       if (response.ok) {
         const result = await response.json();
-        if (requestedVersion === version) show(result.totalUnread);
+        if (requestedVersion === version) show(result[counter.field]);
       } else if (requestedVersion === version && [401, 403].includes(response.status)) {
         show(0);
       }
@@ -163,9 +184,9 @@ function watchGmailUnread(root: HTMLElement, signal: AbortSignal) {
 
   window.addEventListener('message', (event) => {
     if (event.origin !== location.origin || event.source !== frame()?.contentWindow ||
-      activeEditorApp(location.hash)?.id !== gmailEditorApp.id || event.data?.type !== gmailUnreadMessage) return;
+      activeEditorApp(location.hash)?.id !== counter.app.id || event.data?.type !== counter.message) return;
     version++;
-    show(event.data.totalUnread);
+    show(event.data[counter.field]);
   }, { signal });
   window.addEventListener(cloudPreviewReady, refresh, { signal });
   window.addEventListener('online', refresh, { signal });
@@ -253,6 +274,8 @@ export function organizeAdminMenu(cms: TinaCMS) {
   });
   menuObserver.observe(root, { childList: true, subtree: true });
   groupMenus(root);
-  if (cms.api.tina && !cms.api.tina.isLocalMode) watchGmailUnread(root, menuEvents.signal);
+  if (cms.api.tina && !cms.api.tina.isLocalMode) {
+    for (const counter of appCounters) watchAppCounter(counter, root, menuEvents.signal);
+  }
   updateCollectionList();
 }

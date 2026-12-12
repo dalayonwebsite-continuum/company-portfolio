@@ -5,13 +5,15 @@ export const settingsDocument = 'src/content/settings/site.json';
 export const klaviyoEditorRoute = '/_cms/apps/klaviyo';
 export const websiteActivityEditorRoute = '/_cms/apps/website-activity';
 export const gmailEditorApp = { id: 'websiteActivityApp', label: 'Gmail', url: websiteActivityEditorRoute } as const;
+export const klaviyoEditorApp = { id: 'klaviyoApp', label: 'Klaviyo', url: klaviyoEditorRoute } as const;
 export const gmailUnreadMessage = 'dalayon:gmail-unread';
+export const klaviyoNewSubscribersMessage = 'dalayon:klaviyo-new-subscribers';
 export const gmailSessionRequest = 'dalayon:gmail-session-request';
 export const gmailSessionResult = 'dalayon:gmail-session-result';
 export type PreviewSessionStatus = 'ready' | 'sign-in' | 'unavailable';
 export const editorApps = [
   gmailEditorApp,
-  { id: 'klaviyoApp', label: 'Klaviyo', url: klaviyoEditorRoute },
+  klaviyoEditorApp,
 ] as const;
 
 export function activeEditorApp(hash: string) {

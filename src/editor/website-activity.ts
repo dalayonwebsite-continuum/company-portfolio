@@ -66,43 +66,69 @@ async function getJson(url: URL | string, headers: HeadersInit, signal = AbortSi
   return { body, link: response.headers.get('link') };
 }
 
-export async function getNewsletterActivity(cursor?: string | null): Promise<ActivityPage> {
+export function newsletterListSettings() {
   const { apiKey, listId } = klaviyoListSettings();
-  if (!apiKey || !listId || !/^[\w-]{1,64}$/.test(listId)) {
-    return status('Configure the newsletter list ID and private Klaviyo key in Netlify to view subscribers.');
-  }
+  return apiKey && listId && /^[\w-]{1,64}$/.test(listId) ? { apiKey, listId } : undefined;
+}
+type NewsletterList = NonNullable<ReturnType<typeof newsletterListSettings>>;
+
+async function getNewsletterPage({ apiKey, listId }: NewsletterList, cursor?: string | null,
+  options?: { joinedAfter: number; signal: AbortSignal },
+) {
+  const url = new URL(`https://a.klaviyo.com/api/lists/${listId}/profiles`);
+  url.search = new URLSearchParams({
+    'fields[profile]': options ? 'email,subscriptions' : 'email,first_name,last_name,joined_group_at,subscriptions',
+    'additional-fields[profile]': 'subscriptions',
+    'page[size]': String(options ? overviewPageSize : pageSize),
+    sort: '-joined_group_at',
+  }).toString();
+  if (options) url.searchParams.set('filter', `greater-than(joined_group_at,${new Date(options.joinedAfter).toISOString()})`);
+  const current = pageCursor(cursor);
+  if (current) url.searchParams.set('page[cursor]', current);
+
+  const { body } = await getJson(url, {
+    Authorization: 'Klaviyo-API-Key ' + apiKey,
+    Accept: 'application/vnd.api+json',
+    revision: '2026-10-15',
+  }, options?.signal);
+  const { data, links } = klaviyoPage.parse(body);
+  const records = data.flatMap(({ attributes: profile }) => {
+    const marketing = profile.subscriptions?.email?.marketing;
+    const email = profile.email?.trim();
+    if (!email || marketing?.consent !== 'SUBSCRIBED' || marketing.can_receive_email_marketing !== true ||
+      marketing.suppression?.length || marketing.list_suppressions?.some(({ list_id }) => list_id === listId)) return [];
+    return [{ email, name: [profile.first_name?.trim(), profile.last_name?.trim()].filter(Boolean).join(' '),
+      date: dateText(profile.joined_group_at) }];
+  });
+  return { records, next: klaviyoCursor(links?.next), previous: klaviyoCursor(links?.prev) };
+}
+
+export async function getNewsletterActivity(cursor?: string | null): Promise<ActivityPage> {
+  const settings = newsletterListSettings();
+  if (!settings) return status('Configure the newsletter list ID and private Klaviyo key in Netlify to view subscribers.');
 
   try {
-    const url = new URL(`https://a.klaviyo.com/api/lists/${listId}/profiles`);
-    url.search = new URLSearchParams({
-      'fields[profile]': 'email,first_name,last_name,joined_group_at,subscriptions',
-      'additional-fields[profile]': 'subscriptions',
-      'page[size]': String(pageSize),
-      sort: '-joined_group_at',
-    }).toString();
     const current = pageCursor(cursor);
-    if (current) url.searchParams.set('page[cursor]', current);
-
-    const { body } = await getJson(url, {
-      Authorization: 'Klaviyo-API-Key ' + apiKey,
-      Accept: 'application/vnd.api+json',
-      revision: '2026-10-15',
-    });
-    const { data, links } = klaviyoPage.parse(body);
-    const records = data.flatMap(({ attributes: profile }) => {
-      const marketing = profile.subscriptions?.email?.marketing;
-      const email = profile.email?.trim();
-      if (!email || marketing?.consent !== 'SUBSCRIBED' || marketing.can_receive_email_marketing !== true ||
-        marketing.suppression?.length || marketing.list_suppressions?.some(({ list_id }) => list_id === listId)) return [];
-      return [{ email, name: [profile.first_name?.trim(), profile.last_name?.trim()].filter(Boolean).join(' '),
-        date: dateText(profile.joined_group_at) }];
-    });
-    const next = klaviyoCursor(links?.next);
-    const previous = klaviyoCursor(links?.prev);
+    const { records, next, previous } = await getNewsletterPage(settings, current);
     return { records, next: next === current ? undefined : next, previous: previous === current ? undefined : previous };
   } catch {
     return status('Klaviyo could not load the newsletter list. Check the connection and the key’s Lists and Profiles read access, then try again.');
   }
+}
+
+export async function countNewNewsletterSubscribers(settings: NewsletterList, joinedAfter: number) {
+  const options = { joinedAfter, signal: AbortSignal.timeout(6_000) };
+  const profiles = new Set<string>();
+  const pages = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await getNewsletterPage(settings, cursor, options);
+    for (const { email } of page.records) profiles.add(email.toLowerCase());
+    cursor = page.next;
+    if (cursor && pages.has(cursor)) throw new Error('Klaviyo returned a repeated subscribers page.');
+    if (cursor) pages.add(cursor);
+  } while (cursor);
+  return profiles.size;
 }
 
 const contactLoadError = 'Netlify could not load contact inquiries. Check the project and Forms API connection, then try again.';

@@ -216,6 +216,8 @@ Open the navigation menu and choose **Apps → Klaviyo**. Use **Open homepage ed
 
 In the signed-in editor, project owners and admins can open **Apps → Klaviyo → Newsletter Subscribers** to view confirmed, deliverable members of the configured list. The table uses the existing private key and requires **lists:read** and **profiles:read**. Manage subscription consent in Klaviyo. [Klaviyo list members API](https://developers.klaviyo.com/en/reference/get_profiles_for_list)
 
+The number beside **Klaviyo** shows confirmed subscribers who joined the list since you last viewed **Newsletter Subscribers**. The first check establishes your starting point. The badge checks for new subscribers every 30 seconds while the editor is visible and clears when you open the subscriber list. Each admin has their own count.
+
 Open the signed-in editor for a deploy that includes the dashboard and choose **Check list access** to confirm the expected list name. The check reads `KLAVIYO_LIST_ID` and `KLAVIYO_PRIVATE_API_KEY` from Netlify Functions and requires Klaviyo’s **lists:read** permission. Use the signup test to verify form delivery and double opt-in. [Newsletter signups](#newsletter-signups), [Klaviyo list API](https://developers.klaviyo.com/en/reference/get_list), [Netlify function environment variables](https://docs.netlify.com/build/functions/environment-variables/)
 
 <a id="submissions"></a>

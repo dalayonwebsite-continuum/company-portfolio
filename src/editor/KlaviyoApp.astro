@@ -14,6 +14,7 @@ const hosted = !import.meta.env.DEV;
 const session = subscribers ? Astro.cookies.get(previewCookie)?.value : undefined;
 const user = hosted && session ? await getPreviewUser('Bearer ' + session) : undefined;
 const authorized = isEditorProjectAdmin(user);
+const subscribedListViewedAt = Date.now();
 const newsletter = subscribers && authorized ? await getNewsletterActivity(cursor) : undefined;
 const notice = !hosted ? 'Live subscribers are available in the hosted TinaCMS editor.'
   : !user ? 'Sign in to the TinaCloud editor to view newsletter subscribers.'
@@ -65,7 +66,8 @@ const links = [
       </nav>
 
       {subscribers ? (
-        <section class="card" aria-label="Newsletter Subscribers">
+        <section class="card" aria-label="Newsletter Subscribers"
+          data-newsletter-seen-through={!notice && !cursor && newsletter ? subscribedListViewedAt : undefined}>
           {notice ? <p>{notice}</p> : newsletter?.records.length ? (
             <div class="table-container" role="region" aria-label="Subscriber list" tabindex="0">
               <table>
@@ -140,6 +142,37 @@ const links = [
 </html>
 
 <script>
+  import { klaviyoEditorRoute, klaviyoNewSubscribersMessage } from '../lib/editor-pages';
+
+  const seenThrough = document.querySelector<HTMLElement>('[data-newsletter-seen-through]')?.dataset.newsletterSeenThrough;
+  if (seenThrough) {
+    let reviewing = false;
+    let reviewed = false;
+    const markSeen = async () => {
+      if (document.hidden || reviewing || reviewed) return;
+      reviewing = true;
+      try {
+        const response = await fetch(klaviyoEditorRoute + '/new-subscribers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ seenThrough: Number(seenThrough) }),
+          signal: AbortSignal.timeout(9_000),
+        });
+        if (!response.ok) return;
+        const { newSubscribers } = await response.json();
+        reviewed = true;
+        if (window.parent !== window) window.parent.postMessage({ type: klaviyoNewSubscribersMessage, newSubscribers }, location.origin);
+      } catch {
+        // Opening the list remains useful during a temporary connection failure.
+      } finally {
+        reviewing = false;
+      }
+    };
+    window.addEventListener('online', markSeen);
+    document.addEventListener('visibilitychange', markSeen);
+    void markSeen();
+  }
+
   const check = document.querySelector<HTMLButtonElement>('[data-check-connection]');
   const state = document.querySelector<HTMLElement>('[data-connection-state]');
   const message = document.querySelector<HTMLElement>('[data-connection-message]');

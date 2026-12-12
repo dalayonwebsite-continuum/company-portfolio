@@ -8,7 +8,7 @@ import sirv from 'sirv';
 import { cp } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { editorContentUpdates } from './src/editor/content-updates.mjs';
-import { websiteActivityEditorRoute } from './src/lib/editor-pages.ts';
+import { klaviyoEditorRoute, websiteActivityEditorRoute } from './src/lib/editor-pages.ts';
 import publicConfig from './astro.config.mjs';
 
 const hosted = process.env.DALAYON_HOSTED_EDITOR === '1';
@@ -26,8 +26,9 @@ export default defineConfig({
           injectRoute({ pattern: '/_cms/header', entrypoint: './src/editor/HomePreview.astro' });
           injectRoute({ pattern: '/_cms/footer', entrypoint: './src/editor/HomePreview.astro' });
           injectRoute({ pattern: '/_cms/settings', entrypoint: './src/editor/SettingsPreview.astro' });
-          injectRoute({ pattern: '/_cms/apps/klaviyo', entrypoint: './src/editor/KlaviyoApp.astro' });
-          injectRoute({ pattern: '/_cms/apps/klaviyo/status', entrypoint: './src/editor/klaviyo-status.ts' });
+          injectRoute({ pattern: klaviyoEditorRoute, entrypoint: './src/editor/KlaviyoApp.astro' });
+          injectRoute({ pattern: `${klaviyoEditorRoute}/status`, entrypoint: './src/editor/klaviyo-status.ts' });
+          injectRoute({ pattern: `${klaviyoEditorRoute}/new-subscribers`, entrypoint: './src/editor/klaviyo-new-subscribers.ts' });
           injectRoute({ pattern: websiteActivityEditorRoute, entrypoint: './src/editor/WebsiteActivity.astro' });
           injectRoute({ pattern: `${websiteActivityEditorRoute}/reply`, entrypoint: './src/editor/contact-reply.ts' });
           injectRoute({ pattern: `${websiteActivityEditorRoute}/read`, entrypoint: './src/editor/contact-read-state.ts' });
