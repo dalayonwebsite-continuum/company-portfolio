@@ -1,5 +1,5 @@
 import { convert } from 'html-to-text';
-import { gmailAddress, gmailHeader, readGmailThread, type MimePart } from './contact-gmail-thread';
+import { isGmailCustomerMessage, readGmailThread, type MimePart } from './contact-gmail-thread';
 import { contactReplyEmail, contactReplyLimit, contactReplySettings, gmailAccessToken, gmailReadScope } from './contact-reply-settings';
 import { contactConversation, contactConversationKeys, contactReplyKey, type ContactReply } from './contact-reply-thread';
 import type { ContactRecord } from './website-activity';
@@ -32,19 +32,17 @@ function replyText(payload?: MimePart, snippet?: string) {
   return text.length > contactReplyLimit ? `${text.slice(0, contactReplyLimit).trimEnd()}…` : text;
 }
 
-async function threadReplies(token: string, thread: string, email: string, full: boolean, signal: AbortSignal) {
+async function threadReplies(token: string, thread: string, email: string, full: boolean, signal: AbortSignal, includeTrash: boolean) {
   const messages = await readGmailThread(token, thread, full ? undefined : ['From'], signal);
-  return messages.flatMap(({ id, internalDate, labelIds, payload, snippet }) => {
-    if (labelIds.some((label) => ['SENT', 'DRAFT', 'SPAM', 'TRASH'].includes(label))) return [];
-    if (gmailAddress(gmailHeader(payload, 'From')) !== email.toLowerCase()) return [];
-    if (!full) return [{ id }];
+  return messages.filter((message) => isGmailCustomerMessage(message, email, includeTrash)).map(({ id, internalDate, payload, snippet }) => {
+    if (!full) return { id };
     if (!internalDate) throw new Error('Gmail did not return the reply date.');
-    return [{ id, date: new Date(Number(internalDate)).toISOString(), message: replyText(payload, snippet) }];
+    return { id, date: new Date(Number(internalDate)).toISOString(), message: replyText(payload, snippet) };
   });
 }
 
 export async function getContactIncoming(
-  records: ContactRecord[], opened?: { record: ContactRecord; replies: ContactReply[] },
+  records: ContactRecord[], opened?: { record: ContactRecord; replies: ContactReply[]; inTrash: boolean },
 ): Promise<IncomingActivity> {
   const settings = contactReplySettings(gmailReadScope);
   const result: IncomingActivity = { replies: new Map(), unavailable: false };
@@ -67,7 +65,8 @@ export async function getContactIncoming(
       const threads = [...new Set(history.flatMap(({ state, threadId }) => state === 'sent' && threadId ? [threadId] : []))];
       if (!threads.length) return;
       const token = await (accessToken ??= gmailAccessToken(settings, signal));
-      const replies = (await Promise.all(threads.map((thread) => threadReplies(token, thread, record.email, full, signal)))).flat();
+      const replies = (await Promise.all(threads.map((thread) =>
+        threadReplies(token, thread, record.email, full, signal, full && opened.inTrash)))).flat();
       result.replies.set(record.id, [...new Map(replies.map((reply) => [reply.id, reply])).values()]);
     }));
     if (batch.some(({ status }) => status === 'rejected')) result.unavailable = true;

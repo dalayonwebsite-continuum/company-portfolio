@@ -1,5 +1,6 @@
 ---
 import { gmailEditorApp, klaviyoEditorRoute } from '../lib/editor-pages';
+import InquiryActions from './InquiryActions.astro';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
 import { getGmailActivity } from './gmail-activity';
 import { contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject, gmailReadScope } from './contact-reply-settings';
@@ -20,6 +21,7 @@ const folders = [
   { id: 'inbox', label: 'Inbox' },
   { id: 'spam', label: 'Spam' },
   { id: 'archive', label: 'Archive' },
+  { id: 'trash', label: 'Trash' },
 ] as const;
 const requestedFolder = folders.find(({ id }) => id === params.get('folder'))?.id ?? 'inbox';
 const hosted = !import.meta.env.DEV;
@@ -39,7 +41,7 @@ const data = authorized ? await getGmailActivity(requestedFolder, position, inqu
 const inquiry = data?.inquiry;
 const folder = data?.selectedFolder ?? requestedFolder;
 const spam = folder === 'spam';
-const archived = folder === 'archive';
+const trashed = folder === 'trash';
 const folderLabel = folders.find(({ id }) => id === folder)!.label;
 const canReply = Boolean(inquiry && data?.canReply);
 const gmailConfigured = Boolean(canReply && contactReplySettings());
@@ -59,7 +61,7 @@ const messages = [
   ...sentReplies.map((reply) => ({ ...reply, outgoing: true as const })),
   ...incomingReplies.flatMap(({ date, message }) => date ? [{ date, message, outgoing: false as const }] : []),
 ].sort((a, b) => a.date.localeCompare(b.date));
-const openedReceipts = inquiry ? data?.unreadReceipts(inquiry) ?? [] : [];
+const openedReceipts = inquiry && !trashed ? data?.unreadReceipts(inquiry) ?? [] : [];
 const netlifyFormsUrl = 'https://app.netlify.com/projects/dalayon-website-continuum/manage/forms';
 
 function pageHref(folder: ContactFolder, page?: string | null, inquiry?: string) {
@@ -112,7 +114,7 @@ function messagePreview(message?: string) {
               const count = id === 'spam' ? data?.spamUnread : id === 'inbox' ? data?.inboxUnread : undefined;
               return <a href={pageHref(id)} aria-current={id === folder ? 'page' : undefined}>
                 {label}
-                {id !== 'archive' && <span class="unread-count" data-unread-count={id} hidden={!count}>
+                {(id === 'inbox' || id === 'spam') && <span class="unread-count" data-unread-count={id} hidden={!count}>
                   <span aria-hidden="true">{count ?? 0}</span><span class="sr-only">{count ?? 0} unread</span>
                 </span>}
               </a>;
@@ -121,10 +123,11 @@ function messagePreview(message?: string) {
           {authorized && <button class="button refresh-button" type="button" data-refresh-gmail>Refresh</button>}
         </div>
         <p class="activity-status" data-refresh-status role="status"></p>
+        <p class="activity-status" data-action-status role="status"></p>
         <div data-gmail-fragment="alerts">
           {authorized && !notice && data?.totalUnread === undefined && <p class="activity-status">Some unread counts are unavailable.</p>}
           {data?.incoming.unavailable && <p class="activity-status">Some Gmail replies could not be loaded.</p>}
-          {data && !data.archiveAvailable && <p class="activity-status">Archive is temporarily unavailable.</p>}
+          {data && !data.foldersAvailable && <p class="activity-status">Inquiry folders are temporarily unavailable.</p>}
         </div>
         {inquiry && !notice ? (
           <article class="inquiry" id="inquiry" tabindex="-1" aria-labelledby="inquiry-title">
@@ -138,13 +141,10 @@ function messagePreview(message?: string) {
               </div>
               <div class="inquiry-actions" data-gmail-fragment="actions">
                 {gmailThreadUrl && <a class="button" href={gmailThreadUrl} target="_blank" rel="noopener noreferrer">Open in Gmail</a>}
-                {!spam && data?.archiveAvailable &&
-                  <button class="button" type="button" data-gmail-archive={archived ? 'restore' : 'archive'}>
-                    {archived ? 'Move to Inbox' : 'Archive'}
-                  </button>}
+                {data?.foldersAvailable && <InquiryActions inquiry={inquiry.id} sender={senderLabel(inquiry)} folder={folder}
+                  spam={data.spamIds.has(inquiry.id)} />}
               </div>
             </div>
-            <p class="activity-status" data-archive-status role="status"></p>
             <ol class="conversation" data-gmail-fragment="messages" aria-label="Conversation messages">
               <li class="conversation-message">
                 <strong>{senderLabel(inquiry)}</strong>
@@ -166,7 +166,8 @@ function messagePreview(message?: string) {
             <div data-gmail-fragment="composer">
               {historyUnavailable && <p class="notice">The conversation history could not be loaded.</p>}
               {gmailThread && !contactReplySettings(gmailReadScope) && <p class="activity-status">Connect read access to DALAYON Gmail to see customer replies here.</p>}
-              {spam ? <p class="secondary">Mark this inquiry as verified in Netlify Forms to reply.</p> : canReply ? (
+              {trashed ? <p class="secondary">Restore this inquiry to reply.</p>
+              : data?.spamIds.has(inquiry.id) ? <p class="secondary">Mark this inquiry as verified in Netlify Forms to reply.</p> : canReply ? (
                 <form class="reply-form" action={gmailEditorApp.url + '/reply'} method="post" aria-labelledby="reply-title"
                   data-contact-reply={gmailConfigured && !historyUnavailable ? inquiry.id : undefined}>
                   <h4 id="reply-title">Reply</h4>
@@ -195,7 +196,7 @@ function messagePreview(message?: string) {
                   <div class="inbox-list">
                     <ul>
                       {data.activity.records.map((record) => {
-                        const unread = data.unreadReceipts(record).length > 0;
+                        const unread = !trashed && data.unreadReceipts(record).length > 0;
                         return <li>
                           <a class:list={['inquiry-link', unread && 'inquiry-link--unread']} href={pageHref(folder, position, record.id)}>
                             <span class="inquiry-sender">
@@ -205,11 +206,13 @@ function messagePreview(message?: string) {
                             {record.date && <time datetime={record.date}>{dateFormat.format(new Date(record.date))}</time>}
                             <span class="inquiry-preview">{messagePreview(record.message)}</span>
                           </a>
+                          <InquiryActions inquiry={record.id} sender={senderLabel(record)} folder={folder}
+                            spam={data.spamIds.has(record.id)} />
                         </li>;
                       })}
                     </ul>
                   </div>
-                ) : <p class="notice">{spam ? 'No spam inquiries on this page.' : archived ? 'No archived inquiries on this page.' : 'No inbox inquiries on this page.'}</p>}
+                ) : <p class="notice">No inquiries in {folderLabel} on this page.</p>}
                 {(data?.activity.previous || data?.activity.next || position) && (
                   <nav class="pagination" aria-label="Inquiry pages">
                     {data?.activity.previous ? <a class="button" href={pageHref(folder, data.activity.previous)}>Previous page</a>
@@ -263,12 +266,18 @@ function messagePreview(message?: string) {
   .notice { margin: 0; padding: 16px; color: #43516a; background: #fff; border: 1px solid #d9dfe9; border-radius: 12px; }
   .secondary { display: block; color: #505d71; }
   .inbox-list, .inquiry { background: #fff; border: 1px solid #d9dfe9; border-radius: 12px; }
-  .inbox-list { overflow: hidden; }
   .inbox-list ul { list-style: none; margin: 0; padding: 0; }
+  .inbox-list li {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 4px;
+    padding-inline-end: 8px;
+  }
+  .inbox-list li:has(.inquiry-link--unread) { background: #f4f7fc; }
+  .inbox-list li:first-child { border-start-start-radius: 12px; border-start-end-radius: 12px; }
+  .inbox-list li:last-child { border-end-start-radius: 12px; border-end-end-radius: 12px; }
   .inbox-list li + li { border-top: 1px solid #e4e9f1; }
   .inquiry-link {
     display: grid; gap: 2px; padding: 12px 16px; border-inline-start: 3px solid transparent;
-    color: inherit; text-decoration: none; overflow-wrap: anywhere;
+    color: inherit; text-decoration: none; overflow-wrap: anywhere; border-radius: inherit;
   }
   .inquiry-link:hover { background: #eef4fc; border-inline-start-color: #25568e; }
   .inquiry-link--unread { background: #f4f7fc; border-inline-start-color: #25568e; }

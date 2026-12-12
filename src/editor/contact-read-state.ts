@@ -31,6 +31,10 @@ export async function getContactReadReceipts() {
   return new Set(blobs.map(({ key }) => key));
 }
 
+export async function clearContactReadReceipt(inquiry: string, receipt: string) {
+  await readReceipts().delete(contactReceiptKey(inquiry, receipt));
+}
+
 export const POST: APIRoute = async ({ request, url, cookies }) => {
   const respond = (status: number) => new Response(null, { status, headers: protectionHeaders });
   if (import.meta.env.DEV || request.headers.get('origin') !== url.origin || request.headers.get('sec-fetch-site') === 'cross-site') {

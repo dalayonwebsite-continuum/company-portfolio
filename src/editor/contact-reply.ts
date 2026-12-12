@@ -6,6 +6,7 @@ import { findGmailReplyParent, gmailId, type GmailReplyParent } from './contact-
 import { contactReplyEmail, contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject, gmailAccessToken, gmailReadScope } from './contact-reply-settings';
 import { contactConversation, contactReplyKey, linkedContactThread, type ContactReply } from './contact-reply-thread';
 import { getVerifiedContact } from './website-activity';
+import { contactFolderEntry } from './contact-folders';
 
 export const prerender = false;
 
@@ -84,6 +85,7 @@ export const POST: APIRoute = async ({ request, url, cookies }) => {
     const { replies, etag } = await conversation.read();
     const recorded = replies.find((reply) => reply.requestId === requestId);
     if (recorded) return recorded.state === 'sent' && recorded.message === message ? sent() : uncertain();
+    if (await contactFolderEntry(inquiry).isTrashed()) return replyStatus(409, 'Restore this inquiry from Trash before replying.');
     if (replies.some((reply) => reply.state === 'sending' && Date.now() - Date.parse(reply.date) < 60_000)) {
       return replyStatus(409, 'Another reply is being sent in this conversation. Wait a moment and try again.');
     }

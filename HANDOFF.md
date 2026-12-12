@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 12 December 2026.** Netlify shows `e4a078c` live and `4008e88` Ready for review with Auto publish off. A signed-in review of `a724570` verified the incoming reply and unread badges. The recipient's Gmail confirmed a follow-up from `4008e88` arrived in the original conversation. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
+**Status on 12 December 2026.** Netlify shows `e4a078c` live and `3dad944` Ready for review with Auto publish off. The latest build includes the Gmail refresh, sidebar badge, shared Archive, and Klaviyo subscriber view. A signed-in review of `a724570` verified incoming replies and unread badges. The recipient's Gmail confirmed a follow-up from `4008e88` arrived in the original conversation. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -101,11 +101,17 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-12 — Add inquiry actions and Gmail mailbox updates
+
+- Added a **⋯** menu to each inquiry with Archive, Move to Trash, and Mark as unread. Added shared Trash and restore, retained existing archived records, and refresh the folder and sidebar unread counts after a change. Netlify retains the original form submissions.
+- For linked inquiries, TinaCMS sends the action to the DALAYON mailbox before saving locally. Mark as unread applies to the latest customer email on the linked Gmail thread. The integration uses dedicated `gmail.modify` authorization. [Setup and verification](README.md#sync-inquiry-actions-to-gmail)
+- Astro’s type check and the browser fixture with mocked Netlify and Gmail passed. Checked the menu on desktop and mobile, Inbox and sidebar counts, Trash restore, unlinked and Spam inquiries, authorization and failure handling, and existing reply and refresh behavior. The Netlify API confirmed the live deploy is locked on `e4a078c`. Verify the new Ready deploy, authorize Gmail modify access, and test with a signed-in admin and a DALAYON test conversation.
+
 ### 2026-12-12 — Refresh Gmail automatically and move the subscriber list
 
 - Renamed the TinaCMS sidebar app to **Gmail**. The sidebar badge totals unread Inbox and Spam conversations. Gmail checks for updates every 15 seconds while visible. The sidebar checks every 30 seconds on other editor pages. Refreshing an open conversation preserves reply drafts.
 - Added the shared **Archive** folder and **Move to Inbox**. Archive is stored in Netlify Blobs for TinaCMS and keeps the original Gmail thread accessible. Moved **Newsletter Subscribers** into **Apps → Klaviyo** and redirected old subscriber links to the new view.
-- Astro’s type check and browser tests with mocked providers passed. Tests covered incoming replies without reload, draft preservation, sidebar counts across both apps, archive and restore across admin sessions, subscriber filtering, admin authorization, and Gmail threading. Netlify showed Auto publish off and `e4a078c` live before staging. Verify provider data on the new signed-in preview. [Gmail and Klaviyo workflow](README.md#open-apps-in-tinacms)
+- Astro’s type check and browser tests with mocked providers passed. Tests covered incoming replies without reload, draft preservation, sidebar counts across both apps, archive and restore across admin sessions, subscriber filtering, admin authorization, and Gmail threading. Netlify confirmed `3dad944` is **Ready** and unpublished, with `e4a078c` live. A signed-in check against live provider data is still pending on the new preview. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1caa1e8d4e0e548cc1bb9e)
 
 ### 2026-12-12 — Queue TinaCMS inbox work for 13 December
 

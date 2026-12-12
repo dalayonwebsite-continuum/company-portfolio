@@ -37,6 +37,12 @@ export function gmailAddress(value?: string) {
   return (value?.match(/<([^<>]+)>\s*$/)?.[1] ?? value)?.trim().toLowerCase();
 }
 
+export function isGmailCustomerMessage(message: { labelIds: string[]; payload?: MimePart }, email: string, includeTrash = false) {
+  const { labelIds, payload } = message;
+  return !labelIds.some((label) => ['SENT', 'DRAFT', 'SPAM'].includes(label) || (!includeTrash && label === 'TRASH'))
+    && gmailAddress(gmailHeader(payload, 'From')) === email.toLowerCase();
+}
+
 export async function readGmailThread(token: string, thread: string, headers: string[] | undefined, signal: AbortSignal) {
   const url = new URL(`https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(contactReplyMailbox)}/threads/${thread}`);
   url.searchParams.set('format', headers ? 'metadata' : 'full');

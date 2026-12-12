@@ -4,12 +4,12 @@ const refreshInterval = 15_000;
 let main = document.querySelector<HTMLElement>('[data-gmail-view]');
 let refreshTask: Promise<void> | undefined;
 let readTask: Promise<void> | undefined;
-let archiving = false;
+let changingInquiry = false;
 let sending = false;
 let requestId = '';
 let actionVersion = 0;
 
-function showStatus(name: 'read' | 'archive' | 'refresh', message: string) {
+function showStatus(name: 'read' | 'action' | 'refresh', message: string) {
   const status = main?.querySelector('[data-' + name + '-status]');
   if (status) status.textContent = message;
 }
@@ -43,7 +43,7 @@ function post(path: string, payload: object) {
 function markAsRead() {
   const view = main;
   const inquiry = view?.dataset.inquiryId;
-  if (readTask || !view || !inquiry || document.hidden || archiving) return readTask;
+  if (readTask || !view || !inquiry || document.hidden || changingInquiry) return readTask;
   const receipts: string[] = JSON.parse(view.dataset.readReceipts ?? '[]');
   if (!receipts.length) return;
   readTask = (async () => {
@@ -54,7 +54,7 @@ function markAsRead() {
       }
       view.dataset.readReceipts = '[]';
       const folder = view.dataset.activeFolder;
-      if (folder !== 'archive') {
+      if (folder === 'inbox' || folder === 'spam') {
         const key = folder === 'spam' ? 'spamUnread' : 'inboxUnread';
         for (const field of [key, 'totalUnread']) {
           if (view.dataset[field] !== undefined) view.dataset[field] = String(Math.max(0, Number(view.dataset[field]) - 1));
@@ -91,15 +91,21 @@ function updateView(fresh: HTMLElement) {
     if (name === 'messages' && fresh.dataset.incomingUnavailable) continue;
     const existing = main.querySelector<HTMLElement>('[data-gmail-fragment="' + name + '"]');
     if (!existing || existing.outerHTML === fragment.outerHTML) continue;
+    if (existing.querySelector('[data-inquiry-menu][open]')) continue;
     const focused = document.activeElement;
     const href = focused instanceof HTMLAnchorElement && existing.contains(focused) ? focused.getAttribute('href') : null;
-    const restoreArchiveFocus = focused instanceof HTMLButtonElement && existing.contains(focused) && focused.hasAttribute('data-gmail-archive');
+    const focusedMenu = focused && existing.contains(focused) ? focused.closest<HTMLElement>('[data-inquiry-menu]') : null;
     existing.replaceWith(fragment);
     if (href) {
       const links = fragment.matches('a') ? [fragment] : [...fragment.querySelectorAll('a')];
       links.find((link) => link.getAttribute('href') === href)?.focus({ preventScroll: true });
     }
-    if (restoreArchiveFocus) fragment.querySelector<HTMLElement>('[data-gmail-archive]')?.focus({ preventScroll: true });
+    if (focusedMenu) {
+      const sameMenu = [...fragment.querySelectorAll<HTMLElement>('[data-inquiry-menu]')]
+        .find((menu) => menu.dataset.inquiryMenu === focusedMenu.dataset.inquiryMenu);
+      (sameMenu?.querySelector<HTMLElement>('summary') ?? main.querySelector<HTMLElement>('[data-refresh-gmail]'))
+        ?.focus({ preventScroll: true });
+    }
   }
   for (const key of ['totalUnread', 'inboxUnread', 'spamUnread', 'activeFolder', 'readReceipts']) {
     const value = fresh.dataset[key];
@@ -109,7 +115,7 @@ function updateView(fresh: HTMLElement) {
 }
 
 function refresh(manual = false): Promise<void> {
-  if (!main || document.hidden || sending || archiving) return Promise.resolve();
+  if (!main || document.hidden || sending || changingInquiry) return Promise.resolve();
   const busy = refreshTask ?? readTask;
   if (busy) return manual ? busy.then(() => refresh(true)) : busy;
   const version = actionVersion;
@@ -141,31 +147,62 @@ function refresh(manual = false): Promise<void> {
   return refreshTask;
 }
 
-async function changeArchive(button: HTMLButtonElement) {
-  const inquiry = main?.dataset.inquiryId;
-  if (!inquiry || button.disabled || archiving || sending) return;
-  const archived = button.dataset.gmailArchive === 'archive';
+async function changeInquiry(button: HTMLButtonElement) {
+  const menu = button.closest<HTMLDetailsElement>('[data-inquiry-menu]');
+  const inquiry = menu?.dataset.inquiryMenu;
+  const action = button.dataset.inquiryAction;
+  if (!menu || !inquiry || !action || changingInquiry || sending) return;
+  const back = main?.querySelector<HTMLAnchorElement>('[data-gmail-fragment="back"]');
+  if (main?.querySelector('textarea')?.value.trim()) {
+    showStatus('action', 'Send or clear your reply draft before moving this inquiry.');
+    menu.open = false;
+    menu.querySelector('summary')?.focus();
+    return;
+  }
   actionVersion++;
-  archiving = true;
-  button.disabled = true;
+  changingInquiry = true;
+  menu.open = false;
+  menu.querySelector('summary')?.focus();
+  showStatus('action', 'Updating inquiry…');
+  let message: string;
   try {
-    const response = await post('/archive', { inquiry, archived });
-    if (response.status !== 204) throw new Error('Archive change was not saved.');
-    showStatus('archive', archived ? 'Moved to Archive.' : 'Moved to Inbox.');
+    await readTask;
+    const response = await post('/actions', { inquiry, action });
+    const result = await response.json();
+    if (typeof result.message !== 'string') throw new Error('Invalid action response.');
+    if (!response.ok) {
+      showStatus('action', result.message);
+      return;
+    }
+    message = result.message;
+    if (back) history.replaceState(null, '', back.href);
   } catch {
-    showStatus('archive', 'Could not move this inquiry. Try again.');
+    showStatus('action', 'Could not confirm the change. Try again.');
     return;
   } finally {
-    archiving = false;
-    button.disabled = false;
+    changingInquiry = false;
   }
   await refresh(true);
+  showStatus('action', message);
+  if (back && !main?.dataset.inquiryId) main?.querySelector<HTMLElement>('[data-refresh-gmail]')?.focus();
 }
 
 document.addEventListener('click', (event) => {
-  const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button') : null;
+  const target = event.target instanceof Element ? event.target : null;
+  for (const menu of main?.querySelectorAll<HTMLDetailsElement>('[data-inquiry-menu][open]') ?? []) {
+    if (!menu.contains(target)) menu.open = false;
+  }
+  const button = target?.closest<HTMLButtonElement>('button');
   if (button?.hasAttribute('data-refresh-gmail')) void refresh(true);
-  if (button?.hasAttribute('data-gmail-archive')) void changeArchive(button);
+  if (button?.hasAttribute('data-inquiry-action')) void changeInquiry(button);
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  for (const menu of main?.querySelectorAll<HTMLDetailsElement>('[data-inquiry-menu][open]') ?? []) {
+    menu.open = false;
+    if (menu.contains(document.activeElement)) menu.querySelector('summary')?.focus();
+  }
 });
 
 document.addEventListener('submit', async (event) => {
@@ -175,7 +212,7 @@ document.addEventListener('submit', async (event) => {
   const field = form.querySelector('textarea');
   const send = form.querySelector('button');
   const status = main?.querySelector<HTMLElement>('[data-reply-status]');
-  if (!field || !send || !status || send.disabled || archiving) return;
+  if (!field || !send || !status || send.disabled || changingInquiry) return;
   if (!field.value.trim()) {
     status.textContent = 'Write a message before sending.';
     field.focus();

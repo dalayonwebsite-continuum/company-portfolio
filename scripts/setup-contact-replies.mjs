@@ -4,16 +4,20 @@ import { createServer } from 'node:http';
 
 const origin = 'http://127.0.0.1:4391';
 const redirect = `${origin}/oauth2callback`;
-const read = process.argv.slice(2).includes('--read');
-const separateSecret = read && process.argv.slice(2).includes('--separate-secret');
-const scope = `https://www.googleapis.com/auth/gmail.${read ? 'readonly' : 'send'}`;
-const permission = read ? 'read-only' : 'send-only';
+const args = process.argv.slice(2);
+const read = args.includes('--read');
+const modify = args.includes('--modify');
+if (read && modify) throw new Error('Choose one of --read or --modify.');
+const separateSecret = read && args.includes('--separate-secret');
+const scope = `https://www.googleapis.com/auth/gmail.${modify ? 'modify' : read ? 'readonly' : 'send'}`;
+const permission = modify ? 'mailbox modification' : read ? 'read-only' : 'send-only';
 const mailbox = 'dalayonwebsite@gmail.com';
-const keys = read ? ['GMAIL_CONTACT_READ_REFRESH_TOKEN', ...(separateSecret ? ['GMAIL_CONTACT_READ_CLIENT_SECRET'] : [])]
+const keys = modify ? ['GMAIL_CONTACT_MODIFY_CLIENT_ID', 'GMAIL_CONTACT_MODIFY_CLIENT_SECRET', 'GMAIL_CONTACT_MODIFY_REFRESH_TOKEN']
+  : read ? ['GMAIL_CONTACT_READ_REFRESH_TOKEN', ...(separateSecret ? ['GMAIL_CONTACT_READ_CLIENT_SECRET'] : [])]
   : ['GMAIL_CONTACT_CLIENT_ID', 'GMAIL_CONTACT_CLIENT_SECRET', 'GMAIL_CONTACT_REFRESH_TOKEN'];
 const randomToken = () => randomBytes(32).toString('base64url');
 
-const [clientFile] = process.argv.slice(2).filter((arg) => arg !== '--read' && arg !== '--separate-secret');
+const [clientFile] = args.filter((arg) => !arg.startsWith('--'));
 if (!clientFile) {
   console.error('Pass the downloaded DALAYON Google OAuth client JSON as the first argument.');
   process.exit(1);
@@ -93,8 +97,16 @@ const server = createServer(async (req, res) => {
         signal: AbortSignal.timeout(10_000),
       });
       if (!response.ok) throw new Error('Authorization exchange failed.');
-      const { scope: granted, refresh_token: token } = await response.json();
+      const { scope: granted, refresh_token: token, access_token: accessToken } = await response.json();
       if (granted !== scope || typeof token !== 'string' || !token) throw new Error(`A ${permission} refresh token is required.`);
+      if (modify) {
+        const profile = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile', {
+          headers: { Authorization: 'Bearer ' + accessToken }, redirect: 'error', signal: AbortSignal.timeout(10_000),
+        });
+        if (!profile.ok || (await profile.json()).emailAddress?.toLowerCase() !== mailbox) {
+          throw new Error('Authorize the DALAYON Gmail mailbox.');
+        }
+      }
       values = read ? [token, ...(separateSecret ? [client.client_secret] : [])] : [client.client_id, client.client_secret, token];
       console.log(`Gmail ${permission} authorization received. Copy the values into Netlify using the local setup page.`);
     } catch {

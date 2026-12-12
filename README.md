@@ -228,7 +228,9 @@ Open **Spam** beside **Inbox** to review flagged contact messages. To reply to a
 
 The inbox, open conversation, and unread badges check for updates every 15 seconds while Gmail is visible. The Gmail sidebar badge refreshes every 30 seconds elsewhere in the visible editor. **Refresh** checks immediately. The sidebar badge totals unread **Inbox** and **Spam** conversations. Displaying a message in an open conversation marks it as read for the TinaCMS team. New replies to a closed conversation mark it unread again.
 
-Use **Archive** inside a verified inquiry to move it to the shared TinaCMS **Archive** folder. Archived threads continue to receive replies. Use **Move to Inbox** to restore a conversation. The Archive folder is stored for the TinaCMS team in Netlify Blobs, with the original Gmail conversation accessible through **Open in Gmail**.
+Use the **⋯** beside an inquiry to **Archive**, **Move to Trash**, or **Mark as unread**. Archive and Trash are shared across the TinaCMS team. **Move to Inbox** restores an archived inbox inquiry, and **Restore from Trash** returns a trashed inquiry to its previous folder. The original Netlify form submission is retained. Archive and Trash do not contribute to the Inbox, Spam, or sidebar counts.
+
+For a linked inquiry, these actions also update the DALAYON mailbox. **Mark as unread** marks the latest customer reply in the linked Gmail conversation. If the inquiry has no linked thread or no customer email to mark unread, the status identifies the action as TinaCMS-only. Changes made directly in Gmail do not change TinaCMS folders or read status.
 
 For Gmail, add `NETLIFY_FORMS_API_TOKEN` as a secret available to Netlify Functions. Use a token from a DALAYON account with access to the project’s form submissions. TinaCMS defaults to the DALAYON Netlify project. Set `NETLIFY_FORMS_SITE_ID` if the project changes. Include the token in the deploy context you intend to verify, then build again. Local TinaCMS shows a hosted-editor notice. [Netlify API authentication](https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/#authentication)
 
@@ -242,9 +244,15 @@ For Gmail, add `NETLIFY_FORMS_API_TOKEN` as a secret available to Netlify Functi
 #### Show customer replies in TinaCMS
 
 1. Run `node scripts/setup-contact-replies.mjs --read "C:\path\to\oauth-client.json"` with the same OAuth client JSON used for sending. In the local helper, choose **Authorize DALAYON Gmail** and grant `dalayonwebsite@gmail.com` read-only Gmail access. Add the copied value as `GMAIL_CONTACT_READ_REFRESH_TOKEN` in Netlify, with the same Production Functions scope as the send token. Google classifies `gmail.readonly` as a restricted scope and may ask the mailbox owner to complete additional authorization steps. [Gmail API scope reference](https://developers.google.com/workspace/gmail/api/auth/scopes), [DALAYON Keys and secrets](https://app.netlify.com/projects/dalayon-website-continuum/manage/keys)
-2. On a new **Ready** production deploy, send a TinaCMS reply to a test inquiry from a separate email address you control. Return to **Apps → Gmail → Inbox**, then reply from the test address in the same email conversation. Check that the Inbox and Gmail badges increase automatically, the customer’s email appears in the existing conversation, and the badges clear for the opened inquiry. Send one more follow-up from TinaCMS and check that it lands in the same conversation in the recipient’s Gmail. Archive and restore the test inquiry, then check the Spam counter separately.
+2. On a new **Ready** production deploy, send a TinaCMS reply to a test inquiry from a separate email address you control. Return to **Apps → Gmail → Inbox**, then reply from the test address in the same email conversation. Check that the Inbox and Gmail badges increase automatically, the customer’s email appears in the existing conversation, and the badges clear for the opened inquiry. Send one more follow-up from TinaCMS and check that it lands in the same conversation in the recipient’s Gmail.
 
 If DALAYON uses a second secret on the same OAuth client for read access, add `--separate-secret` to the helper command and use the JSON for that second secret. Save both copied values as Production Functions secrets. `GMAIL_CONTACT_READ_CLIENT_SECRET` selects the second secret for reading.
+
+#### Sync inquiry actions to Gmail
+
+1. Create a dedicated Web application OAuth client for mailbox changes in the same DALAYON Google Cloud project, with `http://127.0.0.1:4391/oauth2callback` as its authorized redirect URI. Run `node scripts/setup-contact-replies.mjs --modify "C:\path\to\oauth-client.json"` and authorize the DALAYON mailbox for `gmail.modify`. [Google Gmail API scopes](https://developers.google.com/workspace/gmail/api/auth/scopes)
+2. Use the helper’s copy buttons to save `GMAIL_CONTACT_MODIFY_CLIENT_ID`, `GMAIL_CONTACT_MODIFY_CLIENT_SECRET`, and `GMAIL_CONTACT_MODIFY_REFRESH_TOKEN` for Production Functions in Netlify. Keep the send and read credentials in place. [DALAYON Keys and secrets](https://app.netlify.com/projects/dalayon-website-continuum/manage/keys)
+3. On a new **Ready** deploy, open a linked test inquiry with a customer reply. From the **⋯** menu, mark it unread and check the Gmail message, TinaCMS Inbox count, and sidebar badge. Archive the test inquiry and check that it leaves both inboxes. Restore it. Move it to Trash, verify both Trash views, then restore it again.
 
 ## Contact form submissions
 

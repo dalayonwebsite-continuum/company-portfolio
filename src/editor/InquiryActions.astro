@@ -1,0 +1,54 @@
+---
+import type { ContactFolder } from './website-activity';
+
+interface Props {
+  inquiry: string;
+  sender: string;
+  folder: ContactFolder;
+  spam: boolean;
+}
+const { inquiry, sender, folder, spam } = Astro.props;
+---
+<details class="inquiry-menu" data-inquiry-menu={inquiry}>
+  <summary aria-label={'Actions for ' + sender}>
+    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor">
+      <circle cx="10" cy="4" r="1.5" /><circle cx="10" cy="10" r="1.5" /><circle cx="10" cy="16" r="1.5" />
+    </svg>
+  </summary>
+  <div class="inquiry-menu-options">
+    {folder === 'trash' ? (
+      <button type="button" data-inquiry-action="restore">Restore from Trash</button>
+    ) : (
+      <>
+        {folder === 'archive'
+          ? <button type="button" data-inquiry-action="move-to-inbox">{spam ? 'Move to Spam' : 'Move to Inbox'}</button>
+          : <button type="button" data-inquiry-action="archive">Archive</button>}
+        <button type="button" data-inquiry-action="trash">Move to Trash</button>
+        <button type="button" data-inquiry-action="unread">Mark as unread</button>
+      </>
+    )}
+  </div>
+</details>
+
+<style>
+  .inquiry-menu { position: relative; color: #16243b; }
+  summary {
+    display: grid; place-items: center; box-sizing: border-box; width: 40px; height: 40px;
+    border-radius: 7px; list-style: none; color: #244f8f; cursor: pointer;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary:hover, details[open] summary { background: #eef4fc; }
+  .inquiry-menu-options {
+    position: absolute; z-index: 2; inset-inline-end: 0; inset-block-start: calc(100% + 3px);
+    display: grid; width: max-content; min-width: 10rem; padding: 4px;
+    background: #fff; border: 1px solid #cbd5e4; border-radius: 7px;
+    box-shadow: 0 4px 14px rgb(22 36 59 / .14);
+  }
+  button {
+    padding: 8px 12px; border: 0; border-radius: 4px; background: none;
+    color: inherit; font: inherit; text-align: start; cursor: pointer;
+  }
+  button:hover, button:focus-visible { background: #eef4fc; }
+  button[data-inquiry-action="trash"] { color: #9b252e; }
+  :is(summary, button):focus-visible { outline: 2px solid #25568e; outline-offset: -2px; }
+</style>

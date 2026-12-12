@@ -37,8 +37,8 @@ const netlifySubmissions = z.array(z.object({
 
 type ActivityRecord = { name: string; email: string; date?: string };
 export type ContactRecord = ActivityRecord & { id: string; phone?: string; message?: string };
-export type ContactFolder = 'inbox' | 'spam' | 'archive';
-type FormsFolder = Exclude<ContactFolder, 'archive'>;
+export type ContactFolder = 'inbox' | 'spam' | 'archive' | 'trash';
+type FormsFolder = Extract<ContactFolder, 'inbox' | 'spam'>;
 export type ActivityPage<Record = ActivityRecord> = { records: Record[]; notice?: string; previous?: string; next?: string };
 
 function status(notice: string): ActivityPage<never> {
@@ -151,14 +151,20 @@ async function contactPage(form: ContactForm, page: number, folder: FormsFolder,
   return { records, hasNext };
 }
 
-export async function getVerifiedContact(id: string) {
+export async function findContact(id: string, includeSpam = false) {
   const form = await contactForm();
   if ('notice' in form) return { notice: form.notice };
   try {
-    return { record: (await allContacts(form, 'inbox', id)).find((record) => record.id === id) };
+    const record = (await allContacts(form, 'inbox', id)).find((record) => record.id === id);
+    if (record || !includeSpam) return { record };
+    return { record: (await allContacts(form, 'spam', id)).find((record) => record.id === id), spam: true };
   } catch {
     return { notice: contactLoadError };
   }
+}
+
+export function getVerifiedContact(id: string) {
+  return findContact(id);
 }
 
 async function allContacts(form: ContactForm, folder: FormsFolder, until?: string) {
