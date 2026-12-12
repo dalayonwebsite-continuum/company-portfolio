@@ -101,13 +101,21 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-13 — Restore booking preview access and update the booking layout
+
+- Saved the verified DALAYON TinaCloud owner ID as a hidden Netlify override for `codex/calcom-bookings`. The preview checks the same signed-in owner identity as production. Netlify publishing remains locked.
+- The **Book a Meeting** page places the editable Discovery Call details beside the calendar when the section has enough width and above it on mobile and in narrow editor views. The Cal.com link and fallback remain editable or available below the calendar.
+- Initial Astro type check and static build passed. Verify the new private deploy on desktop and mobile, then check **Apps → Bookings → Pending** and **Upcoming** as the DALAYON owner.
+
 ### 2026-12-12 — Add Cal.com Discovery Call bookings
 
 - Added the editable **Book a Meeting** page at `/book/` and linked it from the homepage near Contact. The **Booking** section embeds DALAYON’s 30-minute Discovery Call and offers direct Cal.com and inquiry links.
 - Added **Apps → Bookings**. Project owners and admins can view pending requests and upcoming meetings for the configured Cal.com link. Open Cal.com from the app to approve a request or manage its guests.
 - Saved **Requires confirmation → Always** for Discovery Call. The link uses DALAYON’s Google Calendar and Google Meet. Saved the approved 365-day key as a Netlify secret for production and the bookings preview branch, with the link ID stored separately. The key expires on **12 December 2027**. [Bookings setup and key renewal](README.md#bookings)
 - Astro check and both builds passed. Browser tests loaded the real booking calendar at phone and desktop widths and checked fallback links with the embed blocked. The admin fixture checked anonymous and editor access, the two booking tabs, link scoping, pagination, Philippine time, and provider errors.
-- The draft pull request’s Netlify preview passed after the bookings branch stopped inheriting shared placeholders for production-only integrations. The booking page loaded the real Discovery Call calendar with the approval notice. Netlify returned `401` to signed-out access, and `e4a078c` remained live. The preview’s exact origin needs to be added to TinaCloud Site URLs before signed-in dashboard verification. A controlled request, approval, Meet invitation, and added guest are pending. [Draft pull request](https://github.com/dalayonwebsite-continuum/company-portfolio/pull/1) · [Private booking page](https://deploy-preview-1--dalayon-website-continuum.netlify.app/book/)
+- The draft pull request’s Netlify preview passed after the bookings branch stopped inheriting shared placeholders for production-only integrations. Netlify returned `401` to signed-out access, kept the preview private, and left `e4a078c` live. Added `https://deploy-preview-1--dalayon-website-continuum.netlify.app` to TinaCloud Site URLs and signed in to the preview as the DALAYON project owner. [Draft pull request](https://github.com/dalayonwebsite-continuum/company-portfolio/pull/1) · [Private booking page](https://deploy-preview-1--dalayon-website-continuum.netlify.app/book/)
+- Submitted a disposable Discovery Call from the preview for 14 December 2026 at 10:00 a.m. (Asia/Shanghai). Cal.com held it for approval. After approval, the attendee’s inbox received a confirmation containing the same Google Meet link shown to the organizer. Cal.com’s Add guests action rejected the second internal Gmail alias. Google Calendar accepted it on the same event and delivered an invitation with the same Meet link. Canceled the test in Cal.com and verified the 10:00 a.m. slot was available again.
+- TinaCMS shows **Apps → Bookings** on the preview. The page denied access to the signed-in TinaCloud owner because the preview uses a placeholder for `TINA_FOLDER_OWNER_ID` and TinaCloud can return the owner’s verified user ID without a role. The hosted Bookings dashboard still needs signed-in verification with the correct owner ID scoped to the preview branch.
 
 ### 2026-12-12 — Expand Netlify Forms messages below the submission row
 

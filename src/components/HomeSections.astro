@@ -104,6 +104,33 @@ const postLinks = posts.map((post) => ({ ...post.data, href: blogPostPath(post),
   const emptyProjects = projectCategoryFilter && projectCategoryFilter !== allArticleCategories
     ? 'No published case studies in this category yet.' : 'Case studies will appear here as they are published.';
   const hasHeading = Boolean(copyText(section.heading));
+  const hasBody = Boolean(copyText(section.body));
+  const hasEyebrow = Boolean(copyText(section.eyebrow));
+  const hasSupportingText = Boolean(copyText(section.supportingText));
+  const introduction = (
+    <>
+      {hasEyebrow && <p class="section-eyebrow" data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>}
+      {(hasHeading || Heading === 'h1') && (
+        <Heading class:list={{ 'visually-hidden': hideHeading || !hasHeading || hideMarqueeHeading || hideColumnHeading || hideRowHeading }}
+          data-tina-field={tinaField(section, 'heading') || undefined}>
+          {hasHeading ? <RichCopy value={section.heading} inline /> : data.title || 'DALAYON'}
+        </Heading>
+      )}
+      {hasBody && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
+      {hasSupportingText && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>}
+    </>
+  );
+  if (type === 'booking') {
+    const hasDetails = hasHeading || hasBody || hasEyebrow || hasSupportingText;
+    return (
+      <section class="section page-section booking-section" style={styles} data-tina-field={sectionField}>
+        <div class:list={['booking-layout', { 'booking-layout--with-details': hasDetails }]}>
+          {hasDetails && <div class="booking-details">{introduction}</div>}
+          <BookingCalendar url={section.bookingUrl} preview={preview} field={tinaField(section, 'bookingUrl') || undefined} />
+        </div>
+      </section>
+    );
+  }
   const hasCarouselControls = type === 'gallery' || type === 'posts';
   return (
     <section
@@ -121,17 +148,7 @@ const postLinks = posts.map((post) => ({ ...post.data, href: blogPostPath(post),
       data-tina-field={hasCarouselControls ? undefined : sectionField}
       data-dalayon-editor-target={hasCarouselControls ? sectionField : undefined}
     >
-      {copyText(section.eyebrow) && <p class="section-eyebrow" data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>}
-      {(hasHeading || Heading === 'h1') && (
-        <Heading class:list={{ 'visually-hidden': hideHeading || !hasHeading || hideMarqueeHeading || hideColumnHeading || hideRowHeading }}
-          data-tina-field={tinaField(section, 'heading') || undefined}>
-          {hasHeading ? <RichCopy value={section.heading} inline /> : data.title || 'DALAYON'}
-        </Heading>
-      )}
-      {copyText(section.body) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
-      {copyText(section.supportingText) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>}
-      {type === 'booking' && <BookingCalendar url={section.bookingUrl} preview={preview}
-        field={tinaField(section, 'bookingUrl') || undefined} />}
+      {introduction}
       {type === 'gallery' && <GallerySection section={section} />}
       {type === 'work' && (
         <ContentList entries={filterArticleCategories(featured, projectCategoryFilter).slice(0, featuredLimit)} emptyMessage={emptyProjects}
@@ -150,3 +167,17 @@ const postLinks = posts.map((post) => ({ ...post.data, href: blogPostPath(post),
     </section>
   );
 })}
+
+<style>
+  .booking-section { container: booking-section / inline-size; }
+  .booking-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(1.5rem, 4cqi, 3rem); }
+  .booking-details { display: grid; gap: var(--section-gap, 0.85rem); align-content: start; }
+  .booking-details > * { margin-block: 0; }
+
+  @container booking-section (min-width: 58rem) {
+    .booking-layout--with-details {
+      grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
+      align-items: start;
+    }
+  }
+</style>
