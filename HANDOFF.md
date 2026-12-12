@@ -101,6 +101,10 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-12 — Restore the Gmail folder tabs
+
+- Reverted the labeled folder filter from `4e86098` at the user's request. The original Inbox, Spam, Archive, and Trash tabs and unread badges are back. The requested controls are for searching messages and changing their sort order within a folder.
+
 ### 2026-12-12 — Add a folder filter to TinaCMS Gmail
 
 - **Apps → Gmail** now groups **Inbox**, **Spam**, **Archive**, and **Trash** in a labeled **Filter by folder** control. The current folder is highlighted, and Inbox and Spam keep their unread badges. The filter opens each folder’s first page and preserves the folder links used by conversations, pagination, and refresh. [Gmail editor guide](README.md#gmail)
