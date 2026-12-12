@@ -101,6 +101,11 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-12 — Add a folder filter to TinaCMS Gmail
+
+- **Apps → Gmail** now groups **Inbox**, **Spam**, **Archive**, and **Trash** in a labeled **Filter by folder** control. The current folder is highlighted, and Inbox and Spam keep their unread badges. The filter opens each folder’s first page and preserves the folder links used by conversations, pagination, and refresh. [Gmail editor guide](README.md#gmail)
+- Astro type check and the local browser fixture passed. The fixture switched through all four folders, checked which inquiries appeared and which option was selected, and verified unread counts, keyboard use at a 320 px viewport, folder actions, and draft recovery. Signed-in hosted verification is pending.
+
 ### 2026-12-12 — Authorize a dedicated Gmail client for inquiry actions
 
 - Created the approved **DALAYON Gmail Inquiry Actions** OAuth client in the existing DALAYON Google Auth project. Authorized `gmail.modify` for the DALAYON mailbox with the local helper. The existing Gmail read and send connections are still in place.
