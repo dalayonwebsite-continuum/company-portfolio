@@ -17,6 +17,7 @@ const sections = {
   listing: ['Collections', 'List published case studies.'],
   posts: ['Storytelling', 'Show published posts in a grid, carousel, or editorial layout.'],
   contact: ['Forms', 'Collect project enquiries.'],
+  booking: ['Forms', 'Let visitors request a meeting from your Cal.com calendar.'],
   newsletter: ['Forms', 'Collect email addresses.'],
   announcement: ['Header', 'Display short messages above the main navigation.'],
   header: ['Header', 'Show the site brand and main navigation.'],

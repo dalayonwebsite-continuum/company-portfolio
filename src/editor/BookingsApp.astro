@@ -1,0 +1,202 @@
+---
+import { bookingsEditorRoute } from '../lib/editor-pages';
+import { cancelCalBooking, canCancelCalBooking, cancellationReasonLimit, getCalBookings, getCalCancellationTarget, type BookingView } from './cal-bookings';
+import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
+
+export const prerender = false;
+
+const hosted = !import.meta.env.DEV;
+const session = Astro.cookies.get(previewCookie)?.value;
+const user = hosted && session ? await getPreviewUser('Bearer ' + session) : undefined;
+const authorized = isEditorProjectAdmin(user);
+const views: Record<BookingView, { label: string; empty: string }> = {
+  unconfirmed: { label: 'Pending', empty: 'pending requests' },
+  upcoming: { label: 'Upcoming', empty: 'upcoming meetings' },
+  cancelled: { label: 'Canceled', empty: 'canceled bookings' },
+};
+const requestedView = Astro.url.searchParams.get('view');
+const view = requestedView === 'upcoming' || requestedView === 'cancelled' ? requestedView : 'unconfirmed';
+const cursor = Astro.url.searchParams.get('cursor') || undefined;
+const cancelUid = view !== 'cancelled' ? Astro.url.searchParams.get('cancel') : null;
+const submitted = Astro.request.method === 'POST';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store, no-transform');
+Astro.response.headers.set('Content-Security-Policy', "frame-ancestors 'self'");
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy', 'same-origin');
+if (hosted && !authorized) Astro.response.status = user ? 403 : 401;
+
+let cancellationError: string | undefined;
+if (submitted && authorized) {
+  const { headers } = Astro.request;
+  if (headers.get('origin') !== Astro.url.origin || headers.get('sec-fetch-site') === 'cross-site') {
+    return new Response('Open Bookings from the TinaCMS editor.', { status: 403, headers: Astro.response.headers });
+  }
+  if (!cancelUid || headers.get('content-type')?.split(';', 1)[0] !== 'application/x-www-form-urlencoded' ||
+      Number(headers.get('content-length')) > 5000) {
+    return new Response('Invalid cancellation request.', { status: 400, headers: Astro.response.headers });
+  }
+  const form = await Astro.request.formData().catch(() => undefined);
+  const reason = form?.get('reason');
+  if (typeof reason !== 'string' || reason.length > cancellationReasonLimit) {
+    return new Response('Invalid cancellation reason.', { status: 400, headers: Astro.response.headers });
+  }
+  const cancellation = await cancelCalBooking(cancelUid, reason.trim());
+  if (cancellation.cancelled) {
+    Astro.response.headers.set('Location', `${bookingsHref('cancelled')}&updated=1`);
+    return new Response(null, { status: 303, headers: Astro.response.headers });
+  }
+  cancellationError = cancellation.notice;
+}
+
+const result = authorized && !cancelUid && !submitted ? await getCalBookings(view, cursor) : undefined;
+const target = authorized && cancelUid && !submitted ? await getCalCancellationTarget(cancelUid) : undefined;
+const bookingToCancel = target?.booking && canCancelCalBooking(target.booking) ? target.booking : undefined;
+const notice = !hosted ? 'Live bookings are available in the hosted TinaCMS editor.'
+  : !user ? 'Sign in to TinaCMS to view bookings.'
+  : !authorized ? 'Bookings are available to the project owner and TinaCloud admins.'
+  : cancellationError ?? target?.notice ?? (target?.booking && !bookingToCancel ? 'This booking is no longer eligible for cancellation.' : result?.notice);
+const cancellationSucceeded = authorized && view === 'cancelled' && Astro.url.searchParams.get('updated') === '1';
+
+const dashboardUrl = `https://app.cal.com/bookings/${view}`;
+const dateFormat = new Intl.DateTimeFormat('en-PH', {
+  timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short',
+});
+
+function bookingsHref(tab: BookingView, position?: string, cancel?: string) {
+  const params = new URLSearchParams({ view: tab });
+  if (position) params.set('cursor', position);
+  if (cancel) params.set('cancel', cancel);
+  return `${bookingsEditorRoute}?${params}`;
+}
+
+function bookingTime(start: string, end: string) {
+  const from = new Date(start);
+  const to = new Date(end);
+  if (!Number.isFinite(from.getTime())) return 'Time unavailable';
+  if (!Number.isFinite(to.getTime()) || to <= from) return dateFormat.format(from);
+  return dateFormat.formatRange(from, to);
+}
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Bookings | DALAYON Apps</title>
+  </head>
+  <body>
+    <main>
+      <header class="app-header">
+        <h1>Bookings</h1>
+        <a class="button" href={dashboardUrl} target="_blank" rel="noopener noreferrer">Open Cal.com</a>
+      </header>
+
+      {(authorized || !hosted) && (
+        <div class="toolbar">
+          <nav class="tabs" aria-label="Booking status">
+            {(Object.keys(views) as BookingView[]).map((tab) => (
+              <a href={bookingsHref(tab)} aria-current={view === tab ? 'page' : undefined}>{views[tab].label}</a>
+            ))}
+          </nav>
+          {authorized && !cancelUid && <a class="button" href={bookingsHref(view, cursor)}>Refresh</a>}
+        </div>
+      )}
+
+      {cancellationSucceeded && <p class="notice" role="status">Booking canceled.</p>}
+      {notice && <p class="notice" role={cancelUid ? 'alert' : undefined}>{notice}</p>}
+      {bookingToCancel && (
+        <form class="cancel-form" method="post" action={bookingsHref(view, cursor, cancelUid ?? undefined)}>
+          <h2>Cancel booking</h2>
+          <p><strong>{bookingToCancel.title || 'Discovery Call'}</strong><br />{bookingTime(bookingToCancel.start, bookingToCancel.end)} (PH)</p>
+          <label for="cancellation-reason">Reason for cancellation (optional)</label>
+          <textarea name="reason" id="cancellation-reason" rows="3" maxlength={cancellationReasonLimit} aria-describedby="cancellation-help"></textarea>
+          <p id="cancellation-help">Cal.com can share the reason with attendees.</p>
+          <div class="cancel-actions">
+            <a class="button" href={bookingsHref(view, cursor)}>Keep booking</a>
+            <button class="button button--danger" type="submit">Confirm cancellation</button>
+          </div>
+        </form>
+      )}
+      {authorized && cancelUid && !bookingToCancel && <a class="button back-link" href={bookingsHref(view, cursor)}>Back to bookings</a>}
+      {result?.bookings && (
+        <>
+          {result.bookings.length ? (
+            <div class="table-region" role="region" aria-label="Bookings in Philippine time" tabindex="0">
+              <table>
+                <thead><tr><th scope="col">Meeting</th><th scope="col">Customer</th><th scope="col">Time (PH)</th>
+                  {view !== 'cancelled' && <th scope="col">Actions</th>}
+                </tr></thead>
+                <tbody>
+                  {result.bookings.map(({ uid, title, start, end, attendee }) => (
+                    <tr>
+                      <td>
+                        <a href={dashboardUrl + '?' + new URLSearchParams({ uid })} target="_blank" rel="noopener noreferrer">
+                          {title || 'Open booking'}
+                        </a>
+                      </td>
+                      <td>
+                        <strong>{attendee?.name || attendee?.email || '—'}</strong>
+                        {attendee?.name && attendee.email && attendee.name !== attendee.email && <span>{attendee.email}</span>}
+                      </td>
+                      <td>{bookingTime(start, end)}</td>
+                      {view !== 'cancelled' && <td><a href={bookingsHref(view, cursor, uid)}>Cancel booking</a></td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <p class="notice">No {views[view].empty} found.</p>}
+
+          {(cursor || result.nextCursor) && (
+            <nav class="pagination" aria-label="Booking pages">
+              {cursor && <a class="button" href={bookingsHref(view)}>First page</a>}
+              {result.nextCursor && <a class="button" href={bookingsHref(view, result.nextCursor)}>Next page</a>}
+            </nav>
+          )}
+        </>
+      )}
+    </main>
+  </body>
+</html>
+
+<style>
+  :global(html) { background: #f8f9fc; color: #16243b; font: 14px/1.55 system-ui, sans-serif; }
+  :global(body) { margin: 0; }
+  main { max-width: 1100px; margin-inline: auto; padding: clamp(18px, 4vw, 44px); }
+  .app-header, .toolbar { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px 18px; }
+  .app-header { margin-block-end: 24px; }
+  .toolbar { margin-block-end: 14px; }
+  h1, p { margin: 0; }
+  h1 { font-size: clamp(1.85rem, 5vw, 2.5rem); line-height: 1.15; letter-spacing: -.025em; }
+  .button, .tabs a {
+    display: inline-flex; align-items: center; min-height: 40px; padding: 6px 12px; box-sizing: border-box;
+    border: 1px solid #cbd5e4; border-radius: 7px; background: #fff; color: #244f8f; font-weight: 600; text-decoration: none;
+  }
+  button.button { font: inherit; font-weight: 600; cursor: pointer; }
+  .button:hover, .tabs a:hover { background: #eef4fc; }
+  .button--danger { background: #a32326; border-color: #a32326; color: #fff; }
+  .button--danger:hover { background: #841b1d; }
+  .tabs, .pagination { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tabs a[aria-current='page'] { border-color: #25568e; background: #e8f0fc; color: #193e72; }
+  .table-region, .notice, .cancel-form { border: 1px solid #d9dfe9; border-radius: 12px; background: #fff; }
+  .table-region { overflow-x: auto; }
+  table { inline-size: 100%; min-inline-size: 460px; table-layout: fixed; border-collapse: collapse; }
+  th, td { padding: 11px clamp(10px, 2.5vw, 17px); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+  th { background: #eef3fa; color: #43516a; }
+  td { border-block-start: 1px solid #e4e9f1; }
+  td a { color: #244f8f; font-weight: 600; }
+  td span { display: block; color: #505d71; }
+  .notice { padding: 15px 16px; color: #43516a; }
+  .notice + .table-region, .notice + .notice, .back-link { margin-block-start: 14px; }
+  .cancel-form { display: grid; gap: 10px; max-inline-size: 38rem; padding: 18px; }
+  .cancel-form h2 { margin: 0; font-size: 1.25rem; }
+  .cancel-form label { font-weight: 600; }
+  .cancel-form textarea { font: inherit; padding: 8px; border: 1px solid #cbd5e4; border-radius: 7px; resize: vertical; }
+  #cancellation-help { color: #43516a; }
+  .cancel-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 4px; }
+  .pagination { margin-block-start: 14px; }
+  :is(a, button, textarea, .table-region):focus-visible { outline: 2px solid #25568e; outline-offset: 2px; }
+</style>

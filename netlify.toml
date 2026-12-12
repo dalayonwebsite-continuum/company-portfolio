@@ -2,6 +2,21 @@
   command = "npm run build:netlify"
   publish = "dist"
 
+# The bookings preview has its own Cal.com secret. Leave production-only
+# integrations unset here so their shared placeholder does not match source text.
+[context."codex/calcom-bookings".environment]
+  GITHUB_FOLDER_TOKEN = ""
+  GMAIL_CONTACT_CLIENT_ID = ""
+  GMAIL_CONTACT_CLIENT_SECRET = ""
+  GMAIL_CONTACT_REFRESH_TOKEN = ""
+  GMAIL_CONTACT_READ_CLIENT_SECRET = ""
+  GMAIL_CONTACT_READ_REFRESH_TOKEN = ""
+  GMAIL_CONTACT_MODIFY_CLIENT_ID = ""
+  GMAIL_CONTACT_MODIFY_CLIENT_SECRET = ""
+  GMAIL_CONTACT_MODIFY_REFRESH_TOKEN = ""
+  KLAVIYO_PRIVATE_API_KEY = ""
+  NETLIFY_FORMS_API_TOKEN = ""
+
 [build.environment]
   NODE_VERSION = "24"
   # TinaCloud uses the public project ID in the admin bundle and dashboard links.

@@ -91,6 +91,7 @@ export type MarqueeBlock = SectionType & SectionPhotoData & {
 };
 
 export type PageSection = SectionType & SectionPhotoData & {
+  bookingUrl?: string | null;
   marqueeBlocks?: ReadonlyArray<MarqueeBlock | null> | null;
   marqueeItems?: ReadonlyArray<(SectionPhotoData & { text?: RichCopy }) | null> | null;
   questions?: ReadonlyArray<{ question?: string | null; answer?: RichCopy; hidden?: boolean | null } | null> | null;

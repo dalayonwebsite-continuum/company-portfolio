@@ -986,6 +986,17 @@ export const sitePageSectionsField = {
   ...sectionsField,
   templates: [
     listingSection('listing', 'Project listing', 'Work'),
+    {
+      name: 'booking',
+      label: 'Booking',
+      fields: [
+        sectionHeading,
+        richCopyField('body', 'Introduction'),
+        { type: 'string', name: 'bookingUrl', label: 'Cal.com booking link', description: 'Paste the public link for a specific meeting from Cal.com.' },
+        layoutField((name) => name !== 'mediaWidth' && name !== 'buttonTextSize'),
+        hiddenField,
+      ],
+    },
     ...sectionsField.templates,
   ],
 } satisfies TinaField;

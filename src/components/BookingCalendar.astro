@@ -1,0 +1,55 @@
+---
+import SectionPlaceholder from './SectionPlaceholder.astro';
+import { calBookingLink } from '../lib/cal-booking-link';
+
+interface Props {
+  url?: string | null;
+  preview?: boolean;
+  field?: string;
+}
+
+const { url, preview = false, field } = Astro.props;
+const link = calBookingLink(url);
+---
+
+{link ? (
+  <div class="booking-calendar" data-tina-field={field}>
+    {preview ? (
+      <SectionPlaceholder message="Open the saved preview to try the booking calendar." />
+    ) : (
+      <div data-cal-booking={link.calLink}>
+        <div data-cal-target></div>
+        <p data-cal-error role="status" hidden>The calendar couldn’t load here. Open it in Cal.com below.</p>
+      </div>
+    )}
+    <div class="booking-links">
+      <a href={link.href} target="_blank" rel="noopener noreferrer">Open calendar on Cal.com</a>
+      <a href="/#contact">Send an inquiry</a>
+    </div>
+  </div>
+) : preview && <SectionPlaceholder message="Add a valid Cal.com booking link." field={field} />}
+
+<script>
+  import EmbedSnippet from '@calcom/embed-snippet';
+
+  document.querySelectorAll<HTMLElement>('[data-cal-booking]').forEach((section, index) => {
+    const calLink = section.dataset.calBooking;
+    const target = section.querySelector<HTMLElement>('[data-cal-target]');
+    const error = section.querySelector<HTMLElement>('[data-cal-error]');
+    if (!calLink || !target || !error) return;
+
+    const namespace = `dalayon-booking-${index}`;
+    const cal = EmbedSnippet();
+    cal('init', namespace, { origin: 'https://app.cal.com' });
+    const widget = cal.ns[namespace];
+    widget('on', { action: 'linkFailed', callback: () => { error.hidden = false; } });
+    widget('on', { action: 'linkReady', callback: () => { error.hidden = true; } });
+    widget('inline', { elementOrSelector: target, calLink, config: { layout: 'month_view' } });
+  });
+</script>
+
+<style>
+  .booking-calendar { display: grid; gap: 1rem; min-inline-size: 0; }
+  .booking-links { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1.5rem; }
+  .booking-links a { color: var(--site-color-link); text-underline-offset: .18em; }
+</style>
