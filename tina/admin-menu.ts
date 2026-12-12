@@ -5,7 +5,7 @@ import { protectEditorNavigation } from './editor-navigation';
 import { installMediaAccessibility } from './media-accessibility';
 import { installCollectionListStyles } from './collection-list-styles';
 import { activeEditorApp, editorApps, gmailEditorApp, gmailUnreadMessage } from '../src/lib/editor-pages';
-import { cloudPreviewReady } from './cloud-preview';
+import { cloudPreviewReady, renewCloudPreviewSession } from './cloud-preview';
 import type { TinaCMS } from 'tinacms';
 
 const menuGroups = [
@@ -141,7 +141,12 @@ function watchGmailUnread(root: HTMLElement, signal: AbortSignal) {
     const requestedVersion = version;
     fetching = true;
     try {
-      const response = await fetch(gmailEditorApp.url + '/unread', { cache: 'no-store', signal });
+      const getUnread = () => fetch(gmailEditorApp.url + '/unread', { cache: 'no-store', signal });
+      let response = await getUnread();
+      if (response.status === 401 && !signal.aborted) {
+        const session = await renewCloudPreviewSession();
+        if (session === 'ready' && !signal.aborted) response = await getUnread();
+      }
       if (response.ok) {
         const result = await response.json();
         if (requestedVersion === version) show(result.totalUnread);

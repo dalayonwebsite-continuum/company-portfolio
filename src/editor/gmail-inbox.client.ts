@@ -1,4 +1,4 @@
-import { gmailEditorApp, gmailUnreadMessage } from '../lib/editor-pages';
+import { gmailEditorApp, gmailSessionRequest, gmailSessionResult, gmailUnreadMessage, type PreviewSessionStatus } from '../lib/editor-pages';
 
 const refreshInterval = 15_000;
 let main = document.querySelector<HTMLElement>('[data-gmail-view]');
@@ -37,6 +37,27 @@ function prepareComposer(view = main) {
 function post(path: string, payload: object) {
   return fetch(gmailEditorApp.url + path, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(payload),
+  });
+}
+
+function renewGmailSession(): Promise<PreviewSessionStatus> {
+  if (window.parent === window) return Promise.resolve('sign-in');
+  const requestId = crypto.randomUUID();
+  return new Promise((resolve) => {
+    const timeout = window.setTimeout(() => finish('unavailable'), 12_000);
+    function finish(status: PreviewSessionStatus) {
+      window.clearTimeout(timeout);
+      window.removeEventListener('message', receive);
+      resolve(status);
+    }
+    function receive(event: MessageEvent) {
+      if (event.origin !== location.origin || event.source !== window.parent ||
+        event.data?.type !== gmailSessionResult || event.data.requestId !== requestId) return;
+      const { status } = event.data;
+      if (status === 'ready' || status === 'sign-in' || status === 'unavailable') finish(status);
+    }
+    window.addEventListener('message', receive);
+    window.parent.postMessage({ type: gmailSessionRequest, requestId }, location.origin);
   });
 }
 
@@ -123,9 +144,23 @@ function refresh(manual = false): Promise<void> {
   if (manual && button) button.disabled = true;
   refreshTask = (async () => {
     try {
-      const response = await fetch(location.pathname + location.search, { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
-      if ([401, 403].includes(response.status)) {
+      const getView = () => fetch(location.pathname + location.search, { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
+      let response = await getView();
+      if (response.status === 401) {
+        const status = await renewGmailSession();
+        if (version !== actionVersion || document.hidden) return;
+        if (status === 'unavailable') {
+          showStatus('refresh', 'Gmail could not reconnect. It will try again automatically.');
+          return;
+        }
+        if (status === 'ready') response = await getView();
+      }
+      if (response.status === 401) {
         showStatus('refresh', 'Sign in to TinaCMS again to refresh Gmail.');
+        return;
+      }
+      if (response.status === 403) {
+        showStatus('refresh', 'Gmail is available to the project owner and TinaCloud admins.');
         return;
       }
       if (!response.ok || response.redirected) throw new Error('Gmail refresh failed.');
@@ -262,6 +297,7 @@ if (main?.dataset.live === 'true') {
   void markAsRead();
   const resume = () => { if (!document.hidden) void refresh(); };
   window.setInterval(resume, refreshInterval);
+  window.addEventListener('focus', resume);
   window.addEventListener('online', resume);
   window.addEventListener('pageshow', (event) => { if (event.persisted) resume(); });
   document.addEventListener('visibilitychange', resume);

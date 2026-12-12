@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 12 December 2026.** Netlify shows `e4a078c` live and locked, with `821ceb2` **Ready** and unpublished. The Ready build includes the inquiry actions and shared Trash. Gmail modify authorization and TinaCloud sign-in approval for the new preview are pending. A signed-in review of `a724570` verified incoming replies and unread badges. The recipient's Gmail confirmed a follow-up from `4008e88` arrived in the original conversation. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1caeadbeeca7226226a93f)
+**Status on 12 December 2026.** Netlify shows `e4a078c` live and locked, with `176c747` **Ready** and unpublished. A signed-in check verified automatic refresh for both directions of the linked Gmail conversation. Gmail modify authorization for linked folder actions is pending. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1cb8dbde36721119c3ef54)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -101,11 +101,23 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-12 — Resume Gmail after the TinaCMS preview session expires
+
+- When Gmail refresh encounters an expired preview session, the current TinaCMS editor renews the session and Gmail retries in the same frame. The inbox and sidebar also reconnect on return to the editor. The open inquiry and reply draft stay in place. [Gmail editor workflow](README.md#gmail)
+- Astro’s type check and editor build passed. In the browser fixture, expiring the session triggered a fresh cookie and loaded a new reply without reloading the frame or losing the draft. Also verified automatic retry after a temporary session error, the sign-in prompt when the editor has no token, and sidebar recovery.
+
+### 2026-12-12 — Verify automatic Gmail updates on the unpublished preview
+
+- Added the approved exact Ready preview origin to TinaCloud Site URLs. Confirmed sign-in and opened the existing controlled inquiry `2768E61AD029` in the TinaCMS Gmail app.
+- The customer reply `C1212-176C747` appeared automatically in the Inbox preview. The Inbox and sidebar badges rose from zero to one. The reply appeared in the existing conversation, and opening it cleared the unread badge.
+- The follow-up `D1212-176C747`, sent directly from DALAYON Gmail, appeared once in the open TinaCMS thread after returning to its tab. The Inbox preview then showed the sent message with the **DALAYON:** label and updated timestamp. The badges stayed clear, and the test recipient received it in the original Gmail conversation.
+- Short Gmail previews can include the quoted-reply attribution. The DALAYON test message also displayed that attribution in the open thread. The hosted check covered the editor refresh. The unpublished build’s scheduled worker remains inactive. A final Netlify API check confirmed `176c747` is still unpublished and `e4a078c` is live and locked.
+
 ### 2026-12-12 — Show the latest message and sync linked conversations
 
 - Show the most recent message and its timestamp in each inquiry row. Replies sent from DALAYON Gmail appear in the linked TinaCMS conversation, update the preview, and keep the unread count unchanged. Customer replies update the preview, sort order, and unread count. Preserve drafts and prevent duplicate display of replies sent from TinaCMS.
 - Added a Netlify function that checks Gmail history every minute on published deploys, updates previews for linked conversations, and resumes from the last successful check. The editor continues refreshing every 15 seconds while visible. The private project blocks incoming webhook requests. [Setup and verification](README.md#sync-linked-conversations-in-tinacms)
-- Astro’s type check, editor build, and browser fixture with simulated Gmail and Netlify passed. Checked latest preview and ordering, direct Gmail replies, duplicate suppression, draft preservation, inquiry actions, and background sync with the editor closed. The worker retried a failed fetch and recovered an expired Gmail history cursor. Netlify confirmed that `e4a078c` remains locked. Check the new Ready deploy and verify the signed-in preview after allowing its exact TinaCloud origin.
+- Astro’s type check, editor build, and browser fixture with simulated Gmail and Netlify passed. Checked latest preview and ordering, direct Gmail replies, duplicate suppression, draft preservation, inquiry actions, and background sync with the editor closed. The worker retried a failed fetch and recovered an expired Gmail history cursor. Netlify confirmed `176c747` is **Ready** and unpublished, and the build log shows `contact-gmail-sync.ts` packaged. Its Functions page exposes the published deploy’s functions. The staged job was tested with simulated providers. TinaCloud blocked sign-in for the new preview until its exact origin is allowed.
 
 ### 2026-12-12 — Add inquiry actions and Gmail mailbox updates
 
