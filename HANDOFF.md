@@ -101,11 +101,22 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-13 — Add canceled bookings and cancellation to TinaCMS
+
+- Added **Canceled** to **Apps → Bookings**. The tab reads canceled Discovery Calls from Cal.com and keeps their original meeting time in Philippine time.
+- Project owners and admins can open **Cancel booking** on a pending or upcoming row, review the selected meeting, and confirm with an optional reason. The server verifies that the booking belongs to the configured Discovery Call and sends a request for the selected booking only. After Cal.com confirms cancellation, TinaCMS opens **Canceled**.
+- Astro check and both builds passed. The built editor passed simulated Cal.com checks for both active tabs, canceled history, editor and cross-origin denial, event scoping, duplicate submissions, and recovery after a lost response. Verify existing canceled records on the private Netlify preview.
+
+### 2026-12-13 — Verify booking status transitions in TinaCMS
+
+- Submitted one internal Discovery Call from the private preview for 14 December 2026, 10:00–10:30 a.m. Philippine time. On refresh, **Apps → Bookings → Pending** displayed the test customer and meeting time. After approval in Cal.com, **Pending** cleared and the same booking appeared in **Upcoming**.
+- Canceled the test in Cal.com and verified that the row disappeared from **Upcoming** after refresh and that the 10:00 a.m. slot reopened on the booking page. Netlify still shows the booking changes as a private deploy preview and the previous production deploy as live.
+
 ### 2026-12-13 — Restore booking preview access and update the booking layout
 
 - Saved the verified DALAYON TinaCloud owner ID as a hidden Netlify override for `codex/calcom-bookings`. The preview checks the same signed-in owner identity as production. Netlify publishing remains locked.
-- The **Book a Meeting** page places the editable Discovery Call details beside the calendar when the section has enough width and above it on mobile and in narrow editor views. The Cal.com link and fallback remain editable or available below the calendar.
-- Initial Astro type check and static build passed. Verify the new private deploy on desktop and mobile, then check **Apps → Bookings → Pending** and **Upcoming** as the DALAYON owner.
+- The **Book a Meeting** page places the editable Discovery Call details beside the calendar when the section has enough width and above it on mobile and in narrow editor views. Edit the heading, introduction, and Cal.com link in the Booking section. The direct calendar and inquiry links appear below the embed.
+- Astro type check and static build passed. Netlify deploy `6b1d700505773ab01d75f683` for `a6f2a9f` is **Ready**. The DALAYON owner opened **Apps → Bookings** and verified that **Pending** and **Upcoming** both loaded from Cal.com and reported no current Discovery Call bookings. Checked the calendar layout on desktop and at 400 and 320 pixels wide, and confirmed that the booking page, admin, and dashboard still return `401` when signed out. The preview remains private and `e4a078c` remains live. [Private booking page](https://deploy-preview-1--dalayon-website-continuum.netlify.app/book/) · [TinaCMS Bookings](https://deploy-preview-1--dalayon-website-continuum.netlify.app/admin/index.html#/~/_cms/apps/bookings)
 
 ### 2026-12-12 — Add Cal.com Discovery Call bookings
 
@@ -115,7 +126,7 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 - Astro check and both builds passed. Browser tests loaded the real booking calendar at phone and desktop widths and checked fallback links with the embed blocked. The admin fixture checked anonymous and editor access, the two booking tabs, link scoping, pagination, Philippine time, and provider errors.
 - The draft pull request’s Netlify preview passed after the bookings branch stopped inheriting shared placeholders for production-only integrations. Netlify returned `401` to signed-out access, kept the preview private, and left `e4a078c` live. Added `https://deploy-preview-1--dalayon-website-continuum.netlify.app` to TinaCloud Site URLs and signed in to the preview as the DALAYON project owner. [Draft pull request](https://github.com/dalayonwebsite-continuum/company-portfolio/pull/1) · [Private booking page](https://deploy-preview-1--dalayon-website-continuum.netlify.app/book/)
 - Submitted a disposable Discovery Call from the preview for 14 December 2026 at 10:00 a.m. (Asia/Shanghai). Cal.com held it for approval. After approval, the attendee’s inbox received a confirmation containing the same Google Meet link shown to the organizer. Cal.com’s Add guests action rejected the second internal Gmail alias. Google Calendar accepted it on the same event and delivered an invitation with the same Meet link. Canceled the test in Cal.com and verified the 10:00 a.m. slot was available again.
-- TinaCMS shows **Apps → Bookings** on the preview. The page denied access to the signed-in TinaCloud owner because the preview uses a placeholder for `TINA_FOLDER_OWNER_ID` and TinaCloud can return the owner’s verified user ID without a role. The hosted Bookings dashboard still needs signed-in verification with the correct owner ID scoped to the preview branch.
+- TinaCMS showed **Apps → Bookings**, but the initial preview denied access to the signed-in owner because it had a placeholder for `TINA_FOLDER_OWNER_ID`. The 13 December preview restored and verified access.
 
 ### 2026-12-12 — Expand Netlify Forms messages below the submission row
 
