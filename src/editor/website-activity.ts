@@ -250,7 +250,9 @@ function websiteSubmission(form: NetlifyForm, entry: NetlifySubmission) {
   const { id, name, email, phone, date } = contactRecord(entry);
   const contact = form.name === 'contact' || form.name.startsWith('contact-');
   const message = entry.data?.message?.trim() || (contact ? entry.body?.trim() : undefined);
-  const details = (form.fields ?? []).flatMap(({ name: field, type }) => {
+  const rawSubject = entry.data?.subject;
+  const subject = typeof rawSubject === 'string' ? rawSubject.trim() : '';
+  const submittedFields = (form.fields ?? []).flatMap(({ name: field, type }) => {
     if (type === 'hidden' || internalFormFields.has(field.toLowerCase()) || !entry.data || !Object.hasOwn(entry.data, field)) return [];
     const raw = entry.data[field];
     const value = (Array.isArray(raw) ? raw : [raw])
@@ -258,7 +260,15 @@ function websiteSubmission(form: NetlifyForm, entry: NetlifySubmission) {
       .map((item) => String(item).trim()).filter(Boolean).join(', ');
     return value ? [{ label: field.replace(/[_-]+/g, ' '), value }] : [];
   });
-  return { id, name, email, date, message, phone, formName: form.name, details };
+  const details = [
+    { label: 'Subject', value: subject },
+    { label: 'Name', value: name },
+    { label: 'Email', value: email },
+    { label: 'Phone number', value: phone || (contact ? '—' : '') },
+    { label: 'Message', value: message },
+    ...submittedFields,
+  ].filter(({ value }) => value);
+  return { id, name, email, date, message, formName: form.name, details };
 }
 
 type WebsiteSubmissions = {

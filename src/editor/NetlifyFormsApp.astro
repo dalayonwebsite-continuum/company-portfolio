@@ -80,28 +80,42 @@ function submissionsHref(form?: string, showSpam = spam, page?: number) {
                   <table aria-labelledby="submissions-title">
                     <thead><tr><th scope="col">From</th><th scope="col">Form</th><th scope="col">Message</th><th scope="col">Sent</th></tr></thead>
                     <tbody>
-                      {submissions.records.map((record) => (
-                        <tr>
-                          <td>
-                            <strong>{record.name || record.email || '—'}</strong>
-                            {record.name && record.email && record.name !== record.email && <span class="sender-email">{record.email}</span>}
-                          </td>
-                          <td>{record.formName}</td>
-                          <td>
-                            {record.message || record.phone || record.details.length ? (
-                              <details>
-                                <summary><span class="message-preview">{record.message || 'Show details'}</span></summary>
-                                {record.message && <p class="message">{record.message}</p>}
-                                {(record.phone || record.details.length > 0) && <dl>
-                                  {record.phone && <><dt>Phone</dt><dd>{record.phone}</dd></>}
-                                  {record.details.map(({ label, value }) => <><dt>{label}</dt><dd>{value}</dd></>)}
-                                </dl>}
-                              </details>
-                            ) : <span class="empty-message">—</span>}
-                          </td>
-                          <td>{record.date ? <time datetime={record.date}>{dateFormat.format(new Date(record.date))}</time> : '—'}</td>
-                        </tr>
-                      ))}
+                      {submissions.records.map((record, index) => {
+                        const detailId = 'submission-details-' + index;
+                        return (
+                          <>
+                            <tr>
+                              <td>
+                                <strong>{record.name || record.email || '—'}</strong>
+                                {record.name && record.email && record.name !== record.email && <span class="sender-email">{record.email}</span>}
+                              </td>
+                              <td>{record.formName}</td>
+                              <td>
+                                {record.details.length ? (
+                                  <button type="button" class="message-toggle" aria-expanded="false" aria-controls={detailId}>
+                                    <span class="message-preview">{record.message || 'Show details'}</span>
+                                    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                                      <path d="m4 6 4 4 4-4" />
+                                    </svg>
+                                  </button>
+                                ) : <span class="empty-message">—</span>}
+                              </td>
+                              <td>{record.date ? <time datetime={record.date}>{dateFormat.format(new Date(record.date))}</time> : '—'}</td>
+                            </tr>
+                            {record.details.length > 0 && (
+                              <tr class="submission-details" id={detailId} hidden>
+                                <td colspan="4">
+                                  <dl class="submission-fields">
+                                    {record.details.map(({ label, value }) => (
+                                      <div><dt>{label}</dt><dd>{value}</dd></div>
+                                    ))}
+                                  </dl>
+                                </td>
+                              </tr>
+                            )}
+                          </>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -118,6 +132,18 @@ function submissionsHref(form?: string, showSpam = spam, page?: number) {
     </main>
   </body>
 </html>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('.message-toggle')) {
+    const details = document.getElementById(button.getAttribute('aria-controls') ?? '');
+    if (!details) continue;
+    button.addEventListener('click', () => {
+      const opening = details.hidden;
+      details.hidden = !opening;
+      button.setAttribute('aria-expanded', String(opening));
+    });
+  }
+</script>
 
 <style>
   :global(html) { background: #f8f9fc; color: #16243b; font: 14px/1.55 system-ui, sans-serif; }
@@ -142,22 +168,35 @@ function submissionsHref(form?: string, showSpam = spam, page?: number) {
   .form-count { color: #43516a; font-variant-numeric: tabular-nums; }
   .table-region, .notice { border: 1px solid #d9dfe9; border-radius: 12px; background: #fff; }
   .table-region { overflow-x: auto; }
-  table { inline-size: 100%; min-inline-size: 560px; border-collapse: collapse; }
+  table { inline-size: 100%; min-inline-size: 560px; table-layout: fixed; border-collapse: collapse; }
   th, td { padding: 11px clamp(10px, 2.5vw, 17px); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
-  th { background: #eef3fa; color: #43516a; }
+  th { box-sizing: border-box; background: #eef3fa; color: #43516a; }
   td { border-block-start: 1px solid #e4e9f1; }
-  td:nth-child(1) { inline-size: 26%; }
-  td:nth-child(2) { inline-size: 16%; }
-  td:last-child { inline-size: 17%; }
+  th:nth-child(1) { inline-size: 25%; }
+  th:nth-child(2) { inline-size: 16%; }
+  th:last-child { inline-size: 14%; }
   .sender-email, .empty-message, time { color: #505d71; }
   .sender-email { display: block; }
-  summary { cursor: pointer; color: #244f8f; }
-  .message-preview { display: -webkit-inline-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; vertical-align: top; }
-  .message { margin-block-start: 7px; white-space: pre-wrap; }
-  dl { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 3px 9px; margin-block: 8px 0; }
-  dt { font-weight: 600; text-transform: capitalize; }
-  dd { margin: 0; }
+  .message-toggle {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px;
+    inline-size: 100%; padding: 0; border: 0; background: transparent; color: inherit;
+    font: inherit; text-align: start; cursor: pointer;
+  }
+  .message-toggle:hover, .message-toggle[aria-expanded="true"] { color: #244f8f; }
+  .message-toggle svg { inline-size: 16px; block-size: 1.55em; }
+  .message-toggle[aria-expanded="true"] svg { rotate: 180deg; }
+  .message-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .submission-details td { padding-block-start: 0; border-block-start: 0; }
+  .submission-fields { margin: 0; border: 1px solid #d9dfe9; border-radius: 10px; background: #f8f9fc; }
+  .submission-fields div {
+    display: grid; grid-template-columns: minmax(0, 17%) minmax(0, 1fr);
+    gap: 12px; padding: 9px 12px; overflow-wrap: anywhere;
+  }
+  .submission-fields div + div { border-block-start: 1px solid #e4e9f1; }
+  dt { color: #505d71; }
+  dt::first-letter { text-transform: uppercase; }
+  dd { margin: 0; white-space: pre-wrap; }
   .notice { padding: 15px 16px; color: #43516a; }
   .pagination { margin-block-start: 14px; }
-  :is(a, summary, .table-region):focus-visible { outline: 2px solid #25568e; outline-offset: 2px; }
+  :is(a, .message-toggle, .table-region):focus-visible { outline: 2px solid #25568e; outline-offset: 2px; }
 </style>

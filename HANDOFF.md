@@ -101,6 +101,11 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-12 — Expand Netlify Forms messages below the submission row
+
+- **Apps → Netlify Forms** now shows a two-line Message preview with a chevron. The full-width panel opens below that submission and shows Subject when supplied, Name, Email, Phone number, the full message, and any other visible website form fields. Newsletter submissions can open their available details too.
+- Astro type check, editor build, and the browser fixture passed. Checked the row span, preview clipping, preserved message line breaks, click and keyboard controls, Verified and Spam, newsletter details, and the table at desktop and phone widths. Signed-in preview verification with actual submissions is pending.
+
 ### 2026-12-12 — Add the Netlify Forms app to TinaCMS
 
 - Changed Gmail's header button to **Open Gmail**. It opens the DALAYON mailbox's Inbox in a separate tab. **Netlify Forms** now appears below Klaviyo and links to the project's Netlify dashboard.
