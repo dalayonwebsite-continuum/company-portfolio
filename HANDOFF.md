@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 12 December 2026.** Netlify shows `e4a078c` live and locked, with `6a4ec5f` **Ready**, private, and unpublished. The expanded Netlify Forms message layout passed local checks and signed-in testing with existing contact and newsletter submissions. The earlier `6553fdd` preview matched the actual Forms submission counts and opened the project's Forms dashboard and DALAYON's Gmail inbox. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1cfba78180cc37e5685ff7)
+**Status on 13 December 2026.** Netlify shows `e4a078c` live with auto-publishing off. The production build for the booking merge `154186a` is **Ready to publish** and unpublished. The expanded Netlify Forms message layout passed local checks and signed-in testing with existing contact and newsletter submissions. The earlier `6553fdd` preview matched the actual Forms submission counts and opened the project's Forms dashboard and DALAYON's Gmail inbox. [Ready booking deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1d7a3645fee2097ec9d26a)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -101,11 +101,22 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-13 — Open Bookings on Upcoming and diagnose the staged TinaCMS error
+
+- **Apps → Bookings** now opens on **Upcoming**, followed by **Pending** and **Canceled**. Direct links to each tab and the redirect after cancellation retain their selected view.
+- Reproduced the staged editor’s schema-validation popup. TinaCloud rejected the Content API request from the deploy permalink `6b1d7a3645fee2097ec9d26a` because its temporary Site URLs entry had been removed. TinaCloud already trusts the primary production URL. Verify sign-in and the booking tabs on the replacement staged deploy using its exact trusted origin.
+
+### 2026-12-13 — Merge the booking app and stage the production build
+
+- Merged [pull request #1](https://github.com/dalayonwebsite-continuum/company-portfolio/pull/1) into `main` as `154186a` after confirming that Netlify auto-publishing was off.
+- Netlify finished production deploy `6b1d7a3645fee2097ec9d26a` and lists it as **Ready to publish**. Confirmed that `e4a078c` is still live and auto-publishing is still off. Manual publication is pending the owner's decision.
+- On the exact staged production deploy, verified that `/book/` loads Discovery Call availability and opens the request form for a selected slot. Signed in to TinaCMS as the DALAYON owner after temporarily adding the approved deploy origin. **Pending** and **Upcoming** loaded and were empty, and **Canceled** showed both earlier test bookings. Removed the temporary Site URLs entry and confirmed the existing production URL was retained. The build still showed **Ready to publish** and `e4a078c` was still live.
+
 ### 2026-12-13 — Add canceled bookings and cancellation to TinaCMS
 
 - Added **Canceled** to **Apps → Bookings**. The tab reads canceled Discovery Calls from Cal.com and keeps their original meeting time in Philippine time.
 - Project owners and admins can open **Cancel booking** on a pending or upcoming row, review the selected meeting, and confirm with an optional reason. The server verifies that the booking belongs to the configured Discovery Call and sends a request for the selected booking only. After Cal.com confirms cancellation, TinaCMS opens **Canceled**.
-- Astro check and both builds passed. The built editor passed simulated Cal.com checks for both active tabs, canceled history, editor and cross-origin denial, event scoping, duplicate submissions, and recovery after a lost response. Verify existing canceled records on the private Netlify preview.
+- Astro check and both builds passed. The built editor passed simulated Cal.com checks for both active tabs, canceled history, editor and cross-origin denial, event scoping, duplicate submissions, and recovery after a lost response. Netlify preview `6b1d74b8286982226855930d` for `287cd7d` lists both previously canceled test calls and blocks a new cancellation form for an already canceled call. No new booking was canceled against the live Cal.com account. The preview remains private and the production deploy remains live. [TinaCMS Bookings](https://deploy-preview-1--dalayon-website-continuum.netlify.app/admin/index.html#/~/_cms/apps/bookings)
 
 ### 2026-12-13 — Verify booking status transitions in TinaCMS
 

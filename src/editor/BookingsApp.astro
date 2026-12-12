@@ -10,12 +10,12 @@ const session = Astro.cookies.get(previewCookie)?.value;
 const user = hosted && session ? await getPreviewUser('Bearer ' + session) : undefined;
 const authorized = isEditorProjectAdmin(user);
 const views: Record<BookingView, { label: string; empty: string }> = {
-  unconfirmed: { label: 'Pending', empty: 'pending requests' },
   upcoming: { label: 'Upcoming', empty: 'upcoming meetings' },
+  unconfirmed: { label: 'Pending', empty: 'pending requests' },
   cancelled: { label: 'Canceled', empty: 'canceled bookings' },
 };
 const requestedView = Astro.url.searchParams.get('view');
-const view = requestedView === 'upcoming' || requestedView === 'cancelled' ? requestedView : 'unconfirmed';
+const view = requestedView === 'unconfirmed' || requestedView === 'cancelled' ? requestedView : 'upcoming';
 const cursor = Astro.url.searchParams.get('cursor') || undefined;
 const cancelUid = view !== 'cancelled' ? Astro.url.searchParams.get('cancel') : null;
 const submitted = Astro.request.method === 'POST';
