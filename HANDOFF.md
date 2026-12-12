@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 12 December 2026.** Netlify shows `e4a078c` live and locked, with `5e4d85a` **Ready** and unpublished. Gmail session recovery passed in the signed-in preview after expiring its temporary cookie. A signed-in check of `176c747` verified both directions of Gmail refresh. Gmail modify authorization for linked folder actions is pending. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1cd1d984c0af8db804bff7)
+**Status on 12 December 2026.** Netlify shows `e4a078c` live and locked, with `6a4ec5f` **Ready**, private, and unpublished. The expanded Netlify Forms message layout passed local checks and signed-in testing with existing contact and newsletter submissions. The earlier `6553fdd` preview matched the actual Forms submission counts and opened the project's Forms dashboard and DALAYON's Gmail inbox. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1cfba78180cc37e5685ff7)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -104,23 +104,38 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 ### 2026-12-12 — Expand Netlify Forms messages below the submission row
 
 - **Apps → Netlify Forms** now shows a two-line Message preview with a chevron. The full-width panel opens below that submission and shows Subject when supplied, Name, Email, Phone number, the full message, and any other visible website form fields. Newsletter submissions can open their available details too.
-- Astro type check, editor build, and the browser fixture passed. Checked the row span, preview clipping, preserved message line breaks, click and keyboard controls, Verified and Spam, newsletter details, and the table at desktop and phone widths. Signed-in preview verification with actual submissions is pending.
+- Astro type check, editor build, and the browser fixture passed. Checked the row span, preview clipping, preserved message line breaks, click and keyboard controls, Verified and Spam, newsletter details, and the table at desktop and phone widths.
+- Added the approved exact preview URL to TinaCloud. In the signed-in preview, the existing controlled inquiry opened and closed and showed the original subject, name, email, blank phone indicator, and full message. Newsletter details showed the submitted email. Spam listed the two existing contact submissions. Netlify marked `6a4ec5f` Ready and unpublished, anonymous access returned `401`, and `e4a078c` stayed live and locked. [Signed-in preview](https://6b1cfba78180cc37e5685ff7--dalayon-website-continuum.netlify.app/admin/#/~/_cms/apps/netlify-forms)
 
 ### 2026-12-12 — Add the Netlify Forms app to TinaCMS
 
 - Changed Gmail's header button to **Open Gmail**. It opens the DALAYON mailbox's Inbox in a separate tab. **Netlify Forms** now appears below Klaviyo and links to the project's Netlify dashboard.
 - The owner and admins can browse original website submissions in a read-only table. Filters show counts for **All forms** and each site form, with separate **Verified** and **Spam** views. Messages expand to show submitted details. The app uses the configured project's existing Forms API connection.
 - Astro check, editor build, and the browser fixture passed. Checked access restrictions, site and form scoping, counts and pagination, details, mobile scrolling, spam, and both external links. Existing Gmail and Klaviyo checks passed. [Netlify Forms editor guide](README.md#netlify-forms)
+- Added the exact `6553fdd` preview origin to TinaCloud for the requested hosted test. Signed in and confirmed Netlify Forms appears below Klaviyo. The preview matched Netlify's nine verified submissions, five Contact and four Newsletter. Both form filters scoped the rows, a controlled contact message expanded, and Spam showed two Contact submissions with zero Newsletter submissions. **Open Netlify Forms** reached the project dashboard and **Open Gmail** reached the DALAYON inbox. The preview remained private and unpublished. [Signed-in preview](https://6b1cf2968d4e0e548cd3e856--dalayon-website-continuum.netlify.app/admin/#/~/_cms/apps/netlify-forms)
 
 ### 2026-12-12 — Show new Klaviyo subscribers in the TinaCMS sidebar
 
 - Added a number beside **Apps → Klaviyo** for confirmed, deliverable newsletter subscribers who joined the configured list since the admin last opened **Newsletter Subscribers**. The first check establishes a baseline. The visible sidebar checks every 30 seconds, and each admin's last-viewed time persists across sessions on this project.
 - Astro check, editor build, and the local browser and provider fixture passed. Verified new counts across Klaviyo pages, pending and suppressed profile exclusion, permission checks, per-admin clearing when the subscriber list opens, and preservation during a connection failure. The existing Gmail sidebar, search, and folder behavior passed regression checks. [Klaviyo editor guide](README.md#open-apps-in-tinacms)
+- Added only the approved `74ae4fb` origin to TinaCloud. Signed in, opened Newsletter Subscribers, and confirmed the count endpoint returned zero against the real list. The local fixture verified a positive badge and clearing with controlled profiles. Netlify returned `401` to unauthenticated access, and the deploy is Ready and unpublished with `e4a078c` still live and locked. [Signed-in preview](https://6b1cef9cd568fee61e53fd6e--dalayon-website-continuum.netlify.app/admin/#/~/_cms/apps/klaviyo)
+
+### 2026-12-12 — Verify search and sorting with two hosted Spam inquiries
+
+- On the signed-in `f9e4560` preview, temporarily used the existing controlled `DALAYON Form Test` and `DALAYON QA` inquiries. Both started in Netlify Verified and TinaCMS Trash and had no linked Gmail thread. Marked only those two as Spam in Netlify and restored them from TinaCMS Trash so they appeared in the Spam list.
+- Message search for `DLY-CONTACT-1210-01` returned only the newer inquiry. Case-insensitive sender search returned only the older inquiry. Clearing the search restored both rows and retained the selected sort. Verified both chronological orders and both sender orders against the displayed timestamps and names.
+- Returned both inquiries to TinaCMS Trash and Netlify Verified. Netlify Forms displayed its spam-filter feedback when correcting the classification. Both records were verified in their original locations, TinaCMS Spam was empty again, and the Inbox unread count stayed at two. The preview displayed **Private**, and the API confirmed it remained Ready and unpublished with `e4a078c` live and locked. [Signed-in preview](https://6b1ce9bf031565fa03aea026--dalayon-website-continuum.netlify.app/admin/#/~/_cms/apps/website-activity?tab=contacts)
+
+### 2026-12-12 — Verify Gmail search and sorting on the private preview
+
+- Added only the approved `f9e4560` origin to TinaCloud Site URLs. Signed in to **Apps → Gmail** and tested search and sort selection in Inbox, Spam, Archive, and Trash. Inbox and Archive matched text from controlled Gmail replies, and Trash found the controlled sender and reversed the live list between oldest and newest. The empty Spam folder showed its expected empty and no-match states and retained the selected sort when the query was cleared.
+- The local fixture seeded two inquiries per folder and passed message and sender search, folder isolation, and all four sort orders. The hosted checks were read-only. The preview showed **Private**, and the Netlify API confirmed it was still Ready and unpublished with `e4a078c` live and locked. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1ce9bf031565fa03aea026)
 
 ### 2026-12-12 — Add message search and sorting in TinaCMS Gmail
 
 - Added **Search messages** and **Sort by** within each original Gmail folder view. Search matches senders, inquiry text, and linked replies across all pages of the folder. Gmail's read-only search can find text beyond the reply preview. The sort menu uses the latest message date or the sender name.
-- Astro type check, editor build, and the local browser fixture passed. Checked folder scoping, Gmail search pagination and unrelated message exclusion, sorting, clearing search, returning from an inquiry, a 320 px viewport, and the existing unread and folder actions. Signed-in hosted verification is pending. [Gmail editor guide](README.md#gmail)
+- Astro type check, editor build, and the local browser fixture passed. Checked folder scoping, Gmail search pagination and unrelated message exclusion, sorting, clearing search, returning from an inquiry, a 320 px viewport, and the existing unread and folder actions. [Gmail editor guide](README.md#gmail)
+- Netlify marked `f9e4560` Ready and unpublished. Unauthenticated preview access returned `401`, and `e4a078c` stayed live and locked. Signed-in verification is pending approval for this exact preview address. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1ce9bf031565fa03aea026)
 
 ### 2026-12-12 — Restore the Gmail folder tabs
 
@@ -129,7 +144,27 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 ### 2026-12-12 — Add a folder filter to TinaCMS Gmail
 
 - **Apps → Gmail** now groups **Inbox**, **Spam**, **Archive**, and **Trash** in a labeled **Filter by folder** control. The current folder is highlighted, and Inbox and Spam keep their unread badges. The filter opens each folder’s first page and preserves the folder links used by conversations, pagination, and refresh. [Gmail editor guide](README.md#gmail)
-- Astro type check and the local browser fixture passed. The fixture switched through all four folders, checked which inquiries appeared and which option was selected, and verified unread counts, keyboard use at a 320 px viewport, folder actions, and draft recovery. Signed-in hosted verification is pending.
+- Astro type check and the local browser fixture passed. The fixture switched through all four folders, checked which inquiries appeared and which option was selected, and verified unread counts, keyboard use at a 320 px viewport, folder actions, and draft recovery.
+- Added the approved `4e86098` preview origin to TinaCloud Site URLs. Signed in and exercised all four filters. Spam showed its empty state, Archive and Trash showed their separate lists, and returning to Inbox kept its unread badge. Netlify showed the preview as Private, Ready, and unpublished and the live deploy `e4a078c` remained locked. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1ce5fa8152dca127d856c0)
+
+### 2026-12-12 — Prepare Gmail push for closed TinaCMS sessions
+
+- Built an authenticated Cloud Run receiver for Gmail’s Pub/Sub notifications. It reuses the existing read-only sync and updates only linked inquiry previews. It handles duplicate and out-of-order delivery, retries when Gmail is unavailable or still catching up, and renews the Gmail watch through Cloud Scheduler. The published Netlify schedule remains a fallback. [Setup and verification](README.md#set-up-gmail-push-for-background-sync)
+- Astro type check, worker bundle, and local browser/provider tests passed. With the editor closed, simulated pushes updated the stored customer and DALAYON replies before the editor reopened. The customer reply added one unread, opening it cleared the count, and the DALAYON reply left the count unchanged. The worker also rejected an unexpected subscription and mailbox and recovered an expired history cursor.
+- Hosted push setup and real mailbox timing are pending. The DALAYON Google OAuth project has no linked billing account and the account list did not offer an existing one. The Free Netlify project only lists its owner and shows **Invite members with Pro**, so a DALAYON-only integration credential was unavailable. Cloud services and credentials were left unprovisioned. Netlify confirmed `32c55f7` is still Ready and unpublished, its preview requires authentication, and `e4a078c` remains live and locked.
+
+### 2026-12-12 — Verify live Gmail folder actions on the unpublished preview
+
+- Added only the approved `32c55f7` preview origin to TinaCloud Site URLs. Tested with the controlled inquiry `910E440F3E53` in the signed-in Gmail app.
+- **Archive** moved the inquiry to TinaCMS Archive. A search in the DALAYON Gmail mailbox found the same thread outside Inbox. **Move to Trash** moved it into TinaCMS Trash and the Gmail search `in:trash` found the same thread.
+- **Restore from Trash** returned the inquiry to its prior Archive folder. **Move to Inbox** returned it to both inboxes. After establishing a read baseline in Gmail, **Mark as unread** made the thread show in Gmail’s unread Inbox search and raised the TinaCMS Inbox and sidebar counts from zero to one.
+- Returned the inquiry to its original state in both inboxes. It is unread in Gmail and read in TinaCMS, matching the test baseline. The final Netlify API check confirmed `32c55f7` is still Ready and unpublished and `e4a078c` remains live and locked.
+
+### 2026-12-12 — Verify end-to-end contact delivery and Spam handling
+
+- Submitted controlled inquiry `DLY-QA-EMAIL-SPAM-32C55F7` from unpublished `5e4d85a`. Netlify captured it as Verified. Marking only that submission as Spam moved it into TinaCMS Spam and added one unread to the folder and sidebar. Opening it cleared the unread count and showed the Verify instruction in place of the reply composer.
+- Restored the controlled submission to Verified and checked that TinaCMS returned it to Inbox with the reply composer available. A reply sent from TinaCMS reached the test recipient’s Gmail Inbox. The recipient replied in the same Gmail thread, and the reply appeared in the existing TinaCMS inquiry `910E440F3E53`.
+- Netlify rebuilt with the hidden Gmail Modify keys and marked `32c55f7` Ready and unpublished. TinaCloud blocked sign-in until the exact new preview origin is allowlisted. Archive, Move to Trash, and Mark as unread still need the signed-in Gmail test on that build.
 
 ### 2026-12-12 — Authorize a dedicated Gmail client for inquiry actions
 

@@ -9,6 +9,7 @@
     "dev": "tinacms dev --noTelemetry -c \"astro dev --config astro.editor.config.mjs\"",
     "build": "astro build",
     "build:netlify": "node scripts/build-netlify.mjs",
+    "build:gmail-push": "node scripts/build-gmail-push.mjs",
     "preview": "astro preview",
     "astro": "astro"
   },
@@ -43,6 +44,7 @@
     "@types/html-to-text": "9.0.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "esbuild": "0.28.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sirv": "^3.0.2",

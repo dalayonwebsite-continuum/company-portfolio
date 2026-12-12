@@ -41,21 +41,25 @@ async function currentGmailHistory(token: string, signal: AbortSignal) {
   return z.object({ historyId: gmailHistoryId }).parse(await response.json()).historyId;
 }
 
-export async function syncContactGmail() {
+export async function syncContactGmail(notificationHistoryId?: string) {
   const settings = contactReplySettings(gmailReadScope);
   if (!settings) return;
 
   const signal = AbortSignal.timeout(20_000);
-  const [saved, linked, cached] = await Promise.all([
-    getGmailSyncCursor(), getLinkedContactThreadIds(), getGmailSnapshotThreadIds(),
-  ]);
-  if (!linked.size) return;
+  const saved = await getGmailSyncCursor();
   if (saved && !saved.etag) throw new Error('Gmail sync cursor version is unavailable.');
-  const token = await gmailAccessToken(settings, signal);
   const cursor = gmailHistoryId.safeParse(saved?.data).data;
+  if (notificationHistoryId && cursor && BigInt(cursor) >= BigInt(notificationHistoryId)) return;
+  const [linked, cached] = await Promise.all([getLinkedContactThreadIds(), getGmailSnapshotThreadIds()]);
+  if (!linked.size) return;
+  const token = await gmailAccessToken(settings, signal);
   const update = cursor ? await gmailChanges(token, cursor, signal) : undefined;
   // Record the baseline before rebuilding so mail that arrives during the rebuild is picked up next time.
   const historyId = update?.historyId ?? await currentGmailHistory(token, signal);
+  if (notificationHistoryId && BigInt(historyId) < BigInt(notificationHistoryId)) {
+    throw new Error('Gmail history has not reached the notification yet.');
+  }
+  if (cursor && BigInt(historyId) < BigInt(cursor)) throw new Error('Gmail returned an older history cursor.');
   const threads = [...linked].filter((thread) => !update || update.threads.has(thread) || !cached.has(thread));
   for (let offset = 0; offset < threads.length; offset += 8) {
     const results = await Promise.allSettled(threads.slice(offset, offset + 8).map(async (thread) => {
