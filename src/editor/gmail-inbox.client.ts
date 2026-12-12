@@ -240,6 +240,11 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+document.addEventListener('change', (event) => {
+  const control = event.target;
+  if (control instanceof HTMLSelectElement && control.hasAttribute('data-gmail-sort')) control.form?.requestSubmit();
+});
+
 document.addEventListener('submit', async (event) => {
   const form = event.target;
   if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-contact-reply')) return;

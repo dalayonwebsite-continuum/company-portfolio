@@ -1,5 +1,6 @@
+import { z } from 'astro/zod';
 import { convert } from 'html-to-text';
-import { gmailHeader, isGmailCustomerMessage, isGmailSentMessage, readGmailThread, readGmailThreadPreview, type MimePart } from './contact-gmail-thread';
+import { gmailHeader, gmailId, gmailMailboxUrl, isGmailCustomerMessage, isGmailSentMessage, readGmailThread, readGmailThreadPreview, type MimePart } from './contact-gmail-thread';
 import { getGmailThreadSnapshot } from './contact-gmail-cache';
 import { contactReplyEmail, contactReplyLimit, contactReplySettings, gmailAccessToken, gmailReadScope } from './contact-reply-settings';
 import { contactConversation, contactConversationKeys, contactReplyKey, linkedContactThreadIds, type ContactReply } from './contact-reply-thread';
@@ -8,6 +9,37 @@ import type { ContactRecord } from './website-activity';
 type GmailReply = { id: string; date?: string; message?: string; outgoing: boolean; messageId?: string };
 export type InquiryReply = Omit<GmailReply, 'messageId'> & { requestId?: string; state?: ContactReply['state'] };
 type MailActivity = { replies: Map<string, InquiryReply[]>; unavailable: boolean };
+const gmailSearchPage = z.object({
+  messages: z.array(z.object({ id: gmailId })).default([]),
+  nextPageToken: z.string().optional(),
+});
+
+export async function searchContactMail(query: string, candidates: Set<string>, includeTrash: boolean) {
+  const matches = new Set<string>();
+  const settings = contactReplySettings(gmailReadScope);
+  const phrase = query.replace(/["\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!settings || !phrase || !candidates.size) return matches;
+
+  const signal = AbortSignal.timeout(5_000);
+  const token = await gmailAccessToken(settings, signal);
+  const url = gmailMailboxUrl('messages');
+  url.searchParams.set('q', `"${phrase}"`);
+  url.searchParams.set('fields', 'messages(id),nextPageToken');
+  url.searchParams.set('maxResults', '500');
+  if (includeTrash) url.searchParams.set('includeSpamTrash', 'true');
+
+  const pages = new Set<string>();
+  for (;;) {
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal });
+    if (!response.ok) throw new Error('Gmail search is unavailable.');
+    const { messages, nextPageToken } = gmailSearchPage.parse(await response.json());
+    for (const { id } of messages) if (candidates.has(id)) matches.add(id);
+    if (!nextPageToken || matches.size === candidates.size) return matches;
+    if (pages.has(nextPageToken)) throw new Error('Gmail repeated a search results page.');
+    pages.add(nextPageToken);
+    url.searchParams.set('pageToken', nextPageToken);
+  }
+}
 
 function bodyPart(part: MimePart | undefined, type: string): string | undefined {
   if (!part || part.filename) return undefined;

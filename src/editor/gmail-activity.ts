@@ -1,11 +1,23 @@
 import { getContactFolders } from './contact-folders';
-import { getContactMail } from './contact-incoming';
+import { getContactMail, searchContactMail } from './contact-incoming';
 import { contactReceiptKey, getContactReadReceipts } from './contact-read-state';
 import { contactReplyEmail } from './contact-reply-settings';
 import { contactConversation, contactReplyKey } from './contact-reply-thread';
 import { getContactOverview, paginateContacts, type ContactFolder, type ContactRecord } from './website-activity';
 
-export async function getGmailActivity(folder: ContactFolder, position: string | null, inquiryId?: string | null) {
+export const gmailSearchLimit = 200;
+export const gmailSortOptions = [
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'sender-asc', label: 'Sender A–Z' },
+  { value: 'sender-desc', label: 'Sender Z–A' },
+] as const;
+type GmailSort = typeof gmailSortOptions[number]['value'];
+const senderOrder = new Intl.Collator('en-PH', { sensitivity: 'base', numeric: true });
+
+export async function getGmailActivity(folder: ContactFolder, position: string | null, inquiryId?: string | null,
+  { query = '', sort = 'newest' }: { query?: string; sort?: GmailSort } = {},
+) {
   const [overview, locations, receipts] = await Promise.all([
     getContactOverview(), getContactFolders().catch(() => undefined), getContactReadReceipts().catch(() => undefined),
   ]);
@@ -42,7 +54,38 @@ export async function getGmailActivity(folder: ContactFolder, position: string |
     const latest = mail.replies.get(record.id)?.findLast(({ state, date }) => state !== 'sending' && date);
     return latest?.date && (!original.date || latest.date >= original.date) ? latest : original;
   }
-  const ordered = folders[folder]?.sort((a, b) => (latestMessage(b).date ?? '').localeCompare(latestMessage(a).date ?? ''));
+  let ordered = folders[folder];
+  let searchUnavailable = false;
+  if (query && !inquiry && ordered) {
+    const term = query.replace(/\s+/g, ' ').toLowerCase();
+    const matchesText = (text?: string) => text?.replace(/\s+/g, ' ').toLowerCase().includes(term);
+    const localMatches = new Set<string>();
+    const remainingIds = new Set<string>();
+    for (const record of ordered) {
+      const replies = mail.replies.get(record.id) ?? [];
+      if ([record.name, record.email, record.message].some(matchesText) || replies.some(({ message }) => matchesText(message))) {
+        localMatches.add(record.id);
+      } else {
+        for (const { id } of replies) remainingIds.add(id);
+      }
+    }
+    const remoteMatches = await searchContactMail(query, remainingIds, folder === 'trash').catch(() => {
+      searchUnavailable = true;
+      return new Set<string>();
+    });
+    ordered = ordered.filter(({ id }) => localMatches.has(id) || mail.replies.get(id)?.some((reply) => remoteMatches.has(reply.id)));
+  }
+
+  ordered?.sort((a, b) => {
+    if (sort === 'sender-asc' || sort === 'sender-desc') {
+      const result = senderOrder.compare(a.name || a.email, b.name || b.email);
+      if (result) return sort === 'sender-asc' ? result : -result;
+    }
+    const first = latestMessage(a).date;
+    const second = latestMessage(b).date;
+    if (!first || !second) return Number(Boolean(second)) - Number(Boolean(first));
+    return sort === 'oldest' ? first.localeCompare(second) : second.localeCompare(first);
+  });
   const activity = paginateContacts(ordered, position);
 
   function unreadReceipts(record: ContactRecord) {
@@ -59,6 +102,6 @@ export async function getGmailActivity(folder: ContactFolder, position: string |
   const totalUnread = inboxUnread === undefined || spamUnread === undefined ? undefined : inboxUnread + spamUnread;
   return {
     activity, inquiry, selectedFolder, canReply, conversation, mail, latestMessage, unreadReceipts, inboxUnread, spamUnread, totalUnread,
-    foldersAvailable: Boolean(locations), spamIds, notice: overview.notice ?? (inquiry ? undefined : activity.notice),
+    foldersAvailable: Boolean(locations), spamIds, searchUnavailable, notice: overview.notice ?? (inquiry ? undefined : activity.notice),
   };
 }

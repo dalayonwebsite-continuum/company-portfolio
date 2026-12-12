@@ -2,7 +2,7 @@
 import { gmailEditorApp, klaviyoEditorRoute } from '../lib/editor-pages';
 import InquiryActions from './InquiryActions.astro';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
-import { getGmailActivity } from './gmail-activity';
+import { getGmailActivity, gmailSearchLimit, gmailSortOptions } from './gmail-activity';
 import { contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject, gmailReadScope } from './contact-reply-settings';
 import { linkedContactThread } from './contact-reply-thread';
 import type { ContactFolder } from './website-activity';
@@ -37,7 +37,9 @@ if (hosted && !authorized) Astro.response.status = user ? 403 : 401;
 
 const position = params.get('page');
 const inquiryId = params.get('inquiry');
-const data = authorized ? await getGmailActivity(requestedFolder, position, inquiryId) : undefined;
+const search = params.get('q')?.trim().slice(0, gmailSearchLimit).trimEnd() ?? '';
+const sort = gmailSortOptions.find(({ value }) => value === params.get('sort'))?.value ?? 'newest';
+const data = authorized ? await getGmailActivity(requestedFolder, position, inquiryId, { query: search, sort }) : undefined;
 const inquiry = data?.inquiry;
 const folder = data?.selectedFolder ?? requestedFolder;
 const spam = folder === 'spam';
@@ -60,10 +62,12 @@ const gmailThreadUrl = gmailThread ? 'https://mail.google.com/mail/u/?authuser='
 const openedReceipts = inquiry && !trashed ? data?.unreadReceipts(inquiry) ?? [] : [];
 const netlifyFormsUrl = 'https://app.netlify.com/projects/dalayon-website-continuum/manage/forms';
 
-function pageHref(folder: ContactFolder, page?: string | null, inquiry?: string) {
+function pageHref(folder: ContactFolder, page?: string | null, inquiry?: string, searchText = search) {
   const query = new URLSearchParams({ tab: 'contacts' });
   if (folder !== 'inbox') query.set('folder', folder);
   if (page) query.set('page', page);
+  if (searchText) query.set('q', searchText);
+  if (sort !== 'newest') query.set('sort', sort);
   if (inquiry) query.set('inquiry', inquiry);
   return gmailEditorApp.url + '?' + query + (inquiry ? '#inquiry' : '');
 }
@@ -118,11 +122,28 @@ function messagePreview(message?: string) {
           </nav>
           {authorized && <button class="button refresh-button" type="button" data-refresh-gmail>Refresh</button>}
         </div>
+        {authorized && !inquiry && <form class="mail-controls" action={gmailEditorApp.url} method="get" role="search" aria-label="Search inquiries">
+          <input type="hidden" name="tab" value="contacts" />
+          {folder !== 'inbox' && <input type="hidden" name="folder" value={folder} />}
+          <div class="message-search">
+            <label class="sr-only" for="gmail-search">Search messages</label>
+            <input type="search" id="gmail-search" name="q" value={search} maxlength={gmailSearchLimit} placeholder="Search sender or message" />
+            <button class="button" type="submit">Search</button>
+            {search && <a class="clear-search" href={pageHref(folder, null, undefined, '')}>Clear search</a>}
+          </div>
+          <div class="message-sort">
+            <label for="gmail-sort">Sort by</label>
+            <select id="gmail-sort" name="sort" data-gmail-sort>
+              {gmailSortOptions.map(({ value, label }) => <option value={value} selected={value === sort}>{label}</option>)}
+            </select>
+          </div>
+        </form>}
         <p class="activity-status" data-refresh-status role="status"></p>
         <p class="activity-status" data-action-status role="status"></p>
         <div data-gmail-fragment="alerts">
           {authorized && !notice && data?.totalUnread === undefined && <p class="activity-status">Some unread counts are unavailable.</p>}
           {data?.mail.unavailable && <p class="activity-status">Some Gmail replies could not be loaded.</p>}
+          {data?.searchUnavailable && <p class="activity-status">Some Gmail messages could not be searched. Try refreshing.</p>}
           {data && !data.foldersAvailable && <p class="activity-status">Inquiry folders are temporarily unavailable.</p>}
         </div>
         {inquiry && !notice ? (
@@ -209,7 +230,7 @@ function messagePreview(message?: string) {
                       })}
                     </ul>
                   </div>
-                ) : <p class="notice">No inquiries in {folderLabel} on this page.</p>}
+                ) : <p class="notice">{search ? `No matching inquiries in ${folderLabel}.` : `No inquiries in ${folderLabel} on this page.`}</p>}
                 {(data?.activity.previous || data?.activity.next || position) && (
                   <nav class="pagination" aria-label="Inquiry pages">
                     {data?.activity.previous ? <a class="button" href={pageHref(folder, data.activity.previous)}>Previous page</a>
@@ -253,6 +274,16 @@ function messagePreview(message?: string) {
   .folders a:hover, .folders a[aria-current="page"] { background: #eef4fc; color: #244f8f; }
   .folders a[aria-current="page"] { box-shadow: inset 0 -2px #25568e; }
   .folders a { display: inline-flex; align-items: center; gap: 7px; }
+  .mail-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 12px; }
+  .message-search { display: flex; flex: 1 1 330px; flex-wrap: wrap; align-items: center; min-width: 0; max-width: 580px; gap: 8px; }
+  .message-search input { flex: 1 1 160px; min-width: 0; }
+  .message-sort { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .message-sort label { color: #43516a; font-weight: 600; }
+  .mail-controls :is(input[type="search"], select) {
+    min-height: 40px; box-sizing: border-box; padding: 7px 10px; border: 1px solid #cbd5e4;
+    border-radius: 7px; background: #fff; color: inherit; font: inherit;
+  }
+  .clear-search { color: #244f8f; font-weight: 600; }
   .unread-count {
     min-inline-size: 1.15rem; padding-inline: .3rem; border-radius: 1em; text-align: center;
     background: #244f8f; color: #fff; font-size: .8rem; font-variant-numeric: tabular-nums;
@@ -319,7 +350,7 @@ function messagePreview(message?: string) {
   .reply-status { margin: 9px 0 0; color: #43516a; }
   .reply-status:empty { margin: 0; }
   .pagination { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-  :is(a, button, textarea):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
+  :is(a, button, input, select, textarea):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
   .inquiry-link:focus-visible { outline-offset: -3px; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 </style>

@@ -101,6 +101,11 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-12 — Add message search and sorting in TinaCMS Gmail
+
+- Added **Search messages** and **Sort by** within each original Gmail folder view. Search matches senders, inquiry text, and linked replies across all pages of the folder. Gmail's read-only search can find text beyond the reply preview. The sort menu uses the latest message date or the sender name.
+- Astro type check, editor build, and the local browser fixture passed. Checked folder scoping, Gmail search pagination and unrelated message exclusion, sorting, clearing search, returning from an inquiry, a 320 px viewport, and the existing unread and folder actions. Signed-in hosted verification is pending. [Gmail editor guide](README.md#gmail)
+
 ### 2026-12-12 — Restore the Gmail folder tabs
 
 - Reverted the labeled folder filter from `4e86098` at the user's request. The original Inbox, Spam, Archive, and Trash tabs and unread badges are back. The requested controls are for searching messages and changing their sort order within a folder.
