@@ -279,6 +279,14 @@ Gmail publishes mailbox changes to Google Cloud Pub/Sub, typically within a few 
 
 Open **Apps → Netlify Forms** to review website submissions for the configured Netlify project. Choose **All forms** or a particular form, switch between **Verified** and **Spam**, and expand a message for its submitted details. **Open Netlify Forms** opens the project's Forms dashboard. The TinaCMS view is read-only and uses the same server-side `NETLIFY_FORMS_API_TOKEN` and project setting as Gmail. [Netlify submissions API](https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/#forms)
 
+### Bookings
+
+Edit **Pages → Book a Meeting → Booking** to change the introduction or Cal.com link on `/book/`. The homepage’s **Book a meeting** button links to this page. Customers choose a time and request a meeting. Review the request in Cal.com before the calendar invitation goes out. The direct calendar link below the widget is available if the embed fails. [Cal.com booking approval](https://cal.com/help/event-types/how-to-requires)
+
+In the hosted editor, project owners and admins can open **Apps → Bookings** for **Pending** requests and **Upcoming** meetings. Times are shown in Philippine time. Open a meeting or choose **Open Cal.com** to approve a request, change its time, or add guests in Cal.com. Use **Refresh** to see the updated list in TinaCMS. [Manage Cal.com bookings](https://cal.com/help/bookings/manage-a-booking)
+
+The app reads `CALCOM_API_KEY` and `CALCOM_EVENT_TYPE_ID` from the server environment. Store the key as a Netlify secret for the production context and any approved preview branch. The current DALAYON key expires on **12 December 2027**. To replace it, create a new key in the DALAYON account, update the secret, deploy, verify the two tabs, and revoke the old key. When changing the public booking link, update the event type ID as well. Find the numeric ID under **Links → ⋯ → Troubleshoot**. [Cal.com API keys](https://cal.com/help/api-keys) · [Find the Link ID](https://cal.com/help/event-types/link-id) · [DALAYON Keys and secrets](https://app.netlify.com/projects/dalayon-website-continuum/manage/keys)
+
 ## Contact form submissions
 
 Add or edit **Contact form** in a page’s Template. Open **Form** to choose its width, show or hide the optional phone field, and style the submit button. The phone field starts with Philippines **+63**.

@@ -1,4 +1,5 @@
 import { articleCategoryKey, filterArticleCategories } from './article-categories';
+import { calBookingLink } from './cal-booking-link';
 import type { EditorPage } from './editor-pages';
 import { getMarqueeIcon } from './marquee';
 import { copyText } from './rich-copy';
@@ -55,6 +56,7 @@ export function getIncompleteSectionMessage(value: unknown, page?: unknown): str
         ? undefined : 'Add a hero image or text.';
     }
     case 'story': return hasCopy(record(page), ['body', 'summary']) ? undefined : 'Add the story or summary.';
+    case 'booking': return calBookingLink(copyText(section.bookingUrl)) ? undefined : 'Add a valid Cal.com booking link.';
     case 'faq': return visibleItems(section.questions).some((item) => copyText(item.question) && copyText(item.answer))
       ? undefined : 'Add a complete question and answer.';
     case 'video': return getSectionVideo(record(section.video) as SectionVideo) ? undefined : 'Add a playable video file or URL.';

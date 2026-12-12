@@ -4,6 +4,7 @@ export const homeDocument = 'src/content/pages/home.json';
 export const settingsDocument = 'src/content/settings/site.json';
 export const klaviyoEditorRoute = '/_cms/apps/klaviyo';
 export const netlifyFormsEditorRoute = '/_cms/apps/netlify-forms';
+export const bookingsEditorRoute = '/_cms/apps/bookings';
 export const websiteActivityEditorRoute = '/_cms/apps/website-activity';
 export const gmailEditorApp = { id: 'websiteActivityApp', label: 'Gmail', url: websiteActivityEditorRoute } as const;
 export const klaviyoEditorApp = { id: 'klaviyoApp', label: 'Klaviyo', url: klaviyoEditorRoute } as const;
@@ -16,6 +17,7 @@ export const editorApps = [
   gmailEditorApp,
   klaviyoEditorApp,
   { id: 'netlifyFormsApp', label: 'Netlify Forms', url: netlifyFormsEditorRoute },
+  { id: 'bookingsApp', label: 'Bookings', url: bookingsEditorRoute },
 ] as const;
 
 export function activeEditorApp(hash: string) {

@@ -60,6 +60,18 @@
       "_template": "work"
     },
     {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "button",
+          "label": "Book a meeting",
+          "href": "/book/",
+          "buttonStyle": "secondary"
+        }
+      ],
+      "layout": { "bottomSpacing": "none" }
+    },
+    {
       "heading": "Contact\n",
       "body": "",
       "eyebrow": "",

@@ -2,6 +2,7 @@
 import { tinaField } from '@tinacms/astro/tina-field';
 import AdditionalSectionContent from './AdditionalSectionContent.astro';
 import BlogPostsSection from './BlogPostsSection.astro';
+import BookingCalendar from './BookingCalendar.astro';
 import ContactFormSection from './ContactFormSection.astro';
 import ContentList from './ContentList.astro';
 import EmailSignupSection from './EmailSignupSection.astro';
@@ -129,6 +130,8 @@ const postLinks = posts.map((post) => ({ ...post.data, href: blogPostPath(post),
       )}
       {copyText(section.body) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
       {copyText(section.supportingText) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>}
+      {type === 'booking' && <BookingCalendar url={section.bookingUrl} preview={preview}
+        field={tinaField(section, 'bookingUrl') || undefined} />}
       {type === 'gallery' && <GallerySection section={section} />}
       {type === 'work' && (
         <ContentList entries={filterArticleCategories(featured, projectCategoryFilter).slice(0, featuredLimit)} emptyMessage={emptyProjects}

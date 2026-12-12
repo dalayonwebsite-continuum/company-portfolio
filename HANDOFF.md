@@ -101,6 +101,13 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-12 — Add Cal.com Discovery Call bookings
+
+- Added the editable **Book a Meeting** page at `/book/` and linked it from the homepage near Contact. The **Booking** section embeds DALAYON’s 30-minute Discovery Call and offers direct Cal.com and inquiry links.
+- Added **Apps → Bookings**. Project owners and admins can view pending requests and upcoming meetings for the configured Cal.com link. Open Cal.com from the app to approve a request or manage its guests.
+- Saved **Requires confirmation → Always** for Discovery Call. The link uses DALAYON’s Google Calendar and Google Meet. Saved the approved 365-day key as a Netlify secret for production and the bookings preview branch, with the link ID stored separately. The key expires on **12 December 2027**. [Bookings setup and key renewal](README.md#bookings)
+- Astro check and both builds passed. Browser tests loaded the real booking calendar at phone and desktop widths and checked fallback links with the embed blocked. The admin fixture checked anonymous and editor access, the two booking tabs, link scoping, pagination, Philippine time, and provider errors. Verify the private deploy, including a controlled request, approval, Google Meet invite, and guest added after confirmation.
+
 ### 2026-12-12 — Expand Netlify Forms messages below the submission row
 
 - **Apps → Netlify Forms** now shows a two-line Message preview with a chevron. The full-width panel opens below that submission and shows Subject when supplied, Name, Email, Phone number, the full message, and any other visible website form fields. Newsletter submissions can open their available details too.

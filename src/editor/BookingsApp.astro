@@ -1,0 +1,137 @@
+---
+import { bookingsEditorRoute } from '../lib/editor-pages';
+import { getCalBookings, type BookingView } from './cal-bookings';
+import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
+
+export const prerender = false;
+
+const hosted = !import.meta.env.DEV;
+const session = Astro.cookies.get(previewCookie)?.value;
+const user = hosted && session ? await getPreviewUser('Bearer ' + session) : undefined;
+const authorized = isEditorProjectAdmin(user);
+const view: BookingView = Astro.url.searchParams.get('view') === 'upcoming' ? 'upcoming' : 'unconfirmed';
+const cursor = Astro.url.searchParams.get('cursor') || undefined;
+const result = authorized ? await getCalBookings(view, cursor) : undefined;
+const notice = !hosted ? 'Live bookings are available in the hosted TinaCMS editor.'
+  : !user ? 'Sign in to TinaCMS to view bookings.'
+  : !authorized ? 'Bookings are available to the project owner and TinaCloud admins.'
+  : result?.notice;
+
+Astro.response.headers.set('Cache-Control', 'private, no-store, no-transform');
+Astro.response.headers.set('Content-Security-Policy', "frame-ancestors 'self'");
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+if (hosted && !authorized) Astro.response.status = user ? 403 : 401;
+
+const dashboardUrl = `https://app.cal.com/bookings/${view}`;
+const dateFormat = new Intl.DateTimeFormat('en-PH', {
+  timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short',
+});
+
+function bookingsHref(tab: BookingView, position?: string) {
+  const params = new URLSearchParams({ view: tab });
+  if (position) params.set('cursor', position);
+  return `${bookingsEditorRoute}?${params}`;
+}
+
+function bookingTime(start: string, end: string) {
+  const from = new Date(start);
+  const to = new Date(end);
+  if (!Number.isFinite(from.getTime())) return 'Time unavailable';
+  if (!Number.isFinite(to.getTime()) || to <= from) return dateFormat.format(from);
+  return dateFormat.formatRange(from, to);
+}
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Bookings | DALAYON Apps</title>
+  </head>
+  <body>
+    <main>
+      <header class="app-header">
+        <h1>Bookings</h1>
+        <a class="button" href={dashboardUrl} target="_blank" rel="noopener noreferrer">Open Cal.com</a>
+      </header>
+
+      {(authorized || !hosted) && (
+        <div class="toolbar">
+          <nav class="tabs" aria-label="Booking status">
+            <a href={bookingsHref('unconfirmed')} aria-current={view === 'unconfirmed' ? 'page' : undefined}>Pending</a>
+            <a href={bookingsHref('upcoming')} aria-current={view === 'upcoming' ? 'page' : undefined}>Upcoming</a>
+          </nav>
+          {authorized && <a class="button" href={bookingsHref(view, cursor)}>Refresh</a>}
+        </div>
+      )}
+
+      {notice && <p class="notice">{notice}</p>}
+      {result?.bookings && (
+        <>
+          {result.bookings.length ? (
+            <div class="table-region" role="region" aria-label="Bookings in Philippine time" tabindex="0">
+              <table>
+                <thead><tr><th scope="col">Meeting</th><th scope="col">Customer</th><th scope="col">Time (PH)</th></tr></thead>
+                <tbody>
+                  {result.bookings.map(({ uid, title, start, end, attendee }) => (
+                    <tr>
+                      <td>
+                        <a href={dashboardUrl + '?' + new URLSearchParams({ uid })} target="_blank" rel="noopener noreferrer">
+                          {title || 'Open booking'}
+                        </a>
+                      </td>
+                      <td>
+                        <strong>{attendee?.name || attendee?.email || '—'}</strong>
+                        {attendee?.name && attendee.email && attendee.name !== attendee.email && <span>{attendee.email}</span>}
+                      </td>
+                      <td>{bookingTime(start, end)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <p class="notice">No {view === 'unconfirmed' ? 'pending requests' : 'upcoming meetings'} found.</p>}
+
+          {(cursor || result.nextCursor) && (
+            <nav class="pagination" aria-label="Booking pages">
+              {cursor && <a class="button" href={bookingsHref(view)}>First page</a>}
+              {result.nextCursor && <a class="button" href={bookingsHref(view, result.nextCursor)}>Next page</a>}
+            </nav>
+          )}
+        </>
+      )}
+    </main>
+  </body>
+</html>
+
+<style>
+  :global(html) { background: #f8f9fc; color: #16243b; font: 14px/1.55 system-ui, sans-serif; }
+  :global(body) { margin: 0; }
+  main { max-width: 1100px; margin-inline: auto; padding: clamp(18px, 4vw, 44px); }
+  .app-header, .toolbar { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px 18px; }
+  .app-header { margin-block-end: 24px; }
+  .toolbar { margin-block-end: 14px; }
+  h1, p { margin: 0; }
+  h1 { font-size: clamp(1.85rem, 5vw, 2.5rem); line-height: 1.15; letter-spacing: -.025em; }
+  .button, .tabs a {
+    display: inline-flex; align-items: center; min-height: 40px; padding: 6px 12px; box-sizing: border-box;
+    border: 1px solid #cbd5e4; border-radius: 7px; background: #fff; color: #244f8f; font-weight: 600; text-decoration: none;
+  }
+  .button:hover, .tabs a:hover { background: #eef4fc; }
+  .tabs, .pagination { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tabs a[aria-current='page'] { border-color: #25568e; background: #e8f0fc; color: #193e72; }
+  .table-region, .notice { border: 1px solid #d9dfe9; border-radius: 12px; background: #fff; }
+  .table-region { overflow-x: auto; }
+  table { inline-size: 100%; min-inline-size: 460px; table-layout: fixed; border-collapse: collapse; }
+  th, td { padding: 11px clamp(10px, 2.5vw, 17px); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+  th { background: #eef3fa; color: #43516a; }
+  td { border-block-start: 1px solid #e4e9f1; }
+  td a { color: #244f8f; font-weight: 600; }
+  td span { display: block; color: #505d71; }
+  .notice { padding: 15px 16px; color: #43516a; }
+  .pagination { margin-block-start: 14px; }
+  :is(a, .table-region):focus-visible { outline: 2px solid #25568e; outline-offset: 2px; }
+</style>

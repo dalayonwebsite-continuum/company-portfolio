@@ -231,6 +231,11 @@ const contactSection = pageSection.extend({
   }).nullish(),
 });
 
+const bookingSection = pageSection.extend({
+  _template: z.literal('booking'),
+  bookingUrl: z.string().nullish(),
+});
+
 const featuredWorkSection = pageSection.extend({
   _template: z.literal('work'),
   layout: sectionLayout.extend({
@@ -303,7 +308,7 @@ const slideshowSection = z.object({
 });
 
 const sitePageSection = z.union([
-  pageSection, imageWithTextSection, contactSection, featuredWorkSection, richTextSection, slideshowSection,
+  pageSection, imageWithTextSection, contactSection, bookingSection, featuredWorkSection, richTextSection, slideshowSection,
   pageSection.extend({ _template: z.literal('listing') }),
 ]);
 

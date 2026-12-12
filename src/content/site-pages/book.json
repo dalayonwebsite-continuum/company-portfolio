@@ -1,0 +1,16 @@
+{
+  "title": "Book a Meeting",
+  "draft": false,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Request a 30-minute discovery call with DALAYON to discuss your project."
+  },
+  "sections": [
+    {
+      "_template": "booking",
+      "body": "Choose an available time for a 30-minute discovery call. We’ll review your request and email you a Google Meet invitation once we confirm it.\n",
+      "bookingUrl": "https://cal.com/dalayon-website-ajhz1u/30min",
+      "layout": { "topSpacing": "none" }
+    }
+  ]
+}

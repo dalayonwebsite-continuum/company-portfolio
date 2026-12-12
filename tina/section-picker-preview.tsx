@@ -3,6 +3,7 @@ import React from 'react';
 type Shape = 'banner' | 'button' | 'card' | 'copy' | 'dots' | 'field' | 'heading' | 'links' | 'media' | 'play' | 'question' | 'ticker';
 const layouts: Record<string, Shape[][]> = {
   announcement: [['ticker']],
+  booking: [['heading'], ['copy'], ['field', 'field'], ['field', 'field'], ['button']],
   contact: [['heading'], ['field', 'field'], ['field'], ['button']],
   faq: [['heading'], ['question'], ['question'], ['question']],
   footer: [['copy', 'links', 'links']],
