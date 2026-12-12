@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 12 December 2026.** Netlify shows `e4a078c` live and `3dad944` Ready for review with Auto publish off. The latest build includes the Gmail refresh, sidebar badge, shared Archive, and Klaviyo subscriber view. A signed-in review of `a724570` verified incoming replies and unread badges. The recipient's Gmail confirmed a follow-up from `4008e88` arrived in the original conversation. [DALAYON Netlify deploys](https://app.netlify.com/projects/dalayon-website-continuum/deploys)
+**Status on 12 December 2026.** Netlify shows `e4a078c` live and locked, with `821ceb2` **Ready** and unpublished. The Ready build includes the inquiry actions and shared Trash. Gmail modify authorization and TinaCloud sign-in approval for the new preview are pending. A signed-in review of `a724570` verified incoming replies and unread badges. The recipient's Gmail confirmed a follow-up from `4008e88` arrived in the original conversation. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1caeadbeeca7226226a93f)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -101,11 +101,17 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-12 — Show the latest message and sync linked conversations
+
+- Show the most recent message and its timestamp in each inquiry row. Replies sent from DALAYON Gmail appear in the linked TinaCMS conversation, update the preview, and keep the unread count unchanged. Customer replies update the preview, sort order, and unread count. Preserve drafts and prevent duplicate display of replies sent from TinaCMS.
+- Added a Netlify function that checks Gmail history every minute on published deploys, updates previews for linked conversations, and resumes from the last successful check. The editor continues refreshing every 15 seconds while visible. The private project blocks incoming webhook requests. [Setup and verification](README.md#sync-linked-conversations-in-tinacms)
+- Astro’s type check, editor build, and browser fixture with simulated Gmail and Netlify passed. Checked latest preview and ordering, direct Gmail replies, duplicate suppression, draft preservation, inquiry actions, and background sync with the editor closed. The worker retried a failed fetch and recovered an expired Gmail history cursor. Netlify confirmed that `e4a078c` remains locked. Check the new Ready deploy and verify the signed-in preview after allowing its exact TinaCloud origin.
+
 ### 2026-12-12 — Add inquiry actions and Gmail mailbox updates
 
 - Added a **⋯** menu to each inquiry with Archive, Move to Trash, and Mark as unread. Added shared Trash and restore, retained existing archived records, and refresh the folder and sidebar unread counts after a change. Netlify retains the original form submissions.
 - For linked inquiries, TinaCMS sends the action to the DALAYON mailbox before saving locally. Mark as unread applies to the latest customer email on the linked Gmail thread. The integration uses dedicated `gmail.modify` authorization. [Setup and verification](README.md#sync-inquiry-actions-to-gmail)
-- Astro’s type check and the browser fixture with mocked Netlify and Gmail passed. Checked the menu on desktop and mobile, Inbox and sidebar counts, Trash restore, unlinked and Spam inquiries, authorization and failure handling, and existing reply and refresh behavior. The Netlify API confirmed the live deploy is locked on `e4a078c`. Verify the new Ready deploy, authorize Gmail modify access, and test with a signed-in admin and a DALAYON test conversation.
+- Astro’s type check and the browser fixture with mocked Netlify and Gmail passed. Checked the menu on desktop and mobile, Inbox and sidebar counts, Trash restore, unlinked and Spam inquiries, authorization and failure handling, and existing reply and refresh behavior. The Netlify API confirmed that `821ceb2` reached **Ready** and remains unpublished, with `e4a078c` still live and locked. TinaCloud blocked sign-in for the exact new preview. After approving that origin and authorizing Gmail modify access, test with a signed-in admin and a DALAYON test conversation.
 
 ### 2026-12-12 — Refresh Gmail automatically and move the subscriber list
 

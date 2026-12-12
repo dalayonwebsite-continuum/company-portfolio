@@ -19,6 +19,10 @@ export function linkedContactThread(replies: ContactReply[]) {
   return replies.find((reply): reply is ContactReply & { threadId: string } => reply.state === 'sent' && Boolean(reply.threadId));
 }
 
+export function linkedContactThreadIds(replies: ContactReply[]) {
+  return [...new Set(replies.flatMap(({ state, threadId }) => state === 'sent' && threadId ? [threadId] : []))];
+}
+
 export function contactReplyKey(...values: string[]) {
   return createHash('sha256').update(JSON.stringify(values)).digest('hex');
 }
@@ -30,6 +34,19 @@ function conversations() {
 export async function contactConversationKeys() {
   const { blobs } = await conversations().list();
   return new Set(blobs.map(({ key }) => key));
+}
+
+export async function getLinkedContactThreadIds() {
+  const store = conversations();
+  const keys = [...await contactConversationKeys()];
+  const threads = new Set<string>();
+  for (let offset = 0; offset < keys.length; offset += 12) {
+    const histories = await Promise.all(keys.slice(offset, offset + 12).map((key) => store.get(key, { type: 'json' })));
+    for (const history of histories) {
+      if (history) for (const thread of linkedContactThreadIds(conversation.parse(history))) threads.add(thread);
+    }
+  }
+  return threads;
 }
 
 export function contactConversation(inquiry: string, email: string) {

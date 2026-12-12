@@ -54,13 +54,9 @@ const notice = !hosted ? 'Live inquiries are available in the hosted TinaCMS edi
 const dateFormat = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' });
 const sentReplies = data?.conversation?.replies ?? [];
 const latestOutgoing = sentReplies.at(-1);
-const incomingReplies = inquiry ? data?.incoming.replies.get(inquiry.id) ?? [] : [];
+const messages = inquiry ? data?.mail.replies.get(inquiry.id) ?? [] : [];
 const gmailThread = linkedContactThread(sentReplies)?.threadId;
 const gmailThreadUrl = gmailThread ? 'https://mail.google.com/mail/u/?authuser=' + encodeURIComponent(contactReplyMailbox) + '#all/' + gmailThread : undefined;
-const messages = [
-  ...sentReplies.map((reply) => ({ ...reply, outgoing: true as const })),
-  ...incomingReplies.flatMap(({ date, message }) => date ? [{ date, message, outgoing: false as const }] : []),
-].sort((a, b) => a.date.localeCompare(b.date));
 const openedReceipts = inquiry && !trashed ? data?.unreadReceipts(inquiry) ?? [] : [];
 const netlifyFormsUrl = 'https://app.netlify.com/projects/dalayon-website-continuum/manage/forms';
 
@@ -95,7 +91,7 @@ function messagePreview(message?: string) {
     <main data-gmail-view data-live={authorized ? 'true' : undefined} data-total-unread={data?.totalUnread}
       data-inbox-unread={data?.inboxUnread} data-spam-unread={data?.spamUnread} data-active-folder={folder}
       data-inquiry-id={inquiry?.id} data-read-receipts={JSON.stringify(openedReceipts)}
-      data-incoming-unavailable={data?.incoming.unavailable ? 'true' : undefined}>
+      data-mail-unavailable={data?.mail.unavailable ? 'true' : undefined}>
       <header>
         <h1>
           Gmail <span class="unread-count" data-unread-count="contacts" hidden={!data?.totalUnread}>
@@ -126,7 +122,7 @@ function messagePreview(message?: string) {
         <p class="activity-status" data-action-status role="status"></p>
         <div data-gmail-fragment="alerts">
           {authorized && !notice && data?.totalUnread === undefined && <p class="activity-status">Some unread counts are unavailable.</p>}
-          {data?.incoming.unavailable && <p class="activity-status">Some Gmail replies could not be loaded.</p>}
+          {data?.mail.unavailable && <p class="activity-status">Some Gmail replies could not be loaded.</p>}
           {data && !data.foldersAvailable && <p class="activity-status">Inquiry folders are temporarily unavailable.</p>}
         </div>
         {inquiry && !notice ? (
@@ -152,10 +148,10 @@ function messagePreview(message?: string) {
               </li>
               {messages.map((reply) => (
                 <li class:list={['conversation-message', reply.outgoing && 'conversation-message--reply']}
-                  id={reply.outgoing && latestOutgoing?.requestId === reply.requestId ? 'latest-reply' : undefined}>
+                  id={reply.requestId && latestOutgoing?.requestId === reply.requestId ? 'latest-reply' : undefined}>
                   <div class="message-meta">
                     <strong>{reply.outgoing ? 'DALAYON' : senderLabel(inquiry)}</strong>
-                    <time datetime={reply.date}>{dateFormat.format(new Date(reply.date))}</time>
+                    {reply.date && <time datetime={reply.date}>{dateFormat.format(new Date(reply.date))}</time>}
                     {reply.outgoing && reply.state === 'sending' && <span>Send unconfirmed</span>}
                   </div>
                   <p class="message">{reply.message || 'Open this reply in Gmail to see its contents.'}</p>
@@ -197,14 +193,15 @@ function messagePreview(message?: string) {
                     <ul>
                       {data.activity.records.map((record) => {
                         const unread = !trashed && data.unreadReceipts(record).length > 0;
+                        const latest = data.latestMessage(record);
                         return <li>
                           <a class:list={['inquiry-link', unread && 'inquiry-link--unread']} href={pageHref(folder, position, record.id)}>
                             <span class="inquiry-sender">
                               {unread && <><span class="unread-dot" aria-hidden="true"></span><span class="sr-only">Unread</span></>}
                               <strong>{senderLabel(record)}</strong>
                             </span>
-                            {record.date && <time datetime={record.date}>{dateFormat.format(new Date(record.date))}</time>}
-                            <span class="inquiry-preview">{messagePreview(record.message)}</span>
+                            {latest.date && <time datetime={latest.date}>{dateFormat.format(new Date(latest.date))}</time>}
+                            <span class="inquiry-preview">{latest.outgoing && <strong>DALAYON: </strong>}{messagePreview(latest.message)}</span>
                           </a>
                           <InquiryActions inquiry={record.id} sender={senderLabel(record)} folder={folder}
                             spam={data.spamIds.has(record.id)} />

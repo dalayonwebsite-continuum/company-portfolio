@@ -88,7 +88,7 @@ function updateView(fresh: HTMLElement) {
   for (const fragment of fresh.querySelectorAll<HTMLElement>('[data-gmail-fragment]')) {
     const name = fragment.dataset.gmailFragment;
     if (name === 'composer' && preserveComposer) continue;
-    if (name === 'messages' && fresh.dataset.incomingUnavailable) continue;
+    if (name === 'messages' && fresh.dataset.mailUnavailable) continue;
     const existing = main.querySelector<HTMLElement>('[data-gmail-fragment="' + name + '"]');
     if (!existing || existing.outerHTML === fragment.outerHTML) continue;
     if (existing.querySelector('[data-inquiry-menu][open]')) continue;
