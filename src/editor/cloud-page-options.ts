@@ -1,6 +1,6 @@
 import client from '../../tina/__generated__/client';
 import { visibleArticleCategory } from '../lib/article-categories';
-import { homeDocument, projectFolderSlug, templatePreviewPath, type EditorialCollection, type EditorPage } from '../lib/editor-pages';
+import { homeDocument, publishedPath, templatePreviewPath, type EditorialCollection, type EditorPage } from '../lib/editor-pages';
 import { hasTemplateContent } from '../lib/publish-readiness';
 import { getSiteSettings } from './data';
 
@@ -37,13 +37,6 @@ async function readDocuments(collection: EditorialCollection) {
     cursor = pageInfo.hasNextPage && pageInfo.endCursor !== cursor ? pageInfo.endCursor : undefined;
   } while (cursor);
   return documents;
-}
-
-export function publishedPath(kind: EditorialCollection, path: string) {
-  const slug = path.replace(/\.(json|md)$/, '');
-  if (kind === 'sitePage') return `/${encodeURIComponent(slug)}/`;
-  const prefix = kind === 'project' ? '/work/' : '/blog/';
-  return prefix + projectFolderSlug(slug).replace(/\/index$/, '').split('/').map(encodeURIComponent).join('/') + '/';
 }
 
 export async function getCloudPageOptions(collection: EditorialCollection | null, categoryOptions: boolean) {

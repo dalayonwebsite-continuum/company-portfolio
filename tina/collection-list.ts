@@ -1,6 +1,6 @@
 import { articleCategoryLabel } from '../src/lib/article-categories';
-import type { TinaCMS } from 'tinacms';
-import { articleDirectories, templatePreviewPath, type EditorialCollection, type EditorPage } from '../src/lib/editor-pages';
+import type { TinaAdminApi, TinaCMS } from 'tinacms';
+import { articleDirectories, publishedPath, templatePreviewPath, type EditorialCollection, type EditorPage } from '../src/lib/editor-pages';
 import { getEditorPages } from './editor-pages';
 import { visibilityBadges } from './publishing-status';
 import { createCollectionFilters, reconcileCollectionEntries } from './collection-filters';
@@ -21,7 +21,8 @@ function metadataCell(row: HTMLTableRowElement, tag: 'td' | 'th', name: string) 
   return cell;
 }
 
-function addCollectionColumns(root: HTMLElement, collection: EditorialCollection, entries: Map<string, EditorPage> | undefined) {
+function addCollectionColumns(root: HTMLElement, collection: EditorialCollection, entries: Map<string, EditorPage> | undefined,
+  missingStatus: (path: string, title: string | undefined) => string) {
   const table = Array.from(root.querySelectorAll('table')).find((candidate) =>
     Array.from(candidate.tHead?.rows[0]?.cells ?? []).some((cell) => cell.textContent === 'Template'));
   const header = table?.tHead?.rows[0];
@@ -73,7 +74,7 @@ function addCollectionColumns(root: HTMLElement, collection: EditorialCollection
     const status = metadataCell(row, 'td', 'Status');
     status.className = 'px-3 py-3 whitespace-nowrap';
     const badge = entry ? visibilityBadges[entry.publishedUrl ? 'published' : 'draft'] : undefined;
-    const label = badge?.label ?? '—';
+    const label = badge?.label ?? missingStatus(path, title);
     if (status.textContent === label) continue;
     const pill = document.createElement('span');
     pill.textContent = label;
@@ -89,19 +90,56 @@ function addCollectionColumns(root: HTMLElement, collection: EditorialCollection
 export function createCollectionListUpdater(root: HTMLElement, cms: TinaCMS, signal: AbortSignal) {
   const updateFilters = createCollectionFilters(root, cms);
   const updateFolders = createCollectionFolders(root, cms, signal);
+  const admin: TinaAdminApi = cms.api.admin;
   let active: EditorialCollection | undefined;
   let projectRoute: string | undefined;
   let request: AbortController | undefined;
   let entries: Map<string, EditorPage> | undefined;
+  let metadataFailed = false;
+  const lookups = new Map<string, 'loading' | 'unavailable'>();
+  signal.addEventListener('abort', () => request?.abort(), { once: true });
+
+  function render(collection: EditorialCollection) {
+    addCollectionColumns(root, collection, entries, (path, title) => {
+      if (!entries || !request) return metadataFailed ? 'Unavailable' : 'Loading…';
+      const pending = lookups.get(path);
+      if (pending) return pending === 'loading' ? 'Loading…' : 'Unavailable';
+
+      // Tina can list a newly written file before the separate page index includes it.
+      const current = request;
+      const relativePath = path.slice(collectionDirectories[collection].length);
+      lookups.set(path, 'loading');
+      void admin.fetchDocument(collection, relativePath).then(({ document }) => {
+        if (current.signal.aborted) return;
+        const url = templatePreviewPath(path);
+        const values = document?._values as Partial<EditorPage> & { title?: string; draft?: boolean } | undefined;
+        if (!values || !url) throw new Error('Collection document metadata unavailable.');
+        entries?.set(path, {
+          path, url, name: values.title ?? title ?? relativePath,
+          publishedUrl: values.draft === false ? publishedPath(collection, relativePath) : undefined,
+          category: values.category, author: values.author, date: values.date,
+          featured: values.featured, showInNavigation: values.showInNavigation, hideTitle: values.hideTitle,
+        });
+        render(collection);
+      }).catch(() => {
+        if (current.signal.aborted) return;
+        lookups.set(path, 'unavailable');
+        render(collection);
+      });
+      return 'Loading…';
+    });
+    updateFilters(collection, entries);
+  }
 
   function refresh(collection: EditorialCollection) {
     const next = new AbortController();
     request = next;
+    metadataFailed = false;
     void getEditorPages(next.signal, collection).then((pages) => {
-      if (next.signal.aborted || !pages || currentStatusCollection() !== collection) return;
-      entries = new Map(reconcileCollectionEntries(pages).map((entry) => [entry.path, entry]));
-      addCollectionColumns(root, collection, entries);
-      updateFilters(collection, entries);
+      if (next.signal.aborted || currentStatusCollection() !== collection) return;
+      metadataFailed = !pages;
+      entries = pages ? new Map(reconcileCollectionEntries(pages).map((entry) => [entry.path, entry])) : undefined;
+      render(collection);
     });
   }
 
@@ -124,10 +162,11 @@ export function createCollectionListUpdater(root: HTMLElement, cms: TinaCMS, sig
     if (changedCollection || projectRoute !== nextProjectRoute) {
       projectRoute = nextProjectRoute;
       request?.abort();
+      lookups.clear();
       if (active) refresh(active);
     }
-    if (active) addCollectionColumns(root, active, entries);
-    updateFilters(active, entries);
+    if (active) render(active);
+    else updateFilters(active, entries);
     updateFolders(active);
   };
 }

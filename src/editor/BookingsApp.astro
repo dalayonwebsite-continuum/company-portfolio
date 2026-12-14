@@ -1,7 +1,7 @@
 ---
 import { bookingsEditorRoute } from '../lib/editor-pages';
-import { bookingDate, bookingReasonLimit, bookingTimeZone, canChangeCalBooking, changeCalBooking, getCalBooking,
-  getCalBookings, getCalRescheduleSlots, validBookingDate, type BookingAction, type BookingChange, type BookingView } from './cal-bookings';
+import { bookingDate, bookingReasonLimit, bookingTimeZone, canChangeCalBooking, changeCalBooking, defaultCancellationReason,
+  getCalBooking, getCalBookings, getCalRescheduleSlots, validBookingDate, type BookingAction, type BookingChange, type BookingView } from './cal-bookings';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
 
 export const prerender = false;
@@ -207,7 +207,10 @@ function bookingTime(start: string, end: string) {
               <>
                 <label for="booking-reason">Reason (optional)</label>
                 <textarea name="reason" id="booking-reason" rows="3" maxlength={bookingReasonLimit} aria-describedby="reason-help">{reason}</textarea>
-                <p id="reason-help">Cal.com can share the reason with attendees.</p>
+                <p id="reason-help">
+                  Cal.com can share the reason with attendees.
+                  {selection.action === 'cancel' && ` If left blank, Cal.com receives “${defaultCancellationReason}”`}
+                </p>
               </>
             )}
             <div class="booking-action__buttons">

@@ -11,6 +11,7 @@
 1. **Read before starting.** Open this file at the beginning of each project task. Check the current status, the newest change-log entries, and any pending verification.
 2. **Update after making changes.** Before closing a task that changes code, content, documentation, TinaCMS or Netlify settings, or deployment state, add a dated entry at the top of **Change log**. Record what changed, what was checked and where, and any remaining work. Group related changes in one entry. For changes made in online TinaCMS, record them when you sync their GitHub commits into this checkout.
 3. **Keep the guides current.** Update the status above when build or deployment status changes. Update the [README](README.md) when day-to-day editing, setup, build, or release steps change.
+4. **Rotate the private TinaCloud QA URL.** For each new Netlify **Ready to publish** build, copy its exact private deploy origin from Netlify. Under **TinaCloud → Configuration → Site URLs**, add the new origin and verify that the owner can open its `/admin/index.html`. Remove the previous Ready build's private QA origin and confirm the new one is listed. Keep the live URL, localhost entries, and origins for separately authorized previews. Record the new deploy ID and QA results here. Keep Netlify auto-publishing off and leave the live site locked until publication is approved.
 
 - [DALAYON GitHub repository](https://github.com/dalayonwebsite-continuum/company-portfolio)
 - [DALAYON TinaCloud project](https://app.tina.io/projects/f554bb93-6bf1-4018-8f79-81d37ba97a5e/configuration)
@@ -102,6 +103,12 @@ For a manual Netlify upload, rebuild with `SITE_URL` set to the intended public 
 The separate **DALAYON Website Ownership Handover** Word document is the shareable version of this checklist.
 
 ## Change log
+
+### 2026-12-14 — Fix optional booking cancellation and refresh draft status
+
+- TinaCMS sends a neutral host cancellation reason to Cal.com when the optional field is blank. The dialog shows the default wording, and a supplied reason still takes precedence. The request remains limited to the selected booking.
+- The Pages, Blogs, and Case studies lists now read missing metadata directly from Tina when the native rows are newer than the separate page index. The lookup keeps the status and visibility filter usable after create or rename.
+- Added the private Ready-build TinaCloud Site URLs rotation to the handoff workflow. Netlify auto-publishing stays off during verification.
 
 ### 2026-12-14 — Merge newsletter confirmation feedback into main
 
