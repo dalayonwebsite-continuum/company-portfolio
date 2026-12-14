@@ -1,6 +1,7 @@
 ---
 import { bookingsEditorRoute } from '../lib/editor-pages';
-import { cancelCalBooking, canCancelCalBooking, cancellationReasonLimit, getCalBookings, getCalCancellationTarget, type BookingView } from './cal-bookings';
+import { bookingDate, bookingReasonLimit, bookingTimeZone, canChangeCalBooking, changeCalBooking, getCalBooking,
+  getCalBookings, getCalRescheduleSlots, validBookingDate, type BookingAction, type BookingChange, type BookingView } from './cal-bookings';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
 
 export const prerender = false;
@@ -14,10 +15,25 @@ const views: Record<BookingView, { label: string; empty: string }> = {
   unconfirmed: { label: 'Pending', empty: 'pending requests' },
   cancelled: { label: 'Canceled', empty: 'canceled bookings' },
 };
+const actions = {
+  approve: { label: 'Approve', title: 'Approve booking', confirm: 'Confirm approval', success: 'Booking approved.' },
+  decline: { label: 'Decline', title: 'Decline booking', confirm: 'Confirm decline', success: 'Booking declined.' },
+  reschedule: { label: 'Reschedule', title: 'Reschedule booking', confirm: 'Confirm new time', success: 'Booking rescheduled.' },
+  invite: { label: 'Invite guest', title: 'Invite a guest', confirm: 'Send invitation', success: 'Guest invited.' },
+  cancel: { label: 'Cancel booking', title: 'Cancel booking', confirm: 'Confirm cancellation', success: 'Booking canceled.' },
+} satisfies Record<BookingAction, { label: string; title: string; confirm: string; success: string }>;
+const rowActions: Record<BookingView, BookingAction[]> = {
+  upcoming: ['reschedule', 'invite', 'cancel'], unconfirmed: ['approve', 'decline', 'cancel'], cancelled: [],
+};
 const requestedView = Astro.url.searchParams.get('view');
 const view = requestedView === 'unconfirmed' || requestedView === 'cancelled' ? requestedView : 'upcoming';
 const cursor = Astro.url.searchParams.get('cursor') || undefined;
-const cancelUid = view !== 'cancelled' ? Astro.url.searchParams.get('cancel') : null;
+const legacyCancel = Astro.url.searchParams.get('cancel');
+const requestedAction = Astro.url.searchParams.get('action') ?? (legacyCancel ? 'cancel' : '');
+const action = rowActions[view].find((item) => item === requestedAction);
+const uid = action ? Astro.url.searchParams.get('booking') || (action === 'cancel' ? legacyCancel : null) : null;
+const selection = action && uid ? { action, uid } : undefined;
+const requestedDate = Astro.url.searchParams.get('date');
 const submitted = Astro.request.method === 'POST';
 
 Astro.response.headers.set('Cache-Control', 'private, no-store, no-transform');
@@ -26,47 +42,85 @@ Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 Astro.response.headers.set('Referrer-Policy', 'same-origin');
 if (hosted && !authorized) Astro.response.status = user ? 403 : 401;
 
-let cancellationError: string | undefined;
+let actionError: string | undefined;
+let reason = '';
+let email = '';
 if (submitted && authorized) {
   const { headers } = Astro.request;
   if (headers.get('origin') !== Astro.url.origin || headers.get('sec-fetch-site') === 'cross-site') {
     return new Response('Open Bookings from the TinaCMS editor.', { status: 403, headers: Astro.response.headers });
   }
-  if (!cancelUid || headers.get('content-type')?.split(';', 1)[0] !== 'application/x-www-form-urlencoded' ||
+  if (!selection || headers.get('content-type')?.split(';', 1)[0] !== 'application/x-www-form-urlencoded' ||
       Number(headers.get('content-length')) > 5000) {
-    return new Response('Invalid cancellation request.', { status: 400, headers: Astro.response.headers });
+    return new Response('Invalid booking request.', { status: 400, headers: Astro.response.headers });
   }
   const form = await Astro.request.formData().catch(() => undefined);
-  const reason = form?.get('reason');
-  if (typeof reason !== 'string' || reason.length > cancellationReasonLimit) {
-    return new Response('Invalid cancellation reason.', { status: 400, headers: Astro.response.headers });
+  const enteredReason = form?.get('reason') ?? '';
+  if (!form || typeof enteredReason !== 'string' || enteredReason.length > bookingReasonLimit) {
+    return new Response('Invalid booking details.', { status: 400, headers: Astro.response.headers });
   }
-  const cancellation = await cancelCalBooking(cancelUid, reason.trim());
-  if (cancellation.cancelled) {
-    Astro.response.headers.set('Location', `${bookingsHref('cancelled')}&updated=1`);
-    return new Response(null, { status: 303, headers: Astro.response.headers });
+  reason = enteredReason.trim();
+  let change: BookingChange | undefined;
+  switch (selection.action) {
+    case 'approve': change = { action: 'approve' }; break;
+    case 'decline': case 'cancel': change = { action: selection.action, reason }; break;
+    case 'reschedule': {
+      const start = form.get('start');
+      if (typeof start === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(start)) {
+        change = { action: 'reschedule', start, reason };
+      } else actionError = 'Choose an available time.';
+      break;
+    }
+    case 'invite': {
+      const recipient = form.get('email');
+      email = typeof recipient === 'string' ? recipient.trim().slice(0, 254) : '';
+      if (typeof recipient === 'string' && recipient.trim().length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) {
+        change = { action: 'invite', email };
+      } else actionError = 'Enter one valid guest email address.';
+      break;
+    }
   }
-  cancellationError = cancellation.notice;
+  if (change) {
+    const result = await changeCalBooking(selection.uid, change);
+    if ('view' in result) {
+      Astro.response.headers.set('Location', `${bookingsHref(result.view)}&updated=${selection.action}`);
+      return new Response(null, { status: 303, headers: Astro.response.headers });
+    }
+    actionError = result.notice;
+  }
 }
 
-const result = authorized && !cancelUid && !submitted ? await getCalBookings(view, cursor) : undefined;
-const target = authorized && cancelUid && !submitted ? await getCalCancellationTarget(cancelUid) : undefined;
-const bookingToCancel = target?.booking && canCancelCalBooking(target.booking) ? target.booking : undefined;
+const result = authorized && !selection && !submitted ? await getCalBookings(view, cursor) : undefined;
+const target = authorized && selection ? await getCalBooking(selection.uid) : undefined;
+const booking = target?.booking && selection && canChangeCalBooking(target.booking, selection.action) ? target.booking : undefined;
+const today = bookingDate(new Date());
+const currentDate = booking && Number.isFinite(Date.parse(booking.start)) ? bookingDate(new Date(booking.start)) : today;
+const date = requestedDate && validBookingDate(requestedDate) && requestedDate >= today ? requestedDate : (currentDate >= today ? currentDate : today);
+const availability = booking && action === 'reschedule' ? await getCalRescheduleSlots(booking, date) : undefined;
 const notice = !hosted ? 'Live bookings are available in the hosted TinaCMS editor.'
   : !user ? 'Sign in to TinaCMS to view bookings.'
   : !authorized ? 'Bookings are available to the project owner and TinaCloud admins.'
-  : cancellationError ?? target?.notice ?? (target?.booking && !bookingToCancel ? 'This booking is no longer eligible for cancellation.' : result?.notice);
-const cancellationSucceeded = authorized && view === 'cancelled' && Astro.url.searchParams.get('updated') === '1';
+  : actionError ?? target?.notice ?? (target?.booking && !booking ? 'This action is no longer available for this booking.' : result?.notice);
+const updateParameter = Astro.url.searchParams.get('updated');
+const updated = updateParameter === '1' && view === 'cancelled' ? 'cancel' : updateParameter;
+const completed = authorized && !selection && updated && Object.hasOwn(actions, updated) ? actions[updated as BookingAction] : undefined;
+const success = completed && updated === 'reschedule' && view === 'unconfirmed'
+  ? 'New time requested. The booking is awaiting approval.' : completed?.success;
 
 const dashboardUrl = `https://app.cal.com/bookings/${view}`;
 const dateFormat = new Intl.DateTimeFormat('en-PH', {
-  timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short',
+  timeZone: bookingTimeZone, dateStyle: 'medium', timeStyle: 'short',
 });
+const slotFormat = new Intl.DateTimeFormat('en-PH', { timeZone: bookingTimeZone, timeStyle: 'short' });
 
-function bookingsHref(tab: BookingView, position?: string, cancel?: string) {
+function bookingsHref(tab: BookingView, position?: string, selected?: { action: BookingAction; uid: string }, slotDate?: string) {
   const params = new URLSearchParams({ view: tab });
   if (position) params.set('cursor', position);
-  if (cancel) params.set('cancel', cancel);
+  if (selected) {
+    params.set('action', selected.action);
+    params.set('booking', selected.uid);
+  }
+  if (slotDate) params.set('date', slotDate);
   return `${bookingsEditorRoute}?${params}`;
 }
 
@@ -101,26 +155,72 @@ function bookingTime(start: string, end: string) {
               <a href={bookingsHref(tab)} aria-current={view === tab ? 'page' : undefined}>{views[tab].label}</a>
             ))}
           </nav>
-          {authorized && !cancelUid && <a class="button" href={bookingsHref(view, cursor)}>Refresh</a>}
+          {authorized && !selection && <a class="button" href={bookingsHref(view, cursor)}>Refresh</a>}
         </div>
       )}
 
-      {cancellationSucceeded && <p class="notice" role="status">Booking canceled.</p>}
-      {notice && <p class="notice" role={cancelUid ? 'alert' : undefined}>{notice}</p>}
-      {bookingToCancel && (
-        <form class="cancel-form" method="post" action={bookingsHref(view, cursor, cancelUid ?? undefined)}>
-          <h2>Cancel booking</h2>
-          <p><strong>{bookingToCancel.title || 'Discovery Call'}</strong><br />{bookingTime(bookingToCancel.start, bookingToCancel.end)} (PH)</p>
-          <label for="cancellation-reason">Reason for cancellation (optional)</label>
-          <textarea name="reason" id="cancellation-reason" rows="3" maxlength={cancellationReasonLimit} aria-describedby="cancellation-help"></textarea>
-          <p id="cancellation-help">Cal.com can share the reason with attendees.</p>
-          <div class="cancel-actions">
-            <a class="button" href={bookingsHref(view, cursor)}>Keep booking</a>
-            <button class="button button--danger" type="submit">Confirm cancellation</button>
-          </div>
-        </form>
+      {success && <p class="notice" role="status">{success}</p>}
+      {notice && <p class="notice" role={selection ? 'alert' : undefined}>{notice}</p>}
+      {booking && selection && (
+        <section class="booking-action" aria-labelledby="action-title">
+          <h2 id="action-title">{actions[selection.action].title}</h2>
+          <p>
+            <strong>{booking.title || 'Discovery Call'}</strong><br />
+            {booking.attendees?.[0]?.email && <>{booking.attendees[0].email}<br /></>}
+            {bookingTime(booking.start, booking.end)} (PH)
+          </p>
+          {selection.action === 'reschedule' && (
+            <form class="booking-action__form" method="get" action={bookingsEditorRoute}>
+              <input type="hidden" name="view" value={view} />
+              <input type="hidden" name="action" value={selection.action} />
+              <input type="hidden" name="booking" value={selection.uid} />
+              {cursor && <input type="hidden" name="cursor" value={cursor} />}
+              <label for="slot-date">New date (PH)</label>
+              <div class="booking-action__buttons">
+                <input type="date" id="slot-date" name="date" value={date} min={today} required />
+                <button class="button" type="submit">Show available times</button>
+              </div>
+              {availability?.notice && <p role="alert">{availability.notice}</p>}
+              {availability?.slots?.length === 0 && <p>No other times are available on this date.</p>}
+            </form>
+          )}
+          <form class="booking-action__form" method="post" action={bookingsHref(view, cursor, selection, selection.action === 'reschedule' ? date : undefined)}>
+            {selection.action === 'approve' && <p>Cal.com will confirm the booking and send the calendar invitation.</p>}
+            {selection.action === 'invite' && (
+              <>
+                <label for="guest-email">Guest email</label>
+                <input type="email" id="guest-email" name="email" maxlength="254" value={email} required />
+                <p>Cal.com sends the guest an invitation for this meeting.</p>
+                {booking.guests?.length ? <p>Guests already added<br />{booking.guests.join(', ')}</p> : null}
+              </>
+            )}
+            {selection.action === 'reschedule' && availability?.slots?.length ? (
+              <>
+                <label for="slot-start">New time for {date} (PH)</label>
+                <select id="slot-start" name="start" required>
+                  <option value="">Choose a time</option>
+                  {availability.slots.map((slot) => <option value={slot}>{slotFormat.format(new Date(slot))}</option>)}
+                </select>
+              </>
+            ) : null}
+            {(selection.action === 'cancel' || selection.action === 'decline' || selection.action === 'reschedule') && (
+              <>
+                <label for="booking-reason">Reason (optional)</label>
+                <textarea name="reason" id="booking-reason" rows="3" maxlength={bookingReasonLimit} aria-describedby="reason-help">{reason}</textarea>
+                <p id="reason-help">Cal.com can share the reason with attendees.</p>
+              </>
+            )}
+            <div class="booking-action__buttons">
+              <a class="button" href={bookingsHref(view, cursor)}>{selection.action === 'cancel' ? 'Keep booking' : 'Back to bookings'}</a>
+              <button class:list={['button', (selection.action === 'cancel' || selection.action === 'decline') ? 'button--danger' : 'button--primary']}
+                type="submit" disabled={selection.action === 'reschedule' && !availability?.slots?.length}>
+                {actions[selection.action].confirm}
+              </button>
+            </div>
+          </form>
+        </section>
       )}
-      {authorized && cancelUid && !bookingToCancel && <a class="button back-link" href={bookingsHref(view, cursor)}>Back to bookings</a>}
+      {authorized && selection && !booking && <a class="button back-link" href={bookingsHref(view, cursor)}>Back to bookings</a>}
       {result?.bookings && (
         <>
           {result.bookings.length ? (
@@ -142,7 +242,9 @@ function bookingTime(start: string, end: string) {
                         {attendee?.name && attendee.email && attendee.name !== attendee.email && <span>{attendee.email}</span>}
                       </td>
                       <td>{bookingTime(start, end)}</td>
-                      {view !== 'cancelled' && <td><a href={bookingsHref(view, cursor, uid)}>Cancel booking</a></td>}
+                      {view !== 'cancelled' && <td><div class="row-actions">
+                        {rowActions[view].map((action) => <a href={bookingsHref(view, cursor, { action, uid })}>{actions[action].label}</a>)}
+                      </div></td>}
                     </tr>
                   ))}
                 </tbody>
@@ -177,11 +279,14 @@ function bookingTime(start: string, end: string) {
   }
   button.button { font: inherit; font-weight: 600; cursor: pointer; }
   .button:hover, .tabs a:hover { background: #eef4fc; }
+  .button--primary { background: #244f8f; border-color: #244f8f; color: #fff; }
+  .button--primary:hover { background: #193e72; }
   .button--danger { background: #a32326; border-color: #a32326; color: #fff; }
   .button--danger:hover { background: #841b1d; }
+  button.button:disabled { cursor: default; opacity: .55; }
   .tabs, .pagination { display: flex; flex-wrap: wrap; gap: 8px; }
   .tabs a[aria-current='page'] { border-color: #25568e; background: #e8f0fc; color: #193e72; }
-  .table-region, .notice, .cancel-form { border: 1px solid #d9dfe9; border-radius: 12px; background: #fff; }
+  .table-region, .notice, .booking-action { border: 1px solid #d9dfe9; border-radius: 12px; background: #fff; }
   .table-region { overflow-x: auto; }
   table { inline-size: 100%; min-inline-size: 460px; table-layout: fixed; border-collapse: collapse; }
   th, td { padding: 11px clamp(10px, 2.5vw, 17px); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
@@ -189,14 +294,17 @@ function bookingTime(start: string, end: string) {
   td { border-block-start: 1px solid #e4e9f1; }
   td a { color: #244f8f; font-weight: 600; }
   td span { display: block; color: #505d71; }
+  .row-actions { display: flex; flex-wrap: wrap; gap: 6px 14px; }
   .notice { padding: 15px 16px; color: #43516a; }
-  .notice + .table-region, .notice + .notice, .back-link { margin-block-start: 14px; }
-  .cancel-form { display: grid; gap: 10px; max-inline-size: 38rem; padding: 18px; }
-  .cancel-form h2 { margin: 0; font-size: 1.25rem; }
-  .cancel-form label { font-weight: 600; }
-  .cancel-form textarea { font: inherit; padding: 8px; border: 1px solid #cbd5e4; border-radius: 7px; resize: vertical; }
-  #cancellation-help { color: #43516a; }
-  .cancel-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 4px; }
+  .notice + .table-region, .notice + .notice, .notice + .booking-action, .back-link { margin-block-start: 14px; }
+  .booking-action { display: grid; gap: 14px; max-inline-size: 38rem; padding: 18px; }
+  .booking-action h2 { margin: 0; font-size: 1.25rem; }
+  .booking-action__form { display: grid; gap: 8px; }
+  .booking-action__form label { font-weight: 600; }
+  .booking-action__form :is(textarea, input, select) { min-width: 0; font: inherit; padding: 8px; border: 1px solid #cbd5e4; border-radius: 7px; }
+  .booking-action__form textarea { resize: vertical; }
+  #reason-help { color: #43516a; }
+  .booking-action__buttons { display: flex; flex-wrap: wrap; gap: 8px; }
   .pagination { margin-block-start: 14px; }
-  :is(a, button, textarea, .table-region):focus-visible { outline: 2px solid #25568e; outline-offset: 2px; }
+  :is(a, button, input, select, textarea, .table-region):focus-visible { outline: 2px solid #25568e; outline-offset: 2px; }
 </style>

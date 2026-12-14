@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 13 December 2026.** Netlify shows `e4a078c` live with auto-publishing off. The production build for the booking merge `154186a` is **Ready to publish** and unpublished. The expanded Netlify Forms message layout passed local checks and signed-in testing with existing contact and newsletter submissions. The earlier `6553fdd` preview matched the actual Forms submission counts and opened the project's Forms dashboard and DALAYON's Gmail inbox. [Ready booking deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1d7a3645fee2097ec9d26a)
+**Status on 14 December 2026.** Netlify shows `e4a078c` live with auto-publishing off. The booking build `42b3559` remains **Ready to publish** and unpublished. The exact staged deploy passed the booking, approval, cancellation, email, and reopened-slot checks. The expanded Netlify Forms message layout passed local checks and signed-in testing with existing contact and newsletter submissions. The earlier `6553fdd` preview matched the actual Forms submission counts and opened the project's Forms dashboard and DALAYON's Gmail inbox. [Ready booking deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1d7ea2286982226857eb10)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -101,10 +101,21 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-14 — Manage Discovery Call bookings in TinaCMS
+
+- Added **Approve** and **Decline** to **Pending**, and **Reschedule** and **Invite guest** to **Upcoming**. Owners and admins confirm each action in TinaCMS. Rescheduling uses Cal.com availability in Philippine time and guest invitations use the existing booking.
+- The compiled editor passed simulated Cal.com checks for each action, date and slot filtering, conflicts, reschedule recovery after a lost response, duplicate prevention, and owner, event and origin restrictions. Hosted verification is pending.
+
+### 2026-12-14 — Test the staged booking release end to end
+
+- On Netlify deploy `6b1d7ea2286982226857eb10` for `42b3559`, submitted an approved internal test for 16 December at 10:00 a.m. Philippine time. TinaCMS showed the booking in **Pending**. The row opened the right booking in Cal.com, where approval moved it into **Upcoming** on refresh.
+- Canceled the test through TinaCMS with an internal reason. The confirmation opened **Canceled** with the matching row, **Upcoming** cleared, and the slot reopened. DALAYON received the request, organizer approval notice, Google Meet invitation, and cancellation email. Netlify remained unpublished.
+- The first direct Bookings load after an idle session showed **Sign in to TinaCMS to view this preview**. **Open TinaCMS** restored the session and reopening Bookings worked. No schema popup appeared during the test. The exact deploy origin stays approved in TinaCloud for staged review. [Staged TinaCMS Bookings](https://6b1d7ea2286982226857eb10--dalayon-website-continuum.netlify.app/admin/index.html#/~/_cms/apps/bookings)
+
 ### 2026-12-13 — Open Bookings on Upcoming and diagnose the staged TinaCMS error
 
 - **Apps → Bookings** now opens on **Upcoming**, followed by **Pending** and **Canceled**. Direct links to each tab and the redirect after cancellation retain their selected view.
-- Reproduced the staged editor’s schema-validation popup. TinaCloud rejected the Content API request from the deploy permalink `6b1d7a3645fee2097ec9d26a` because its temporary Site URLs entry had been removed. TinaCloud already trusts the primary production URL. Verify sign-in and the booking tabs on the replacement staged deploy using its exact trusted origin.
+- Reproduced the staged editor’s schema-validation popup. TinaCloud rejected the Content API request from the deploy permalink `6b1d7a3645fee2097ec9d26a` because its temporary Site URLs entry had been removed. TinaCloud already trusts the primary production URL. The replacement staged origin was approved and its sign-in and booking tabs passed verification.
 
 ### 2026-12-13 — Merge the booking app and stage the production build
 

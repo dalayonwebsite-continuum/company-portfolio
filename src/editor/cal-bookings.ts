@@ -1,10 +1,16 @@
 export type BookingView = 'unconfirmed' | 'upcoming' | 'cancelled';
+export type BookingAction = 'approve' | 'decline' | 'reschedule' | 'invite' | 'cancel';
+export type BookingChange = { action: 'approve' }
+  | { action: 'decline' | 'cancel'; reason: string }
+  | { action: 'reschedule'; start: string; reason: string }
+  | { action: 'invite'; email: string };
 
 const bookingsApi = 'https://api.cal.com/v2/bookings';
 const detailVersion = '2026-02-25';
 const deniedNotice = 'Cal.com denied access. Check the server-side API key.';
 const unavailableNotice = 'Bookings are temporarily unavailable. Refresh to try again or open Cal.com.';
-export const cancellationReasonLimit = 400;
+export const bookingReasonLimit = 400;
+export const bookingTimeZone = 'Asia/Manila';
 
 type CalBooking = {
   uid: string;
@@ -14,6 +20,9 @@ type CalBooking = {
   eventTypeId: number;
   status?: string;
   attendees?: { name?: string; email?: string }[];
+  hosts?: { email?: string }[];
+  guests?: string[];
+  rescheduledToUid?: string | null;
 };
 
 type CalBookingPage = {
@@ -79,7 +88,7 @@ export async function getCalBookings(view: BookingView, cursor?: string) {
   }
 }
 
-export async function getCalCancellationTarget(uid: string) {
+export async function getCalBooking(uid: string) {
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(uid)) return { notice: 'This booking could not be found.' };
   const settings = bookingSettings();
   if ('notice' in settings) return { notice: settings.notice };
@@ -99,29 +108,128 @@ export async function getCalCancellationTarget(uid: string) {
   }
 }
 
-export function canCancelCalBooking(booking: CalBooking) {
-  return ['accepted', 'pending', 'awaiting_host'].includes(booking.status ?? '');
+export function canChangeCalBooking(booking: CalBooking, action: BookingAction) {
+  const pending = booking.status === 'pending' || booking.status === 'awaiting_host';
+  const accepted = booking.status === 'accepted';
+  if (action === 'approve' || action === 'decline') return pending;
+  if (action === 'cancel') return pending || accepted;
+  return accepted;
 }
 
-export async function cancelCalBooking(uid: string, reason: string) {
+export function bookingDate(date: Date) {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: bookingTimeZone, dateStyle: 'short' }).format(date);
+}
+
+export function validBookingDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
+}
+
+export async function getCalRescheduleSlots(booking: CalBooking, date: string) {
+  if (!validBookingDate(date)) return { notice: 'Choose a valid date to see available times.' };
   const settings = bookingSettings();
   if ('notice' in settings) return { notice: settings.notice };
-  const target = await getCalCancellationTarget(uid);
-  if (!target.booking) return { notice: target.notice };
-  if (target.booking.status === 'cancelled') return { cancelled: true };
-  if (!canCancelCalBooking(target.booking)) return { notice: 'This booking is no longer eligible for cancellation.' };
+  // Philippine time is UTC+08:00. Use both ends of the selected local day for Cal.com's UTC query.
+  const start = new Date(`${date}T00:00:00+08:00`);
+  const end = new Date(`${date}T23:59:59.999+08:00`);
+  const url = new URL('https://api.cal.com/v2/slots');
+  url.search = new URLSearchParams({
+    eventTypeId: settings.eventTypeId, bookingUidToReschedule: booking.uid,
+    start: start.toISOString(), end: end.toISOString(), timeZone: bookingTimeZone,
+  }).toString();
 
-  const failedNotice = 'Cal.com could not confirm the cancellation. Check the booking status before trying again.';
   try {
-    const response = await bookingRequest(`${bookingsApi}/${uid}/cancel`, settings.apiKey, detailVersion, {
-      cancellationReason: reason || undefined,
-      cancelSubsequentBookings: false,
-    });
+    const response = await bookingRequest(url, settings.apiKey, '2024-09-04');
     if (response.status === 401 || response.status === 403) return { notice: deniedNotice };
-    if (response.ok && (await response.json())?.status === 'success') return { cancelled: true };
+    const data: { status?: string; data?: Record<string, { start: string }[]> } | null = response.ok ? await response.json() : null;
+    if (data?.status !== 'success' || !data.data) throw new Error('Invalid Cal.com slots.');
+    const now = Date.now();
+    const original = Date.parse(booking.start);
+    const slots = Object.values(data.data).flat().map((slot) => Date.parse(slot.start))
+      .filter((time) => time > now && time !== original && time >= start.getTime() && time <= end.getTime());
+    return { slots: [...new Set(slots)].sort((a, b) => a - b).map((time) => new Date(time).toISOString()) };
   } catch {
-    // Cal.com may have completed the cancellation even when the response was lost.
+    return { notice: 'Available times could not be loaded. Try again or reschedule in Cal.com.' };
   }
-  const current = await getCalCancellationTarget(uid);
-  return current.booking?.status === 'cancelled' ? { cancelled: true } : { notice: failedNotice };
+}
+
+const actionPaths: Record<BookingAction, string> = {
+  approve: 'confirm', decline: 'decline', reschedule: 'reschedule', invite: 'guests', cancel: 'cancel',
+};
+
+function hasRecipient(booking: CalBooking, email: string) {
+  return [...(booking.guests ?? []), ...(booking.attendees ?? []).map((person) => person.email),
+    ...(booking.hosts ?? []).map((host) => host.email)].some((address) => address?.toLowerCase() === email.toLowerCase());
+}
+
+async function appliedBookingChange(booking: CalBooking, change: BookingChange) {
+  switch (change.action) {
+    case 'approve': return booking.status === 'accepted' ? 'upcoming' : undefined;
+    case 'decline': return booking.status === 'rejected' || booking.status === 'declined' ? 'unconfirmed' : undefined;
+    case 'cancel': return booking.status === 'cancelled' ? 'cancelled' : undefined;
+    case 'invite': return hasRecipient(booking, change.email) ? 'upcoming' : undefined;
+    case 'reschedule': {
+      if (!booking.rescheduledToUid) return undefined;
+      const { booking: replacement } = await getCalBooking(booking.rescheduledToUid);
+      if (!replacement || Date.parse(replacement.start) !== Date.parse(change.start)) return undefined;
+      return replacement.status === 'accepted' ? 'upcoming' : 'unconfirmed';
+    }
+  }
+}
+
+export async function changeCalBooking(uid: string, change: BookingChange): Promise<{ view: BookingView } | { notice: string }> {
+  const settings = bookingSettings();
+  if ('notice' in settings) return settings;
+  const target = await getCalBooking(uid);
+  if (!target.booking) return { notice: target.notice ?? unavailableNotice };
+  const { booking } = target;
+  if (change.action === 'invite' && hasRecipient(booking, change.email)) {
+    return { notice: 'That email is already on this booking.' };
+  }
+  const applied = await appliedBookingChange(booking, change);
+  if (applied) return { view: applied };
+  if (!canChangeCalBooking(booking, change.action)) return { notice: 'This action is no longer available for this booking. Refresh the list to see its current status.' };
+
+  let body: object = {};
+  switch (change.action) {
+    case 'approve': break;
+    case 'decline': body = { reason: change.reason || undefined }; break;
+    case 'cancel': body = { cancellationReason: change.reason || undefined, cancelSubsequentBookings: false }; break;
+    case 'invite': body = { guests: [{ email: change.email }] }; break;
+    case 'reschedule': {
+      const start = new Date(change.start);
+      // Passing the verified event host as the rescheduler preserves manual approval for customer requests.
+      const hostEmail = booking.hosts?.[0]?.email;
+      if (!hostEmail) return { notice: 'Cal.com did not return the booking host. Open Cal.com to reschedule.' };
+      if (!Number.isFinite(start.getTime()) || start.toISOString() !== change.start ||
+        start.getTime() <= Date.now() || start.getTime() === Date.parse(booking.start)) {
+        return { notice: 'Choose a different future time for the booking.' };
+      }
+      body = { start: start.toISOString(), rescheduledBy: hostEmail, reschedulingReason: change.reason || undefined };
+      break;
+    }
+  }
+
+  try {
+    const response = await bookingRequest(`${bookingsApi}/${uid}/${actionPaths[change.action]}`, settings.apiKey,
+      change.action === 'invite' ? '2024-08-13' : detailVersion, body);
+    if (response.status === 401 || response.status === 403) return { notice: deniedNotice };
+    const result: { status?: string; data?: CalBooking } | null = response.ok ? await response.json() : null;
+    if (result?.status === 'success') {
+      if (change.action === 'cancel') return { view: 'cancelled' };
+      if (change.action === 'decline' || (change.action === 'reschedule' && result.data?.status !== 'accepted')) {
+        return { view: 'unconfirmed' };
+      }
+      return { view: 'upcoming' };
+    }
+  } catch {
+    // A network error can occur after Cal.com has already saved the change.
+  }
+  const current = await getCalBooking(uid);
+  const recovered = current.booking && await appliedBookingChange(current.booking, change);
+  if (recovered) return { view: recovered };
+  if (change.action === 'reschedule') return { notice: 'Cal.com could not move the booking to that time. Check availability again before retrying.' };
+  if (change.action === 'invite') return { notice: 'Cal.com could not confirm the invitation. Check the guest list before trying again.' };
+  return { notice: 'Cal.com could not confirm the change. Check the booking status before trying again.' };
 }
