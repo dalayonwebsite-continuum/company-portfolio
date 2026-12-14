@@ -21,3 +21,26 @@
   NODE_VERSION = "24"
   # TinaCloud uses the public project ID in the admin bundle and dashboard links.
   SECRETS_SCAN_OMIT_KEYS = "NEXT_PUBLIC_TINA_CLIENT_ID"
+
+# The private QA branch tests the public newsletter path and its Netlify functions.
+[context."codex/newsletter-private-qa"]
+  command = "npm run build"
+
+[context."codex/newsletter-private-qa".environment]
+  CALCOM_API_KEY = ""
+  GITHUB_FOLDER_TOKEN = ""
+  GMAIL_CONTACT_CLIENT_ID = ""
+  GMAIL_CONTACT_CLIENT_SECRET = ""
+  GMAIL_CONTACT_REFRESH_TOKEN = ""
+  GMAIL_CONTACT_READ_CLIENT_SECRET = ""
+  GMAIL_CONTACT_READ_REFRESH_TOKEN = ""
+  GMAIL_CONTACT_MODIFY_CLIENT_ID = ""
+  GMAIL_CONTACT_MODIFY_CLIENT_SECRET = ""
+  GMAIL_CONTACT_MODIFY_REFRESH_TOKEN = ""
+  NETLIFY_FORMS_API_TOKEN = ""
+  TINA_SEARCH_TOKEN = ""
+  TINA_TOKEN = ""
+  CALCOM_EVENT_TYPE_ID = ""
+  REVIEW_ID = ""
+  NEXT_PUBLIC_TINA_CLIENT_ID = ""
+  TINA_FOLDER_OWNER_ID = ""
