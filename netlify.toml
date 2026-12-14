@@ -21,3 +21,7 @@
   NODE_VERSION = "24"
   # TinaCloud uses the public project ID in the admin bundle and dashboard links.
   SECRETS_SCAN_OMIT_KEYS = "NEXT_PUBLIC_TINA_CLIENT_ID"
+
+# Gmail write access is unused by the private newsletter QA branch.
+[context."codex/newsletter-private-qa".environment]
+  GMAIL_CONTACT_MODIFY_REFRESH_TOKEN = ""
