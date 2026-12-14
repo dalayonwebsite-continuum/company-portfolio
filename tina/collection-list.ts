@@ -109,13 +109,30 @@ export function createCollectionListUpdater(root: HTMLElement, cms: TinaCMS, sig
       const current = request;
       const relativePath = path.slice(collectionDirectories[collection].length);
       lookups.set(path, 'loading');
-      void admin.fetchDocument(collection, relativePath).then(({ document }) => {
+      void admin.fetchDocument(collection, relativePath).then(async ({ document }) => {
         if (current.signal.aborted) return;
         const url = templatePreviewPath(path);
         const values = document?._values as Partial<EditorPage> & { title?: string; draft?: boolean } | undefined;
         if (!values || !url) throw new Error('Collection document metadata unavailable.');
+
+        // A native rename leaves the title intact. Verify matching rows before retaining them
+        // in the filtered list, since its index may still contain the previous filename.
+        const name = values.title ?? title ?? relativePath;
+        const matching = [...(entries?.values() ?? [])].filter((entry) => entry.path !== path && entry.name === name);
+        await Promise.all(matching.map(async (entry) => {
+          const oldPath = entry.path.slice(collectionDirectories[collection].length);
+          try {
+            await admin.fetchDocument(collection, oldPath);
+          } catch (error) {
+            if (!current.signal.aborted && entries?.get(entry.path) === entry &&
+              error instanceof Error && error.message.includes(`Unable to find record ${entry.path}`)) {
+              entries.delete(entry.path);
+            }
+          }
+        }));
+        if (current.signal.aborted) return;
         entries?.set(path, {
-          path, url, name: values.title ?? title ?? relativePath,
+          path, url, name,
           publishedUrl: values.draft === false ? publishedPath(collection, relativePath) : undefined,
           category: values.category, author: values.author, date: values.date,
           featured: values.featured, showInNavigation: values.showInNavigation, hideTitle: values.hideTitle,
