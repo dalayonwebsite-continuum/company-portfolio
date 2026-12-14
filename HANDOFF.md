@@ -101,6 +101,12 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-14 — Connect additional newsletter forms to Klaviyo
+
+- All public **Email signup** blocks now reserve a signup before capture and show the Klaviyo confirmation message after the provider accepts the request. The verified-submission handler recognizes `newsletter` and the generated `newsletter-` form names. Existing Netlify form names, contact forms, and simulated TinaCMS previews keep their behavior.
+- The reservation is still keyed by email and list, so a signup on one page blocks duplicates from other signup blocks. Existing Netlify submissions were left in place.
+- Astro diagnostics, the static build, and the editor build passed. In the browser fixture, a second signup block on a standalone page showed **Check your email to confirm**. The same address on the homepage showed **You’ve already signed up**, with one simulated Netlify entry and one Klaviyo request. The function fixture also verified duplicate events, existing membership, a definite provider rejection and retry, and filtering out unrelated forms. Hosted verification is pending.
+
 ### 2026-12-14 — Rename the TinaCMS app to Inquiries
 
 - Renamed **Apps → Gmail** to **Apps → Inquiries**, including the page heading and title. Existing inbox links still use the same route. **Open Gmail** and **Open in Gmail** still describe the Gmail links they open.
