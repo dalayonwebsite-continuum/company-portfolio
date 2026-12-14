@@ -34,6 +34,8 @@ const { id, title, description, errorMessage, variant } = Astro.props;
     unavailable: ['We couldn’t subscribe this address', 'Please try a different email address.'],
   } as const;
 
+  type NewsletterConfirmation = { email: string | null; attemptId: string };
+
   async function requestNewsletterStatus(email: string | null, signal: AbortSignal, attemptId?: string) {
     const response = await fetch('/.netlify/functions/newsletter-status', {
       method: 'POST',
@@ -63,8 +65,8 @@ const { id, title, description, errorMessage, variant } = Astro.props;
   async function submitNewsletter(body: URLSearchParams, status: HTMLElement, signal: AbortSignal) {
     const email = body.get('email');
     const { status: existing, attemptId } = await requestNewsletterStatus(email, signal);
-    if (existing === 'requested') return;
-    if (existing !== 'new') return newsletterNotice(existing);
+    if (existing === 'requested') return {};
+    if (existing !== 'new') return { notice: newsletterNotice(existing) };
     if (typeof attemptId !== 'string') throw new Error('Missing newsletter reservation');
 
     body.set('signup-attempt', attemptId);
@@ -72,7 +74,17 @@ const { id, title, description, errorMessage, variant } = Astro.props;
     await postForm(body, signal);
 
     const { status: result } = await requestNewsletterStatus(email, signal, attemptId).catch(() => ({ status: 'processing' }));
-    if (result !== 'requested') return newsletterNotice(result);
+    if (result === 'requested') return {};
+    if (result === 'processing') return { notice: newsletterNotices.processing, confirmation: { email, attemptId } };
+    return { notice: newsletterNotice(result) };
+  }
+
+  async function checkPendingConfirmation({ email, attemptId }: NewsletterConfirmation, signal: AbortSignal) {
+    // The verified form event can finish after the initial status check times out.
+    for (let check = 0; check < 2 && !signal.aborted; check += 1) {
+      const result = await requestNewsletterStatus(email, signal, attemptId).catch(() => null);
+      if (result && result.status !== 'processing') return result.status;
+    }
   }
 
   document.addEventListener('click', ({ target }) => {
@@ -120,21 +132,40 @@ const { id, title, description, errorMessage, variant } = Astro.props;
     status.textContent = newsletter ? 'Checking your email…' : 'Submitting…';
 
     try {
-      let notice;
-      if (newsletter) notice = await submitNewsletter(body, status, controller.signal);
+      let result;
+      if (newsletter) result = await submitNewsletter(body, status, controller.signal);
       else await postForm(body, controller.signal);
 
-      if (notice) {
+      if (result?.notice) {
         const heading = dialog.querySelector('h2');
         const description = dialog.querySelector('p');
         if (!heading || !description) throw new Error('Missing newsletter notice');
         const previousHeading = heading.textContent;
         const previousDescription = description.textContent;
-        [heading.textContent, description.textContent] = notice;
+        [heading.textContent, description.textContent] = result.notice;
+        const followUp = result.confirmation && new AbortController();
         dialog.addEventListener('close', () => {
+          followUp?.abort();
           heading.textContent = previousHeading;
           description.textContent = previousDescription;
         }, { once: true });
+
+        if (result.confirmation && followUp) {
+          const deadline = window.setTimeout(() => followUp.abort(), 25_000);
+          void checkPendingConfirmation(result.confirmation, followUp.signal).then((next) => {
+            if (followUp.signal.aborted || !dialog.open || next === undefined) return;
+            if (next === 'requested') {
+              heading.textContent = previousHeading;
+              description.textContent = previousDescription;
+            } else {
+              [heading.textContent, description.textContent] = newsletterNotice(next);
+            }
+          }).catch(() => {
+            if (followUp.signal.aborted || !dialog.open) return;
+            dialog.close();
+            status.textContent = status.dataset.errorMessage ?? 'Please try again.';
+          }).finally(() => window.clearTimeout(deadline));
+        }
       }
 
       form.reset();

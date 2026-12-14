@@ -103,6 +103,19 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-14 — Prepare newsletter confirmation feedback for main
+
+- Prepared [PR #3](https://github.com/dalayonwebsite-continuum/company-portfolio/pull/3) by removing the private QA branch's Netlify build overrides. The release includes the signup dialog's follow-up checks and the distinction between a captured form and a request accepted by Klaviyo. Private test evidence and the prior Ready-build result are recorded below.
+
+### 2026-12-14 — Keep checking for newsletter confirmation acceptance
+
+- If the first status check is still processing, the open signup dialog now checks the same attempt again without resubmitting the Netlify form. It switches to **Check your email to confirm** when the status endpoint reports that Klaviyo accepted the request. Closing the dialog cancels further checks.
+- A captured form without a recorded Klaviyo acceptance stays in the processing state. Local browser checks covered immediate and delayed acceptance, an unconfirmed request, closing the dialog, and an existing subscriber. The static build and the captured-versus-accepted status check passed.
+- On [private deploy `6b1fd85ff6e2db15e909c72c`](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1fd85ff6e2db15e909c72c) at 8:05 p.m. Philippine time, the approved signup displayed **Check your email to confirm**. Netlify Forms recorded one verified `newsletter` submission for the test address.
+- Gmail Inbox and Spam showed no confirmation by 8:14 p.m. Philippine time. The message appeared in Inbox later. Its headers place sending at 8:05:04 p.m. and Gmail acceptance at 8:16:17 p.m., an 11-minute, 13-second delay. Confirmed the original link and verified the exact test address joined Klaviyo’s Email List as its fifth member.
+- Gmail reported a DMARC failure for the default `@gmail.com` sender on the delayed message and on two earlier messages that arrived promptly. Klaviyo has no branded sending domain configured. The headers identify the delivery delay but do not establish its cause. An aligned sender requires a domain DALAYON controls. Netlify kept the preview unpublished and `e4a078c` live and locked.
+- A fresh approved retest at 8:24 p.m. Philippine time displayed **Check your email to confirm** and added one verified `newsletter` submission. Klaviyo sent the email at 8:24:46 p.m. and Gmail accepted it at 8:24:48 p.m., about six seconds after signup. Confirmed the opt-in and verified both test addresses in **Email List**, which had six members. Gmail still reported DMARC failure for the fresh message. The account sender and website publication settings stayed as configured.
+
 ### 2026-12-14 — Verify the newsletter on the Ready to publish build
 
 - On [Ready deploy `6b1fcfff4719d273c0f67264`](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1fcfff4719d273c0f67264) at 7:20 p.m. Philippine time, submitted one approved test address through the homepage Email signup block. Netlify Forms showed the matching verified entry under `newsletter`. Its verified count increased from four to five.
