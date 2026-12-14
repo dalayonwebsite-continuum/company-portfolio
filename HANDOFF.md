@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 14 December 2026.** Netlify shows `e4a078c` live with auto-publishing off. Guest validation build `dcd71de` is **Ready to publish** and unpublished. The trusted private editor `10d94d8` passed approval, rescheduling, decline, cancellation, and guest email delivery with separate attendee and guest inboxes. The expanded Netlify Forms message layout passed local checks and signed-in testing with existing contact and newsletter submissions. The earlier `6553fdd` preview matched the actual Forms submission counts and opened the project's Forms dashboard and DALAYON's Gmail inbox. [Ready guest validation deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1f9772fbfc8620d0c1382b)
+**Status on 14 December 2026.** Netlify shows `e4a078c` live with auto-publishing off. Inquiries rename build `65da33f` is **Ready to publish** and unpublished. It includes the guest invitation validation from `dcd71de`. The trusted private editor `10d94d8` passed approval, rescheduling, decline, cancellation, and guest email delivery with separate attendee and guest inboxes. The expanded Netlify Forms message layout passed local checks and signed-in testing with existing contact and newsletter submissions. The earlier `6553fdd` preview matched the actual Forms submission counts and opened the project's Forms dashboard and DALAYON's Gmail inbox. [Ready Inquiries deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1f9cf9b47ffe0a1a948db6)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -104,7 +104,7 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 ### 2026-12-14 — Rename the TinaCMS app to Inquiries
 
 - Renamed **Apps → Gmail** to **Apps → Inquiries**, including the page heading and title. Existing inbox links still use the same route. **Open Gmail** and **Open in Gmail** still describe the Gmail links they open.
-- Astro diagnostics and the editor build passed. Verified that the existing inquiry route resolves to the **Inquiries** menu entry. Hosted verification is pending.
+- Astro diagnostics and the editor build passed. The served local route showed the **Inquiries** heading and title and the **Open Gmail** link, with sign-in still required. Verified the **Inquiries** sidebar label on private deploy `6b1f9cf9b47ffe0a1a948db6`. Netlify marked the build ready and unpublished. [Private TinaCMS Inquiries](https://6b1f9cf9b47ffe0a1a948db6--dalayon-website-continuum.netlify.app/admin/index.html#/~/_cms/apps/website-activity)
 
 ### 2026-12-14 — Clarify and validate guest invitations in TinaCMS
 
