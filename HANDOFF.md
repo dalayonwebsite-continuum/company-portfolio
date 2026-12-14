@@ -1,8 +1,10 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 14 December 2026.** Netlify shows `e4a078c` live with auto-publishing off. Inquiries rename build `65da33f` is **Ready to publish** and unpublished. It includes the guest invitation validation from `dcd71de`. The trusted private editor `10d94d8` passed approval, rescheduling, decline, cancellation, and guest email delivery with separate attendee and guest inboxes. The expanded Netlify Forms message layout passed local checks and signed-in testing with existing contact and newsletter submissions. The earlier `6553fdd` preview matched the actual Forms submission counts and opened the project's Forms dashboard and DALAYON's Gmail inbox. [Ready Inquiries deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1f9cf9b47ffe0a1a948db6)
+**Status on 14 December 2026.** Netlify shows `e4a078c` live with auto-publishing off. Newsletter fix build `288a7fb` is **Ready to publish** and unpublished. It includes the Inquiries rename and guest invitation validation. The trusted private editor `10d94d8` passed approval, rescheduling, decline, cancellation, and guest email delivery with separate attendee and guest inboxes. The expanded Netlify Forms message layout passed local checks and signed-in testing with existing contact and newsletter submissions. The earlier `6553fdd` preview matched the actual Forms submission counts and opened the project's Forms dashboard and DALAYON's Gmail inbox. [Ready newsletter fix](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1fbc627e3ffad7188580da)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
+
+**Private newsletter QA on 14 December 2026.** The additional `/work/` signup passed capture, double opt-in delivery, confirmation, and Klaviyo Email List membership on [private deploy `6b1fcdb8efd6af8fb6aa5986`](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1fcdb8efd6af8fb6aa5986). The preview key and list ID are scoped to `codex/newsletter-private-qa`.
 
 ## Handoff workflow
 
@@ -101,11 +103,30 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-14 — Verify an additional newsletter signup through Klaviyo opt-in
+
+- Created the approved **DALAYON Newsletter Preview QA** key with Lists, Profiles, and Subscriptions access. Saved it as the secret `KLAVIYO_PRIVATE_API_KEY` and set `KLAVIYO_LIST_ID` to Email List on the exact `codex/newsletter-private-qa` branch only. Rebuilt [draft QA PR #2](https://github.com/dalayonwebsite-continuum/company-portfolio/pull/2) at `440bb0d`.
+- At 7:07 p.m. Philippine time, the approved retry showed **Check your email to confirm** and Netlify Forms recorded one verified `newsletter-work` submission. Gmail received **Confirm Your Subscription** in the Inbox. Confirmed the link and verified **Subscribed** on the exact test profile at 7:08 p.m. Klaviyo’s **Email List** increased from two to three members. The test profile remains subscribed for QA evidence.
+- Updated and read back the [QA audit](https://docs.google.com/document/d/1n4tXnMI-FHYDmHDPQS8i8i4GWoeyxq4WtaJitjfFDVg/edit). Netlify returned 401 to signed-out access, confirmed `e4a078c` remains live and locked, and showed release `288a7fb` Ready and unpublished.
+- Recorded the QA result on `main`, which already contains the newsletter fix at `288a7fb`. The temporary test form and branch configuration remain on draft PR #2. The handoff-only commit skips a Netlify rebuild.
+
+### 2026-12-14 — Test an additional newsletter signup on the private preview
+
+- Added a temporary `newsletter-work` block on `/work/` in [draft QA PR #2](https://github.com/dalayonwebsite-continuum/company-portfolio/pull/2). The QA branch built the public site without unrelated integration settings after Netlify’s secret scan flagged inherited placeholders. Netlify detected the test form, and the preview returned HTTP 401 when signed out.
+- At 6:51 p.m. Philippine time, one approved internal signup on [private deploy `6b1fc9daab1580a29cf43f31`](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1fc9daab1580a29cf43f31) returned HTTP 503 from `newsletter-status` before capture. Netlify Forms showed zero verified or spam submissions for `newsletter-work`. Gmail searches including Spam found no opt-in email, and Klaviyo’s Email List still had two members without the test address.
+- Updated and verified the [QA audit](https://docs.google.com/document/d/1n4tXnMI-FHYDmHDPQS8i8i4GWoeyxq4WtaJitjfFDVg/edit). A retry needs working Klaviyo credentials scoped to a private preview and confirmation that the updated Netlify form event handler processes its submission. The project’s preview credential is a placeholder. Netlify verified `e4a078c` is still live and locked, and the Ready release `288a7fb` remains unpublished.
+
+### 2026-12-14 — Refresh the TinaCMS integration guide and QA audit
+
+- Updated the release snapshot, Klaviyo setup steps, and QA findings in the [TinaCMS Integration Guide and QA Audit](https://docs.google.com/document/d/1n4tXnMI-FHYDmHDPQS8i8i4GWoeyxq4WtaJitjfFDVg/edit). Recorded the staged newsletter fix, the passing build and duplicate-signup fixtures, and the outstanding real opt-in and Klaviyo list membership check.
+- Read back the updated guide and verified the staged Netlify deploy link, existing headings, and tables. This update was limited to documentation. The deploy remains unpublished per the recorded release status.
+
 ### 2026-12-14 — Connect additional newsletter forms to Klaviyo
 
 - All public **Email signup** blocks now reserve a signup before capture and show the Klaviyo confirmation message after the provider accepts the request. The verified-submission handler recognizes `newsletter` and the generated `newsletter-` form names. Existing Netlify form names, contact forms, and simulated TinaCMS previews keep their behavior.
 - The reservation is still keyed by email and list, so a signup on one page blocks duplicates from other signup blocks. Existing Netlify submissions were left in place.
-- Astro diagnostics, the static build, and the editor build passed. In the browser fixture, a second signup block on a standalone page showed **Check your email to confirm**. The same address on the homepage showed **You’ve already signed up**, with one simulated Netlify entry and one Klaviyo request. The function fixture also verified duplicate events, existing membership, a definite provider rejection and retry, and filtering out unrelated forms. Hosted verification is pending.
+- Astro diagnostics, the static build, and the editor build passed. In the browser fixture, a second signup block on a standalone page showed **Check your email to confirm**. The same address on the homepage showed **You’ve already signed up**, with one simulated Netlify entry and one Klaviyo request. The function fixture also verified duplicate events, existing membership, a definite provider rejection and retry, and filtering out unrelated forms.
+- Netlify packaged the updated `submission-created` function on private deploy `6b1fbc627e3ffad7188580da`. The staged homepage rendered the contact and newsletter forms. The deploy is **Ready to publish** and unpublished. The later private QA run above verified an additional signup through opt-in and list membership. [Staged deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1fbc627e3ffad7188580da)
 
 ### 2026-12-14 — Rename the TinaCMS app to Inquiries
 
