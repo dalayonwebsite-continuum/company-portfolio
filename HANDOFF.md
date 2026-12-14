@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 14 December 2026.** Netlify shows `e4a078c` live with auto-publishing off. Build `aae4a7b` from the newsletter QA merge is **Ready to publish** and unpublished. It includes the newsletter fix, the Inquiries rename, and guest invitation validation. The trusted private editor `10d94d8` passed approval, rescheduling, decline, cancellation, and guest email delivery with separate attendee and guest inboxes. The expanded Netlify Forms message layout passed local checks and signed-in testing with existing contact and newsletter submissions. The earlier `6553fdd` preview matched the actual Forms submission counts and opened the project's Forms dashboard and DALAYON's Gmail inbox. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1fcfff4719d273c0f67264)
+**Status on 14 December 2026.** Netlify shows `e4a078c` live with auto-publishing off. Build `faee3dd` from PR #3 is **Ready to publish** and unpublished. It includes the newsletter confirmation feedback fix, the Inquiries rename, and guest invitation validation. The trusted private editor `10d94d8` passed approval, rescheduling, decline, cancellation, and guest email delivery with separate attendee and guest inboxes. The expanded Netlify Forms message layout passed local checks and signed-in testing with existing contact and newsletter submissions. The earlier `6553fdd` preview matched the actual Forms submission counts and opened the project's Forms dashboard and DALAYON's Gmail inbox. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1fe14c82d7a8db28f55746)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -103,9 +103,10 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
-### 2026-12-14 — Prepare newsletter confirmation feedback for main
+### 2026-12-14 — Merge newsletter confirmation feedback into main
 
 - Prepared [PR #3](https://github.com/dalayonwebsite-continuum/company-portfolio/pull/3) by removing the private QA branch's Netlify build overrides. The release includes the signup dialog's follow-up checks and the distinction between a captured form and a request accepted by Klaviyo. Private test evidence and the prior Ready-build result are recorded below.
+- Astro diagnostics and the static build passed. GitHub confirmed PR #3 merged at `faee3dd`. Netlify marked deploy `6b1fe14c82d7a8db28f55746` Ready and unpublished. The existing live build remains locked.
 
 ### 2026-12-14 — Keep checking for newsletter confirmation acceptance
 
