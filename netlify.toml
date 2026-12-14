@@ -17,6 +17,10 @@
   KLAVIYO_PRIVATE_API_KEY = ""
   NETLIFY_FORMS_API_TOKEN = ""
 
+# The private regression preview does not use Gmail write access.
+[context."codex/private-booking-editor-qa".environment]
+  GMAIL_CONTACT_MODIFY_REFRESH_TOKEN = ""
+
 [build.environment]
   NODE_VERSION = "24"
   # TinaCloud uses the public project ID in the admin bundle and dashboard links.
