@@ -103,6 +103,12 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-14 — Verify the newsletter on the Ready to publish build
+
+- On [Ready deploy `6b1fcfff4719d273c0f67264`](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1fcfff4719d273c0f67264) at 7:20 p.m. Philippine time, submitted one approved test address through the homepage Email signup block. Netlify Forms showed the matching verified entry under `newsletter`. Its verified count increased from four to five.
+- Gmail Inbox received **Confirm Your Subscription** about four seconds after submission. The page displayed **We’re processing your signup**. After confirming, Klaviyo showed the exact test address in **Email List** and recorded **Subscribed to Email Marketing** at 7:21 p.m. The test address remains subscribed. Function logs did not identify which deploy handled the verified event. The additional-block test with the updated handler is recorded below.
+- Netlify confirmed the staged build remains Ready and unpublished, and `e4a078c` remains live and locked. The staged homepage returned HTTP 401 when signed out.
+
 ### 2026-12-14 — Merge newsletter QA PR #2
 
 - Prepared [PR #2](https://github.com/dalayonwebsite-continuum/company-portfolio/pull/2) for main by removing its temporary Work-page form and Netlify build overrides. Verified both files match main. Corrected the README to reflect that all public Email signup blocks use the same Klaviyo list and double opt-in.
