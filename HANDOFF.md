@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 14 December 2026.** Netlify shows `e4a078c` live with auto-publishing off. Booking management build `10d94d8` is **Ready to publish** and unpublished. The previous staged deploy `42b3559` passed the booking, approval, cancellation, email, and reopened-slot checks. The expanded Netlify Forms message layout passed local checks and signed-in testing with existing contact and newsletter submissions. The earlier `6553fdd` preview matched the actual Forms submission counts and opened the project's Forms dashboard and DALAYON's Gmail inbox. [Ready booking management deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1f7b03307eacbdf71e64f2)
+**Status on 14 December 2026.** Netlify shows `e4a078c` live with auto-publishing off. Booking management build `10d94d8` is **Ready to publish** and unpublished. Approval, rescheduling, decline, and cancellation worked in the signed-in staged editor. Guest invitation delivery failed for the internal test alias, and cancellation succeeded on retry with a reason. The expanded Netlify Forms message layout passed local checks and signed-in testing with existing contact and newsletter submissions. The earlier `6553fdd` preview matched the actual Forms submission counts and opened the project's Forms dashboard and DALAYON's Gmail inbox. [Ready booking management deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1f7b03307eacbdf71e64f2)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -101,11 +101,18 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-14 — Verify booking management on the private deploy
+
+- Added the approved exact `6b1f7b03307eacbdf71e64f2` deploy origin to TinaCloud Site URLs and signed in to the staged editor. The exact origin remains approved for private review. [Staged TinaCMS Bookings](https://6b1f7b03307eacbdf71e64f2--dalayon-website-continuum.netlify.app/admin/index.html#/~/_cms/apps/bookings)
+- The 16 December internal request appeared in **Pending** at 10:00 a.m. Philippine time. **Approve** moved it to **Upcoming**. **Reschedule** moved it to 11:30 a.m. and kept it in **Upcoming**. **Invite guest** returned “Cal.com could not confirm the invitation.” A search across the DALAYON inbox, including Spam, found only the older invitation to the test guest alias. The cause of this invite failure is unconfirmed.
+- The 17 December 11:00 a.m. request appeared in **Pending**. **Decline** cleared Pending, and the record appeared under **Canceled**. The first cancellation attempt for the rescheduled booking returned a generic error with a blank reason. A retry with an internal reason succeeded. Confirmed the correct 11:30 a.m. row in **Canceled** and an empty **Upcoming** tab. The cause of the first cancellation error is unconfirmed.
+- Netlify still shows `10d94d8` as unpublished and **Ready to publish**, with auto-publishing off and `e4a078c` live.
+
 ### 2026-12-14 — Manage Discovery Call bookings in TinaCMS
 
 - Added **Approve** and **Decline** to **Pending**, and **Reschedule** and **Invite guest** to **Upcoming**. Owners and admins confirm each action in TinaCMS. Rescheduling uses Cal.com availability in Philippine time and guest invitations use the existing booking.
 - Astro diagnostics, the static build, and the hosted editor build passed locally. The compiled editor passed simulated Cal.com checks for each action, date and slot filtering, conflicts, reschedule recovery after a lost response, duplicate prevention, and owner, event and origin restrictions.
-- The staged deploy `6b1f7b03307eacbdf71e64f2` built successfully and remains unpublished. Its private `/book/` opened the Discovery Call calendar and availability. The booking page, admin, and Bookings route returned `401` to a signed-out request. Signed-in verification of the new actions and invitation delivery is pending. [Private booking page](https://6b1f7b03307eacbdf71e64f2--dalayon-website-continuum.netlify.app/book/)
+- The staged deploy `6b1f7b03307eacbdf71e64f2` built successfully and remains unpublished. Its private `/book/` opened the Discovery Call calendar and availability. The booking page, admin, and Bookings route returned `401` to a signed-out request. [Private booking page](https://6b1f7b03307eacbdf71e64f2--dalayon-website-continuum.netlify.app/book/)
 
 ### 2026-12-14 — Test the staged booking release end to end
 
