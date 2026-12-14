@@ -103,12 +103,17 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-14 — Merge newsletter QA PR #2
+
+- Prepared [PR #2](https://github.com/dalayonwebsite-continuum/company-portfolio/pull/2) for main by removing its temporary Work-page form and Netlify build overrides. Verified both files match main. Corrected the README to reflect that all public Email signup blocks use the same Klaviyo list and double opt-in.
+- The verified private test is recorded below. Netlify's live deploy remains locked, and publication is pending owner approval.
+
 ### 2026-12-14 — Verify an additional newsletter signup through Klaviyo opt-in
 
 - Created the approved **DALAYON Newsletter Preview QA** key with Lists, Profiles, and Subscriptions access. Saved it as the secret `KLAVIYO_PRIVATE_API_KEY` and set `KLAVIYO_LIST_ID` to Email List on the exact `codex/newsletter-private-qa` branch only. Rebuilt [draft QA PR #2](https://github.com/dalayonwebsite-continuum/company-portfolio/pull/2) at `440bb0d`.
 - At 7:07 p.m. Philippine time, the approved retry showed **Check your email to confirm** and Netlify Forms recorded one verified `newsletter-work` submission. Gmail received **Confirm Your Subscription** in the Inbox. Confirmed the link and verified **Subscribed** on the exact test profile at 7:08 p.m. Klaviyo’s **Email List** increased from two to three members. The test profile remains subscribed for QA evidence.
 - Updated and read back the [QA audit](https://docs.google.com/document/d/1n4tXnMI-FHYDmHDPQS8i8i4GWoeyxq4WtaJitjfFDVg/edit). Netlify returned 401 to signed-out access, confirmed `e4a078c` remains live and locked, and showed release `288a7fb` Ready and unpublished.
-- Recorded the QA result on `main`, which already contains the newsletter fix at `288a7fb`. The temporary test form and branch configuration remain on draft PR #2. The handoff-only commit skips a Netlify rebuild.
+- Recorded the QA result on `main`, which already contains the newsletter fix at `288a7fb`. The temporary test form and branch configuration were isolated in PR #2 during testing. The handoff-only commit skips a Netlify rebuild.
 
 ### 2026-12-14 — Test an additional newsletter signup on the private preview
 

@@ -5,25 +5,6 @@
     {
       "_template": "listing",
       "heading": "Work"
-    },
-    {
-      "signup": {
-        "widthDesktop": 50,
-        "cornerRadius": 100,
-        "buttonDisplay": "arrow",
-        "integratedButton": true
-      },
-      "buttonStyle": "plain",
-      "heading": "Newsletter signup QA",
-      "body": "Internal test form for the additional signup block.",
-      "layout": {
-        "newsletterGap": 16,
-        "topSpacing": "custom",
-        "topSpacingPixels": 40,
-        "bottomSpacing": "custom",
-        "bottomSpacingPixels": 40
-      },
-      "_template": "newsletter"
     }
   ]
 }
