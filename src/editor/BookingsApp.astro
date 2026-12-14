@@ -189,8 +189,8 @@ function bookingTime(start: string, end: string) {
             {selection.action === 'invite' && (
               <>
                 <label for="guest-email">Guest email</label>
-                <input type="email" id="guest-email" name="email" maxlength="254" value={email} required />
-                <p>Cal.com sends the guest an invitation for this meeting.</p>
+                <input type="email" id="guest-email" name="email" maxlength="254" value={email} aria-describedby="guest-email-help" required />
+                <p id="guest-email-help">Use a separate email for each attendee. Cal.com treats +aliases of an attendee’s address as the same inbox.</p>
                 {booking.guests?.length ? <p>Guests already added<br />{booking.guests.join(', ')}</p> : null}
               </>
             )}

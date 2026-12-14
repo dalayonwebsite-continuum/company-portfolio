@@ -101,6 +101,11 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-14 — Clarify and validate guest invitations in TinaCMS
+
+- Traced the failed internal invite to Cal.com’s attendee deduplication. It uses the address before the `+` tag, so the approved requester and guest aliases counted as the same inbox. TinaCMS now checks for that conflict before sending and explains how to enter a separate guest address. The invitation continues to update the existing Cal.com booking. [Cal.com guest validation](https://github.com/calcom/cal.diy/blob/main/packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts)
+- TinaCMS reports when a guest was added after an uncertain provider response. Email delivery still needs verification with separate attendee and guest inboxes.
+
 ### 2026-12-14 — Verify booking management on the private deploy
 
 - Added the approved exact `6b1f7b03307eacbdf71e64f2` deploy origin to TinaCloud Site URLs and signed in to the staged editor. The exact origin remains approved for private review. [Staged TinaCMS Bookings](https://6b1f7b03307eacbdf71e64f2--dalayon-website-continuum.netlify.app/admin/index.html#/~/_cms/apps/bookings)

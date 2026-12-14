@@ -286,7 +286,7 @@ Edit **Pages → Book a Meeting → Booking** to change the introduction or Cal.
 In the hosted editor, project owners and admins can open **Apps → Bookings**. It opens on **Upcoming**, followed by **Pending** and **Canceled**. Times are shown in Philippine time.
 
 - In **Pending**, use **Approve** or **Decline**, then confirm. Approved bookings move to **Upcoming**. Cal.com can share an optional decline reason with the requester.
-- In **Upcoming**, use **Reschedule**, pick a date, and choose **Show available times**. Select a time and choose **Confirm new time**. Use **Invite guest** to enter an email and send a calendar invitation for the existing meeting through Cal.com. [Cal.com guest invitations](https://cal.com/docs/api-reference/v2/bookings-guests/add-guests-to-an-existing-booking)
+- In **Upcoming**, use **Reschedule**, pick a date, and choose **Show available times**. Select a time and choose **Confirm new time**. Use **Invite guest** to send a calendar invitation for the existing meeting through Cal.com. Each attendee needs a separate email address. Cal.com treats +aliases of an attendee’s address as the same inbox. [Cal.com guest invitations](https://cal.com/docs/api-reference/v2/bookings-guests/add-guests-to-an-existing-booking)
 - In **Upcoming** or **Pending**, use **Cancel booking**, review the details, and choose **Confirm cancellation**. Cal.com can share an optional cancellation reason, and the app opens **Canceled** after confirmation.
 
 Use **Refresh** to load changes made in Cal.com. Select a meeting title or **Open Cal.com** to open the provider dashboard. [Manage Cal.com bookings](https://cal.com/help/bookings/manage-a-booking)

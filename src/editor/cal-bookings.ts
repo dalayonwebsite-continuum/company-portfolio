@@ -158,9 +158,26 @@ const actionPaths: Record<BookingAction, string> = {
   approve: 'confirm', decline: 'decline', reschedule: 'reschedule', invite: 'guests', cancel: 'cancel',
 };
 
-function hasRecipient(booking: CalBooking, email: string) {
-  return [...(booking.guests ?? []), ...(booking.attendees ?? []).map((person) => person.email),
-    ...(booking.hosts ?? []).map((host) => host.email)].some((address) => address?.toLowerCase() === email.toLowerCase());
+function attendeeEmails(booking: CalBooking) {
+  return [...(booking.guests ?? []), ...(booking.attendees ?? []).map((person) => person.email)]
+    .flatMap((email) => email ? [email.toLowerCase()] : []);
+}
+
+function attendeeAddress(email: string) {
+  const [localPart, domain] = email.toLowerCase().split('@');
+  // Cal.com strips plus tags when checking whether an attendee is already on the booking.
+  return `${localPart.split('+')[0]}@${domain}`;
+}
+
+function inviteConflict(booking: CalBooking, email: string) {
+  const attendees = attendeeEmails(booking);
+  const hostEmails = booking.hosts?.map((host) => host.email?.toLowerCase()) ?? [];
+  if (attendees.includes(email.toLowerCase()) || hostEmails.includes(email.toLowerCase())) {
+    return 'That email is already on this booking.';
+  }
+  if (attendees.some((address) => attendeeAddress(address) === attendeeAddress(email))) {
+    return 'Cal.com treats this address and an existing attendee’s +alias as the same inbox. Enter a different guest email.';
+  }
 }
 
 async function appliedBookingChange(booking: CalBooking, change: BookingChange) {
@@ -168,7 +185,7 @@ async function appliedBookingChange(booking: CalBooking, change: BookingChange) 
     case 'approve': return booking.status === 'accepted' ? 'upcoming' : undefined;
     case 'decline': return booking.status === 'rejected' || booking.status === 'declined' ? 'unconfirmed' : undefined;
     case 'cancel': return booking.status === 'cancelled' ? 'cancelled' : undefined;
-    case 'invite': return hasRecipient(booking, change.email) ? 'upcoming' : undefined;
+    case 'invite': return undefined;
     case 'reschedule': {
       if (!booking.rescheduledToUid) return undefined;
       const { booking: replacement } = await getCalBooking(booking.rescheduledToUid);
@@ -184,8 +201,9 @@ export async function changeCalBooking(uid: string, change: BookingChange): Prom
   const target = await getCalBooking(uid);
   if (!target.booking) return { notice: target.notice ?? unavailableNotice };
   const { booking } = target;
-  if (change.action === 'invite' && hasRecipient(booking, change.email)) {
-    return { notice: 'That email is already on this booking.' };
+  if (change.action === 'invite') {
+    const conflict = inviteConflict(booking, change.email);
+    if (conflict) return { notice: conflict };
   }
   const applied = await appliedBookingChange(booking, change);
   if (applied) return { view: applied };
@@ -221,15 +239,22 @@ export async function changeCalBooking(uid: string, change: BookingChange): Prom
       if (change.action === 'decline' || (change.action === 'reschedule' && result.data?.status !== 'accepted')) {
         return { view: 'unconfirmed' };
       }
-      return { view: 'upcoming' };
+      if (change.action !== 'invite' || (result.data && attendeeEmails(result.data).includes(change.email.toLowerCase()))) {
+        return { view: 'upcoming' };
+      }
     }
   } catch {
     // A network error can occur after Cal.com has already saved the change.
   }
   const current = await getCalBooking(uid);
+  if (change.action === 'invite') {
+    if (current.booking && attendeeEmails(current.booking).includes(change.email.toLowerCase())) {
+      return { notice: 'Cal.com added the guest. Email delivery is unconfirmed.' };
+    }
+    return { notice: 'Cal.com could not confirm the invitation. Check the guest list before trying again.' };
+  }
   const recovered = current.booking && await appliedBookingChange(current.booking, change);
   if (recovered) return { view: recovered };
   if (change.action === 'reschedule') return { notice: 'Cal.com could not move the booking to that time. Check availability again before retrying.' };
-  if (change.action === 'invite') return { notice: 'Cal.com could not confirm the invitation. Check the guest list before trying again.' };
   return { notice: 'Cal.com could not confirm the change. Check the booking status before trying again.' };
 }
