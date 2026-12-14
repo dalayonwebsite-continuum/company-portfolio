@@ -107,7 +107,8 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 - If the first status check is still processing, the open signup dialog now checks the same attempt again without resubmitting the Netlify form. It switches to **Check your email to confirm** when the status endpoint reports that Klaviyo accepted the request. Closing the dialog cancels further checks.
 - A captured form without a recorded Klaviyo acceptance stays in the processing state. Local browser checks covered immediate and delayed acceptance, an unconfirmed request, closing the dialog, and an existing subscriber. The static build and the captured-versus-accepted status check passed.
-- Hosted verification uses the saved settings for the private `codex/newsletter-private-qa` branch. Keep the live deploy locked.
+- On [private deploy `6b1fd85ff6e2db15e909c72c`](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1fd85ff6e2db15e909c72c) at 8:05 p.m. Philippine time, the approved signup displayed **Check your email to confirm**. Netlify Forms recorded one verified `newsletter` submission for the test address.
+- Gmail Inbox and Spam showed no confirmation by 8:14 p.m. Philippine time. Klaviyo’s Email List still had four members and double opt-in was enabled. Confirmation and membership for this test remain pending. Netlify showed the preview unpublished, returned 401 when signed out, and kept `e4a078c` live and locked.
 
 ### 2026-12-14 — Merge newsletter QA PR #2
 
