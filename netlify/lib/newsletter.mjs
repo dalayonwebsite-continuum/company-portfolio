@@ -77,7 +77,7 @@ async function newsletterMembership(email, { listId, headers }) {
 function savedRequestStatus(entry) {
   if (!entry) return 'new';
   if (entry.data === 'failed') return 'failed';
-  if (entry.data === 'requested' || entry.data === 'captured') return 'pending';
+  if (entry.data === 'requested') return 'pending';
   return 'processing';
 }
 

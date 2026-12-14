@@ -103,6 +103,12 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-14 — Keep checking for newsletter confirmation acceptance
+
+- If the first status check is still processing, the open signup dialog now checks the same attempt again without resubmitting the Netlify form. It switches to **Check your email to confirm** when the status endpoint reports that Klaviyo accepted the request. Closing the dialog cancels further checks.
+- A captured form without a recorded Klaviyo acceptance stays in the processing state. Local browser checks covered immediate and delayed acceptance, an unconfirmed request, closing the dialog, and an existing subscriber. The static build and the captured-versus-accepted status check passed.
+- Hosted verification uses the saved settings for the private `codex/newsletter-private-qa` branch. Keep the live deploy locked.
+
 ### 2026-12-14 — Merge newsletter QA PR #2
 
 - Prepared [PR #2](https://github.com/dalayonwebsite-continuum/company-portfolio/pull/2) for main by removing its temporary Work-page form and Netlify build overrides. Verified both files match main. Corrected the README to reflect that all public Email signup blocks use the same Klaviyo list and double opt-in.
