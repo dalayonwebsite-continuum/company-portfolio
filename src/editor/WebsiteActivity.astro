@@ -49,7 +49,7 @@ const gmailConfigured = Boolean(canReply && contactReplySettings());
 const historyUnavailable = Boolean(canReply && !data?.conversation);
 const notice = !hosted ? 'Live inquiries are available in the hosted TinaCMS editor.'
   : !user ? 'Sign in to the TinaCloud editor to view inquiries.'
-    : !authorized ? 'Gmail is available to the project owner and TinaCloud admins.'
+    : !authorized ? 'Inquiries are available to the project owner and TinaCloud admins.'
       : data?.notice;
 
 const dateFormat = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' });
@@ -88,7 +88,7 @@ function messagePreview(message?: string) {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>{inquiry ? senderLabel(inquiry) + ' | Gmail' : 'Gmail | DALAYON Apps'}</title>
+    <title>{inquiry ? `${senderLabel(inquiry)} | ${gmailEditorApp.label}` : `${gmailEditorApp.label} | DALAYON Apps`}</title>
   </head>
   <body>
     <main data-gmail-view data-live={authorized ? 'true' : undefined} data-total-unread={data?.totalUnread}
@@ -97,7 +97,7 @@ function messagePreview(message?: string) {
       data-mail-unavailable={data?.mail.unavailable ? 'true' : undefined}>
       <header>
         <h1>
-          Gmail <span class="unread-count" data-unread-count="contacts" hidden={!data?.totalUnread}>
+          {gmailEditorApp.label} <span class="unread-count" data-unread-count="contacts" hidden={!data?.totalUnread}>
             <span aria-hidden="true">{data?.totalUnread ?? 0}</span><span class="sr-only">{data?.totalUnread ?? 0} unread</span>
           </span>
         </h1>

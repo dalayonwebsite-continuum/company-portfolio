@@ -54,7 +54,7 @@ export const POST: APIRoute = async ({ request, url, cookies }) => {
   const headers = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' };
   const respond = (status: number, message: string) => Response.json({ message }, { status, headers });
   if (import.meta.env.DEV || request.headers.get('origin') !== url.origin || request.headers.get('sec-fetch-site') === 'cross-site') {
-    return respond(403, 'Open Gmail from the TinaCMS editor.');
+    return respond(403, 'Open Inquiries from the TinaCMS editor.');
   }
   const token = cookies.get(previewCookie)?.value;
   const user = token ? await getPreviewUser(`Bearer ${token}`) : undefined;

@@ -101,6 +101,11 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-14 — Rename the TinaCMS app to Inquiries
+
+- Renamed **Apps → Gmail** to **Apps → Inquiries**, including the page heading and title. Existing inbox links still use the same route. **Open Gmail** and **Open in Gmail** still describe the Gmail links they open.
+- Astro diagnostics and the editor build passed. Verified that the existing inquiry route resolves to the **Inquiries** menu entry. Hosted verification is pending.
+
 ### 2026-12-14 — Clarify and validate guest invitations in TinaCMS
 
 - Traced the failed internal invite to Cal.com’s attendee deduplication. It uses the address before the `+` tag, so the approved requester and guest aliases counted as the same inbox. TinaCMS now checks for that conflict before sending and explains how to enter a separate guest address. The invitation continues to update the existing Cal.com booking. [Cal.com guest validation](https://github.com/calcom/cal.diy/blob/main/packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts)
