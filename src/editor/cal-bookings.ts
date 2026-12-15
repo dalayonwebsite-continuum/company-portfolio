@@ -10,6 +10,7 @@ const detailVersion = '2026-02-25';
 const deniedNotice = 'Cal.com denied access. Check the server-side API key.';
 const unavailableNotice = 'Bookings are temporarily unavailable. Refresh to try again or open Cal.com.';
 export const bookingReasonLimit = 400;
+export const defaultCancellationReason = 'Canceled by the host.';
 export const bookingTimeZone = 'Asia/Manila';
 
 type CalBooking = {
@@ -213,7 +214,11 @@ export async function changeCalBooking(uid: string, change: BookingChange): Prom
   switch (change.action) {
     case 'approve': break;
     case 'decline': body = { reason: change.reason || undefined }; break;
-    case 'cancel': body = { cancellationReason: change.reason || undefined, cancelSubsequentBookings: false }; break;
+    case 'cancel': {
+      // Cal.com has rejected requests without a reason on rescheduled bookings.
+      body = { cancellationReason: change.reason.trim() || defaultCancellationReason, cancelSubsequentBookings: false };
+      break;
+    }
     case 'invite': body = { guests: [{ email: change.email }] }; break;
     case 'reschedule': {
       const start = new Date(change.start);

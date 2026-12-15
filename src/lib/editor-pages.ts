@@ -42,6 +42,13 @@ export function isProjectFolderMarker(path: string) {
 export function projectFolderSlug(path: string) {
   return path.toLowerCase().replaceAll('.', '');
 }
+
+export function publishedPath(kind: EditorialCollection, path: string) {
+  const slug = path.replace(/\.(json|md)$/, '');
+  if (kind === 'sitePage') return `/${encodeURIComponent(slug)}/`;
+  const prefix = kind === 'project' ? '/work/' : '/blog/';
+  return prefix + projectFolderSlug(slug).replace(/\/index$/, '').split('/').map(encodeURIComponent).join('/') + '/';
+}
 const editorCollections = { 'site-pages': 'pages', projects: 'work', blogs: 'blog' } as const;
 
 export function contentPath(path: string) {
