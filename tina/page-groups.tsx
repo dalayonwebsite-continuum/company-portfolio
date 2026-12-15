@@ -169,16 +169,34 @@ export function keepGroupDraft(form: Form) {
   return form;
 }
 
+function sameFieldMetadata(before: unknown, after: unknown): boolean {
+  if (Object.is(before, after)) return true;
+  if (!before || !after || typeof before !== 'object' || typeof after !== 'object') return false;
+  const prototype = Object.getPrototypeOf(before);
+  if (prototype !== Object.getPrototypeOf(after) ||
+    (prototype !== Object.prototype && prototype !== Array.prototype && prototype !== null) ||
+    React.isValidElement(before) || React.isValidElement(after)) return false;
+
+  const keys = Object.keys(before);
+  return keys.length === Object.keys(after).length && keys.every((key) => Object.hasOwn(after, key) &&
+    sameFieldMetadata((before as Record<string, unknown>)[key], (after as Record<string, unknown>)[key]));
+}
+
 function batchFieldMetadata(form: Form) {
   const finalForm = form.finalForm;
   const setFieldData = form.mutators.setFieldData;
   const pending = new Map<string, Record<string, unknown>>();
 
-  // Tina writes metadata for each field after rendering. Validate the form once for the whole update.
+  // Final Form revalidates after each metadata mutation, even when the field is unchanged.
+  // Nested validation errors can trigger a repaint that queues the same metadata again.
   form.mutators.setFieldData = (name: string, data: Record<string, unknown>) => {
     if (!pending.size) queueMicrotask(() => {
-      const updates = Array.from(pending);
+      const updates = Array.from(pending).filter(([field, metadata]) => {
+        const state = finalForm.getFieldState(field);
+        return state && Object.entries(metadata).some(([key, value]) => !sameFieldMetadata(state.data?.[key], value));
+      });
       pending.clear();
+      if (!updates.length) return;
       finalForm.batch(() => {
         const wasPaused = finalForm.isValidationPaused();
         if (!wasPaused) finalForm.pauseValidation();

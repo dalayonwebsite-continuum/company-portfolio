@@ -6,6 +6,7 @@ import { LinkDestination } from './link-destination';
 import { hiddenField, layoutField } from './page-sections';
 import { copyDefault, richCopyField } from './rich-copy';
 import { colorField, paletteOptions } from './site-settings';
+import { SocialProfileUrlField } from './social-profile-url';
 
 function destinationField(socialProfile = false): TinaField {
   return {
@@ -14,7 +15,7 @@ function destinationField(socialProfile = false): TinaField {
     label: socialProfile ? 'Profile URL' : 'Link',
     description: socialProfile ? 'Paste the full HTTPS address of the official profile.' : 'Choose a published page or enter a site path or HTTPS address.',
     ui: {
-      ...(socialProfile ? {} : { component: LinkDestination }),
+      component: socialProfile ? SocialProfileUrlField : LinkDestination,
       validate: (value: unknown) => {
         if (typeof value !== 'string' || !value.trim()) return undefined;
         const href = value.trim();

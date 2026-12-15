@@ -384,7 +384,7 @@ function NestedList({ parent, parentPath, field, form, select, drag, publishedPa
       ) : <button type="button" className="dalayon-outline-add" aria-label={'Add ' + singular.toLowerCase() + ' to ' + label}
         onClick={() => {
           form.mutators.push(path, {});
-          select(form, path + '.' + blocks.length);
+          select(form, path + '.' + blocks.length + (socialProfiles ? '.href' : ''));
         }}><OutlineIcon name="add" /> Add {singular.toLowerCase()}</button>}
       <ol className="dalayon-outline-list">
         {blocks.map((block, index) => {

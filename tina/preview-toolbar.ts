@@ -99,8 +99,10 @@ body:has([data-dalayon-preview-viewport]):has([data-testid="resize-handle"].opac
 }
 body:has([data-dalayon-preview-viewport]) .dalayon-editor-form:has([data-dalayon-settings-panel="opening"], [data-dalayon-settings-panel="closing"]) {
   opacity: 0;
-  translate: calc(100% + 4px) 0;
   pointer-events: none;
+}
+body:has([data-dalayon-preview-viewport]) .dalayon-editor-form:has([data-dalayon-settings-panel="closing"]) {
+  translate: calc(100% + 4px) 0;
 }
 body:has([data-dalayon-preview-viewport]) .dalayon-editor-form:has([data-dalayon-settings-panel="opening"]) { transition: none; }
 

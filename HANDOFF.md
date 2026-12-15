@@ -108,6 +108,13 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-15 — Fix the TinaCMS social-profile freeze and audit the site
+
+- Reproduced the editor freeze after adding a social profile and pasting a URL without its HTTPS scheme. Prevented repeated validation of unchanged field metadata. **Add profile** now focuses the labeled **Profile URL** field, which shows invalid input inline and lets the editor correct it.
+- Chrome verified the add and preview flow at desktop and 390 px, plus invalid URL recovery, two saved profiles, persistence after reload, and validation in Global Settings. Astro diagnostics and the static build passed.
+- Logged the website and TinaCMS coverage, remaining issues, and hosted checks in the [QA audit](QA-AUDIT.md). The audit used isolated content for saves. The fix remains local.
+- A fresh isolated Chrome retest verified that an incomplete URL stayed out of the footer, two profiles persisted after reload, and a third profile with a custom label saved at 390 px. All three links appeared in order on Home, Work, Blog, and Book a Meeting.
+
 ### 2026-12-15 — Prepare the sitewide social profiles
 
 - Made **Footer → Policies and links → Social media links → Profiles** the editing path for official HTTPS profile URLs. Recognized platforms supply labels automatically. Custom labels, ordering, and hidden entries use the existing social block.
