@@ -49,6 +49,7 @@
           "_template": "policies"
         },
         {
+          "hidden": false,
           "_template": "social"
         }
       ],
