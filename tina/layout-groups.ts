@@ -1,8 +1,8 @@
 import type { Collection, Template, TinaField } from 'tinacms';
 import { copyText } from '../src/lib/rich-copy';
-import { isExternalSiteLink, isInquiryEmail, isInternalSiteLink } from '../src/lib/site-links';
-import { getSocialProfileLabel, getSocialProfileUrl } from '../src/lib/social-profiles';
-import { LinkDestination } from './link-destination';
+import { isInquiryEmail } from '../src/lib/site-links';
+import { getSocialProfileLabel, getSocialProfileUrl, isSocialProfilePlaceholder } from '../src/lib/social-profiles';
+import { LinkDestination, validateLinkDestination } from './link-destination';
 import { hiddenField, layoutField } from './page-sections';
 import { copyDefault, richCopyField } from './rich-copy';
 import { colorField, paletteOptions } from './site-settings';
@@ -16,13 +16,11 @@ function destinationField(socialProfile = false): TinaField {
     description: socialProfile ? 'Paste the full HTTPS address of the official profile.' : 'Choose a published page or enter a site path or HTTPS address.',
     ui: {
       component: socialProfile ? SocialProfileUrlField : LinkDestination,
-      validate: (value: unknown) => {
-        if (typeof value !== 'string' || !value.trim()) return undefined;
-        const href = value.trim();
-        if (socialProfile) return getSocialProfileUrl(href) ? undefined : 'Enter a full HTTPS profile URL without credentials.';
-        if (isExternalSiteLink(href) || isInternalSiteLink(href)) return undefined;
-        return 'Use a site path such as /work/ or an https:// address.';
-      },
+      validate: socialProfile ? (value: unknown) => {
+        const href = typeof value === 'string' ? value.trim() : '';
+        return !href || isSocialProfilePlaceholder(href) || getSocialProfileUrl(href)
+          ? undefined : 'Enter a full HTTPS profile URL without credentials, or use # as a placeholder.';
+      } : validateLinkDestination,
     },
   };
 }

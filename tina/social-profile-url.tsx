@@ -25,7 +25,11 @@ export function SocialProfileUrlField({ field, input, meta }: SocialProfileUrlPr
     <div className="dalayon-setting-row dalayon-setting-row--stacked mb-4 grid gap-2 px-2">
       <div>
         <label htmlFor={id} className="block text-sm font-semibold">{field.label}</label>
-        <div id={id + '-help'}><FieldDescription className="dalayon-setting-help">{field.description}</FieldDescription></div>
+        <div id={id + '-help'}>
+          <FieldDescription className="dalayon-setting-help">
+            {field.description} Use # and a platform name in Link label to show its dimmed icon in the editor preview.
+          </FieldDescription>
+        </div>
       </div>
       <Input ref={text} id={id} name={input.name} value={value} type="text" inputMode="url" autoCapitalize="none" spellCheck={false}
         aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-help ${id}-error` : id + '-help'}

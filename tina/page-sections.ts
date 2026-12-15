@@ -3,11 +3,10 @@ import { galleryImageRatios, galleryLayouts } from '../src/lib/gallery-layout';
 import { getHeroImagePosition, isFeaturedProjectLimit } from '../src/lib/page-sections';
 import { copyText } from '../src/lib/rich-copy';
 import { sectionLayoutControls, sectionPaddingControls, sectionPaddingNames, sectionPaddingPresets, sectionTypographyNames } from '../src/lib/section-layout';
-import { isExternalSiteLink, isInternalSiteLink } from '../src/lib/site-links';
 import { getVideoSource, videoAspectRatios, videoCaptionPath } from '../src/lib/video-media';
 import { marqueeDefaultWidth, marqueeIcons } from '../src/lib/marquee';
 import { articleCategoryField } from './article-category';
-import { LinkDestination } from './link-destination';
+import { LinkDestination, validateLinkDestination } from './link-destination';
 import { copyDefault, richCopyField } from './rich-copy';
 import { colorField, paletteOptions } from './site-settings';
 
@@ -92,15 +91,7 @@ export function layoutField(include: (name: string) => boolean, paddingDefault: 
 function buttonDestination(name: string, label: string, description: string): TinaField {
   return {
     type: 'string', name, label, description,
-    ui: {
-      component: LinkDestination,
-      validate: (value: unknown) => {
-        const href = typeof value === 'string' ? value.trim() : '';
-        if (href && !isInternalSiteLink(href) && !isExternalSiteLink(href)) {
-          return 'Use a site path such as /work/ or a full HTTPS address.';
-        }
-      },
-    },
+    ui: { component: LinkDestination, validate: validateLinkDestination },
   };
 }
 

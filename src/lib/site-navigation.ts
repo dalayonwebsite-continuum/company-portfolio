@@ -1,7 +1,7 @@
 import { getProjects, projectPath } from './projects';
 import { blogPostPath, getBlogPosts } from './blogs';
 import { getSitePages } from './site-pages';
-import { getAutomaticHeaderLinks, internalLinkPath, isExternalSiteLink, type SiteLink, type SiteLinkList } from './site-links';
+import { getAutomaticHeaderLinks, internalLinkPath, isExternalSiteLink, isSiteAnchor, type SiteLink, type SiteLinkList } from './site-links';
 
 export async function getPublishedNavigation() {
   const [pages, projects, posts] = await Promise.all([getSitePages(), getProjects(), getBlogPosts()]);
@@ -21,7 +21,7 @@ export function getVisibleLinks(links: SiteLinkList, publishedPaths?: ReadonlySe
     if (link?.hidden || !link?.label?.trim() || !link.href?.trim()) return false;
     const href = link.href.trim();
     const path = internalLinkPath(href);
-    return isExternalSiteLink(href) || (path !== undefined && publishedPaths?.has(path) === true);
+    return isSiteAnchor(href) || isExternalSiteLink(href) || (path !== undefined && publishedPaths?.has(path) === true);
   });
 }
 

@@ -5,8 +5,8 @@ import { getMarqueeIcon } from './marquee';
 import { copyText } from './rich-copy';
 import { sectionImagePath } from './section-media';
 import { getSectionType, type SectionType } from './page-sections';
-import { internalLinkPath, isExternalSiteLink, isInternalSiteLink } from './site-links';
-import { getSocialProfileLabel, getSocialProfileUrl, isSocialProfileList } from './social-profiles';
+import { internalLinkPath, isSiteLink } from './site-links';
+import { getSocialProfileLabel, getSocialProfileUrl, isSocialProfileList, isSocialProfilePlaceholder } from './social-profiles';
 import { getSectionVideo, type SectionVideo } from './video-media';
 
 type Content = Record<string, unknown>;
@@ -43,7 +43,7 @@ function hasCardContent(node: Content) {
 
 function hasLinkedAction(node: Content, labelField: string, hrefField: string) {
   const href = copyText(node[hrefField]);
-  return Boolean(copyText(node[labelField]) && (isInternalSiteLink(href) || isExternalSiteLink(href)));
+  return Boolean(copyText(node[labelField]) && isSiteLink(href));
 }
 
 export function getIncompleteSectionMessage(value: unknown, page?: unknown): string | undefined {
@@ -118,7 +118,7 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
       issues.push({ priority: 'fix', path: path + '.' + hrefField, message: 'Choose a destination for “' + label + '”.' });
     } else if (!href && slide && node.linkSlide === true) {
       issues.push({ priority: 'fix', path: path + '.href', message: 'Choose a destination for the clickable slide.' });
-    } else if (href && ((destination && published && !published.has(destination)) || (!destination && !isExternalSiteLink(href)))) {
+    } else if (href && (!isSiteLink(href) || (destination && published && !published.has(destination)))) {
       issues.push({ priority: 'fix', path: path + '.' + hrefField, message: 'Check unavailable link ' + href + '.' });
     } else if (destination && pages?.some((page) => page.publishedUrl === destination && page.path !== activePath && page.hasContent === false)) {
       issues.push({ priority: 'fix', path: path + '.' + hrefField, message: 'This link leads to a page with no ready content.' });
@@ -144,6 +144,7 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
       checkLink(node, path, 'buttonLabel', 'primaryHref');
     }
     if (socialProfile) {
+      if (isSocialProfilePlaceholder(node.href)) return;
       const url = getSocialProfileUrl(node.href);
       if (!url) {
         issues.push({ priority: 'fix', path: path + '.href', message: 'Enter a full HTTPS profile URL without credentials.' });

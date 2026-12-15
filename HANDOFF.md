@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 15 December 2026.** Netlify shows `e4a078c` live and locked with auto-publishing off. Build `a4ee1e0` is **Ready to publish** and unpublished. It has the same file tree as `14d98a7`, where signed-in QA verified blank-reason cancellation and the Draft filter after rename. TinaCloud trusts the clean Ready-build origin. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b20c7ef9dc2579762dc275a)
+**Status on 15 December 2026.** Netlify shows `bf38f32` as **Ready to publish** and `e4a078c` as live. TinaCloud trusts the new private preview origin, and the hosted editor passed the unsaved social-link validation test. The broader go-live checks remain in the release checklist. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?vv=deploy&vvDeploy=6b20eb59812053d4169bfd97)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -63,7 +63,7 @@ Use **Save page**, **Save header**, or **Save footer** at the top right to save 
 
 Open **Global Settings** to manage branding, colors, typography, page content width, buttons, and the default inquiry email. In a preview, **Template** edits the selected page and **Header** and **Footer** edit shared sections. Published pages opted into navigation appear after the links you arrange in the Header group. Draft and missing site pages are filtered from both menus.
 
-Open **Footer → Policies and links → Social media links → Profiles** to add official HTTPS profile URLs for the sitewide footer. Enter a **Link label** for custom platforms or to override the recognized platform name. Check the preview and choose **Save footer**.
+Open **Footer → Policies and links → Social media links → Profiles** to add official HTTPS profile URLs for the sitewide footer. Enter a **Link label** for custom platforms or to override the recognized platform name. To preview a dimmed icon while the URL is pending, enter `#` with the platform name as the **Link label**. Check the preview and choose **Save footer**.
 
 Open **Pages** and choose **Add File** to create a standalone page. The filename determines its URL. New pages start as drafts. Under **Page settings → Content visibility**, choose **Ready to publish** after approval. Select **Show in main navigation** to make the page appear in the site header after deployment.
 
@@ -107,6 +107,27 @@ DALAYON plans to use its owner account for day-to-day editing. Confirm the team'
 The separate **DALAYON Website Ownership Handover** Word document is the shareable version of this checklist.
 
 ## Change log
+
+### 2026-12-15 — Show platform icons for social placeholders
+
+- The TinaCMS footer preview shows a dimmed platform icon when a profile uses `#` and **Link label** names a supported platform. Other labels use the generic icon. The public footer and standalone saved preview show complete links.
+- Isolated Chrome verified the Instagram and Facebook icons on desktop and at 390 px, the fallback for a custom label, and persistence after saving and reloading. All four public routes omitted the placeholders and kept the valid HTTPS profile. Astro diagnostics and the static build passed. Hosted verification is pending deployment.
+
+### 2026-12-15 — Show dimmed social placeholders in the visual editor
+
+- A visible social profile with `#` shows a dimmed link icon in the TinaCMS editor iframe. The icon uses the saved label when available and has no destination. The public footer and standalone saved preview show complete social links.
+- Local Chrome verified the placeholder on desktop and at 390 px, replacement with a working HTTPS link, profile order, and persistence after saving and reloading. Home, Work, Blog, and Book a Meeting kept the valid link and omitted the placeholder. Astro diagnostics and the static build passed. Hosted verification is pending a deploy of these changes.
+
+### 2026-12-15 — Allow anchors and social-profile placeholders
+
+- Regular TinaCMS links accept `#` for the top of the current page and anchors such as `#contact` for a matching section. A social profile can save `#` as a placeholder and stays hidden in the public footer until it has a valid HTTPS URL.
+- In an isolated local Chrome session, saved both regular anchor values and verified they navigated on the site. Saved and reloaded a social placeholder, verified it stayed out of the footer, and confirmed that an invalid HTTP profile URL still showed an error. Publish readiness fixtures, Astro diagnostics, and the static build passed. Hosted verification is pending a deploy of these changes.
+
+### 2026-12-15 — Verify the ready social-profile fix on Netlify
+
+- Confirmed the user’s `main` push `bf38f32` finished as [Ready deploy `6b20eb59812053d4169bfd97`](https://app.netlify.com/projects/dalayon-website-continuum/deploys?vv=deploy&vvDeploy=6b20eb59812053d4169bfd97). Netlify still showed `e4a078c` as live, and the new preview’s admin returned HTTP 401 when signed out.
+- Rotated TinaCloud’s private QA origin from deploy `6b20df5aeeb5701c73de04d9` to `6b20eb59812053d4169bfd97`. Verified that the new origin, production URL, and both localhost URLs are listed.
+- In the signed-in private editor, an incomplete profile URL showed the HTTPS error and disabled **Save footer**. Correcting it restored Save and displayed the Instagram link in the footer preview. Discarded the unsaved test and refreshed the editor after Reset left the panel blank once. The saved footer reopened with Save disabled. Hosted saving was left for approved content.
 
 ### 2026-12-15 — Fix the TinaCMS social-profile freeze and audit the site
 

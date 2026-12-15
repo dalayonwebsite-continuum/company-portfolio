@@ -1,5 +1,7 @@
 import { isExternalSiteLink, type SiteLink, type SiteLinkList } from './site-links';
 
+export type SocialProfileEntry = SiteLink | { label: string; href: null };
+
 const platforms = [
   ['behance.net', 'Behance'],
   ['dribbble.com', 'Dribbble'],
@@ -29,9 +31,16 @@ export function getSocialProfileLabel(profile: { label?: unknown; href?: unknown
   return platforms.find(([domain]) => host === domain || host.endsWith('.' + domain))?.[1] ?? '';
 }
 
-export function getVisibleSocialProfiles(profiles: SiteLinkList): SiteLink[] {
-  return (profiles ?? []).flatMap((profile) => {
+export function isSocialProfilePlaceholder(value: unknown) {
+  return typeof value === 'string' && value.trim() === '#';
+}
+
+export function getSocialProfileEntries(profiles: SiteLinkList, preview: boolean): SocialProfileEntry[] {
+  return (profiles ?? []).flatMap((profile): SocialProfileEntry[] => {
     if (!profile || profile.hidden) return [];
+    if (preview && isSocialProfilePlaceholder(profile.href)) {
+      return [{ ...profile, href: null, label: profile.label?.trim() || 'Social profile' }];
+    }
     const url = getSocialProfileUrl(profile.href);
     if (!url) return [];
     const label = getSocialProfileLabel(profile, url);

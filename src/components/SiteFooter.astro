@@ -2,6 +2,7 @@
 import { tinaField } from '@tinacms/astro/tina-field';
 import RichCopy from './RichCopy.astro';
 import SiteLinks from './SiteLinks.astro';
+import SocialProfileLinks from './SocialProfileLinks.astro';
 import SectionPlaceholder from './SectionPlaceholder.astro';
 import type { LayoutGroup } from '../lib/layout-groups';
 import { parseCopy } from '../lib/markdown-copy';
@@ -13,7 +14,7 @@ import { isInquiryEmail } from '../lib/site-links';
 import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
 import { getSiteName, type SiteSettings } from '../lib/site-settings';
 import { resolvePaletteColor } from '../lib/site-theme';
-import { getVisibleSocialProfiles } from '../lib/social-profiles';
+import { getSocialProfileEntries } from '../lib/social-profiles';
 
 interface Props {
   group: LayoutGroup;
@@ -33,7 +34,7 @@ const sections = (group.sections ?? []).flatMap((section) => {
   const type = getSectionType(section);
   const utility = type === 'utilities';
   const legacyLinks = getVisibleLinks(section.links, publishedPaths);
-  const legacySocial = getVisibleSocialProfiles(section.socialLinks);
+  const legacySocial = getSocialProfileEntries(section.socialLinks, preview);
   const blocks = (section.blocks ?? []).flatMap((block) => {
     if (!block || block.hidden) return [];
     const kind = block._template ?? block.__typename?.match(/Blocks([A-Z][a-z]+)$/)?.[1].toLowerCase();
@@ -41,10 +42,11 @@ const sections = (group.sections ?? []).flatMap((section) => {
     const heading = parseCopy(block.heading);
     const headingText = copyText(heading);
     const hasText = Boolean(copyText(block.text));
-    const links = kind === 'social' ? getVisibleSocialProfiles(block.links) : getVisibleLinks(block.links, publishedPaths);
+    const socialProfiles = kind === 'social' ? getSocialProfileEntries(block.links, preview) : [];
+    const links = kind === 'social' ? [] : getVisibleLinks(block.links, publishedPaths);
     let email = '';
     let contactHref: string | undefined;
-    let placeholder = links.length ? undefined : linkPlaceholders[kind];
+    let placeholder = links.length || socialProfiles.length ? undefined : linkPlaceholders[kind];
     if (kind === 'contact') {
       email = block.email?.trim() || settings.navigation?.inquiryEmail?.trim() || '';
       const destination = getVisibleLinks([{ href: block.href, label: 'Contact' }], publishedPaths)[0]?.href.trim();
@@ -52,7 +54,7 @@ const sections = (group.sections ?? []).flatMap((section) => {
       if (!contactHref) placeholder = 'Add an email or contact link';
     }
     if (kind === 'text' && !headingText && !hasText) placeholder = 'Add text';
-    return !placeholder || preview ? [{ block, kind, links, contactHref, email, heading, headingText, hasText, placeholder }] : [];
+    return !placeholder || preview ? [{ block, kind, links, socialProfiles, contactHref, email, heading, headingText, hasText, placeholder }] : [];
   });
   const configuredColumns = Number(section.layout?.columns);
   const columns = Math.max(1, Math.min(blocks.length, [1, 2, 3].includes(configuredColumns) ? configuredColumns : 3));
@@ -86,7 +88,7 @@ const sections = (group.sections ?? []).flatMap((section) => {
         }]} data-tina-field={tinaField(section) || undefined}>
           {blocks.length > 0 && (
             <div class={utility ? 'site-footer__utility-row' : 'site-footer__columns'}>
-              {blocks.map(({ block, kind, links, contactHref, email, heading, headingText, hasText, placeholder }) => (
+              {blocks.map(({ block, kind, links, socialProfiles, contactHref, email, heading, headingText, hasText, placeholder }) => (
                 <div class="site-footer__block" data-tina-field={tinaField(block) || undefined}>
                   {kind === 'brand' && (
                     <a class="wordmark" href="/">
@@ -106,8 +108,13 @@ const sections = (group.sections ?? []).flatMap((section) => {
                     <p data-tina-field={tinaField(block, 'text') || undefined}>{hasText ? <RichCopy value={block.text} inline /> : `© ${year} ${siteName}`}</p>
                   )}
                   {links.length > 0 && (
-                    <nav aria-label={kind === 'policies' ? 'Policies' : kind === 'social' ? 'Social links' : headingText || 'Footer links'}>
+                    <nav aria-label={kind === 'policies' ? 'Policies' : headingText || 'Footer links'}>
                       <SiteLinks links={links} />
+                    </nav>
+                  )}
+                  {socialProfiles.length > 0 && (
+                    <nav aria-label="Social links">
+                      <SocialProfileLinks profiles={socialProfiles} />
                     </nav>
                   )}
                   {placeholder && <p class="site-footer__placeholder">{placeholder}</p>}
@@ -126,7 +133,7 @@ const sections = (group.sections ?? []).flatMap((section) => {
           )}
           {legacySocial.length > 0 && (
             <nav aria-label="Social" data-tina-field={tinaField(section, 'socialLinks') || undefined}>
-              <SiteLinks links={legacySocial} />
+              <SocialProfileLinks profiles={legacySocial} />
             </nav>
           )}
           {preview && !blocks.length && !copyText(section.text) && !copyText(section.heading) && !legacyLinks.length && !legacySocial.length && (

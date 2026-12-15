@@ -11,6 +11,14 @@ export function isInternalSiteLink(href: string) {
   return href.startsWith('/') && !href.startsWith('//') && !/[\s\\]/.test(href);
 }
 
+export function isSiteAnchor(href: string) {
+  return href.startsWith('#') && !/[\s\\]/.test(href);
+}
+
+export function isSiteLink(href: string) {
+  return isSiteAnchor(href) || isInternalSiteLink(href) || isExternalSiteLink(href);
+}
+
 export function internalLinkPath(href: string) {
   if (!isInternalSiteLink(href)) return undefined;
   const path = new URL(href, 'https://example.invalid').pathname;

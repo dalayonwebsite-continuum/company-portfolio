@@ -1,6 +1,6 @@
 import React, { useId } from 'react';
 import { FieldDescription, FieldError, Input, type FieldRenderProps, type TinaField } from 'tinacms';
-import { internalLinkPath } from '../src/lib/site-links';
+import { internalLinkPath, isSiteLink } from '../src/lib/site-links';
 import { useEditorPages } from './editor-pages';
 
 type DestinationProps = {
@@ -12,6 +12,11 @@ type DestinationProps = {
   };
   meta: { error?: unknown; touched?: boolean; dirty?: boolean };
 };
+
+export function validateLinkDestination(value: unknown) {
+  const href = typeof value === 'string' ? value.trim() : '';
+  return !href || isSiteLink(href) ? undefined : 'Enter a site path, a full HTTPS address, or an anchor such as #contact.';
+}
 
 export function LinkDestination({ field, input, meta }: DestinationProps) {
   const pages = useEditorPages();
@@ -26,7 +31,11 @@ export function LinkDestination({ field, input, meta }: DestinationProps) {
     <div className="dalayon-setting-row dalayon-setting-row--stacked mb-4 grid gap-2 px-2">
       <div>
         <label htmlFor={id} className="block text-sm font-semibold">{field.label}</label>
-        <div id={id + '-help'}><FieldDescription className="dalayon-setting-help">{field.description}</FieldDescription></div>
+        <div id={id + '-help'}>
+          <FieldDescription className="dalayon-setting-help">
+            {field.description} Use # to jump to the top of the page or #contact to link to a section with that ID.
+          </FieldDescription>
+        </div>
       </div>
       <div className="grid min-w-0 gap-2">
         <Input id={id} name={input.name} type="text" value={value} aria-invalid={!!error}

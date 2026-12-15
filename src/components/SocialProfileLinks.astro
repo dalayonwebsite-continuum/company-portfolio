@@ -1,0 +1,71 @@
+---
+import { tinaField } from '@tinacms/astro/tina-field';
+import type { SocialProfileEntry } from '../lib/social-profiles';
+import SiteLinks from './SiteLinks.astro';
+
+interface Props {
+  profiles: SocialProfileEntry[];
+}
+
+const { profiles } = Astro.props;
+const brandIcons = import.meta.glob<string>('../assets/social-icons/*.png', { eager: true, query: '?url', import: 'default' });
+
+function getBrandIcon(label: string) {
+  const name = label.toLowerCase();
+  const platform = ['twitter', 'x / twitter', 'x (twitter)'].includes(name) ? 'x' : name;
+  return brandIcons[`../assets/social-icons/${platform}.png`];
+}
+---
+
+{profiles.map((profile) => {
+  if (profile.href !== null) return <SiteLinks links={[profile]} />;
+
+  const icon = getBrandIcon(profile.label);
+  return (
+    <span class="social-profile-placeholder" role="img" aria-label={`${profile.label} placeholder`}
+      title={`${profile.label} · Add a profile URL`}
+      data-tina-field={tinaField(profile, 'href') || undefined}
+      data-dalayon-editor-target={tinaField(profile) || undefined}>
+      {icon ? <span class="social-profile-placeholder__brand" aria-hidden="true" style={{ '--profile-icon': `url("${icon}")` }}></span>
+        : <span class="social-profile-placeholder__icon" aria-hidden="true"></span>}
+    </span>
+  );
+})}
+
+<style>
+  .social-profile-placeholder {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    color: var(--footer-link);
+    opacity: 0.45;
+  }
+
+  .social-profile-placeholder__brand {
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
+    background-color: currentColor;
+    mask: var(--profile-icon) center / contain no-repeat;
+  }
+
+  .social-profile-placeholder__icon {
+    position: relative;
+    inline-size: 1.15rem;
+    block-size: 0.55rem;
+    rotate: -45deg;
+  }
+
+  .social-profile-placeholder__icon::before,
+  .social-profile-placeholder__icon::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inline-size: 0.7rem;
+    border: 1.5px solid currentColor;
+    border-radius: 1rem;
+  }
+
+  .social-profile-placeholder__icon::before { inset-inline-start: 0; }
+  .social-profile-placeholder__icon::after { inset-inline-end: 0; }
+</style>
