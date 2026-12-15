@@ -6,6 +6,7 @@ import { copyText } from './rich-copy';
 import { sectionImagePath } from './section-media';
 import { getSectionType, type SectionType } from './page-sections';
 import { internalLinkPath, isExternalSiteLink, isInternalSiteLink } from './site-links';
+import { getSocialProfileLabel, getSocialProfileUrl, isSocialProfileList } from './social-profiles';
 import { getSectionVideo, type SectionVideo } from './video-media';
 
 type Content = Record<string, unknown>;
@@ -124,7 +125,7 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
     }
   }
 
-  function inspect(node: Content, path: string) {
+  function inspect(node: Content, path: string, socialProfile = false) {
     for (const field of copyFields) {
       if (sampleCopy.test(copyText(node[field]))) issues.push({ priority: 'fix', path: path ? path + '.' + field : field, message: 'Replace sample copy in ' + field.replace(/([A-Z])/g, ' $1').toLowerCase() + '.' });
     }
@@ -142,7 +143,16 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
     } else if (!slide && type !== 'newsletter') {
       checkLink(node, path, 'buttonLabel', 'primaryHref');
     }
-    checkLink(node, path, slide ? 'buttonLabel' : 'label', 'href');
+    if (socialProfile) {
+      const url = getSocialProfileUrl(node.href);
+      if (!url) {
+        issues.push({ priority: 'fix', path: path + '.href', message: 'Enter a full HTTPS profile URL without credentials.' });
+      } else if (!getSocialProfileLabel(node, url)) {
+        issues.push({ priority: 'fix', path: path + '.label', message: 'Add a label for this social profile.' });
+      }
+    } else {
+      checkLink(node, path, slide ? 'buttonLabel' : 'label', 'href');
+    }
     if (node.buttons) checkLink(record(node.buttons), path + '.buttons', 'secondaryLabel', 'secondaryHref');
     if (node.media) inspect(record(node.media), path + '.media');
     if (node.videoCaption) inspect(record(node.videoCaption), path + '.videoCaption');
@@ -165,7 +175,7 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
             }
           }
         }
-        inspect(value, itemPath);
+        inspect(value, itemPath, isSocialProfileList(field, node._template));
       });
     }
   }

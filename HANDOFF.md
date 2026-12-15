@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 14 December 2026.** Netlify shows `e4a078c` live with auto-publishing off. Build `faee3dd` from PR #3 is **Ready to publish** and unpublished. It includes the newsletter confirmation feedback fix, the Inquiries rename, and guest invitation validation. The trusted private editor `10d94d8` passed approval, rescheduling, decline, cancellation, and guest email delivery with separate attendee and guest inboxes. The expanded Netlify Forms message layout passed local checks and signed-in testing with existing contact and newsletter submissions. The earlier `6553fdd` preview matched the actual Forms submission counts and opened the project's Forms dashboard and DALAYON's Gmail inbox. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1fe14c82d7a8db28f55746)
+**Status on 15 December 2026.** Netlify shows `e4a078c` live and locked with auto-publishing off. Build `a4ee1e0` is **Ready to publish** and unpublished. It has the same file tree as `14d98a7`, where signed-in QA verified blank-reason cancellation and the Draft filter after rename. TinaCloud trusts the clean Ready-build origin. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b20c7ef9dc2579762dc275a)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -63,6 +63,8 @@ Use **Save page**, **Save header**, or **Save footer** at the top right to save 
 
 Open **Global Settings** to manage branding, colors, typography, page content width, buttons, and the default inquiry email. In a preview, **Template** edits the selected page and **Header** and **Footer** edit shared sections. Published pages opted into navigation appear after the links you arrange in the Header group. Draft and missing site pages are filtered from both menus.
 
+Open **Footer → Policies and links → Social media links → Profiles** to add official HTTPS profile URLs for the sitewide footer. Enter a **Link label** for custom platforms or to override the recognized platform name. Check the preview and choose **Save footer**.
+
 Open **Pages** and choose **Add File** to create a standalone page. The filename determines its URL. New pages start as drafts. Under **Page settings → Content visibility**, choose **Ready to publish** after approval. Select **Show in main navigation** to make the page appear in the site header after deployment.
 
 When leaving a document with edits, use **Stay**, **Discard and leave**, or **Save and leave**. A new document uses its own **Save** button to create the draft. **Publish readiness** groups blockers by section. The Case studies rename dialog previews affected URLs and provides copyable Netlify redirect rules for case studies marked **Ready to publish**.
@@ -95,6 +97,8 @@ For a manual Netlify upload, rebuild with `SITE_URL` set to the intended public 
 
 ## Transfer ownership
 
+DALAYON plans to use its owner account for day-to-day editing. Confirm the team's receiving account when the project is complete and verify owner access during the handover.
+
 1. **GitHub.** Pull any online TinaCMS saves and push the approved code, content, drafts, and uploads. Record the final `main` commit. Verify that a fresh clone includes `src/content/`, `public/uploads/`, the custom TinaCMS code, `tina/tina-lock.json`, `package-lock.json`, and `netlify.toml`. If the repository moves to a different organization, reconnect TinaCloud and Netlify to it and update the repository path in [the hosted folder-action handler](src/editor/cloud-project-folders.ts).
 2. **TinaCloud.** Grant the incoming owner project Admin access and test their own sign-in at `/admin/index.html`. Check the linked repository and allowed site origins. If the project needs to leave its current TinaCloud organization, confirm the move with [TinaCloud Support](https://tina.io/docs/support).
 3. **Netlify.** Transfer the existing project to the client’s team. Check billing, domain and DNS access where applicable, and form notifications. Export existing submissions if needed. Keep **Auto publish** off. Recreate the credentials under the incoming owner’s control using [the environment setup instructions](README.md#enable-online-editing-on-netlify). Update `TINA_FOLDER_OWNER_ID` and replace the repository-scoped `GITHUB_FOLDER_TOKEN`.
@@ -103,6 +107,53 @@ For a manual Netlify upload, rebuild with `SITE_URL` set to the intended public 
 The separate **DALAYON Website Ownership Handover** Word document is the shareable version of this checklist.
 
 ## Change log
+
+### 2026-12-15 — Prepare the sitewide social profiles
+
+- Made **Footer → Policies and links → Social media links → Profiles** the editing path for official HTTPS profile URLs. Recognized platforms supply labels automatically. Custom labels, ordering, and hidden entries use the existing social block.
+- Added social URL and label checks to **Publish readiness**. The public footer displays complete, visible profiles and keeps the social area hidden while it is empty. Existing manually labeled entries remain supported.
+- Astro diagnostics and the static build passed. In an isolated local TinaCMS session, an Instagram test profile previewed at desktop and 390 px, persisted after saving and reloading, and rendered on Home, Work, Blog, and Book a Meeting. Fixtures also verified custom labels, invalid URLs, legacy links, display order, and hidden entries. Official DALAYON URLs and hosted preview verification are pending.
+
+### 2026-12-15 — Confirm the Klaviyo domain prerequisite
+
+- DALAYON confirmed it has no registered domain. Updated the [go-live checklist](https://docs.google.com/document/d/1z4x_MSWO5jg1KfJ4ue4X1yJenIXn22_jRlBMb9x3-zQ/edit) to record domain registration as the first step for Klaviyo sender authentication. Hosted Gmail sync has its separate Google Cloud billing and Netlify credential prerequisites.
+
+### 2026-12-15 — Set the release order for the remaining QA
+
+- DALAYON wants the draft-stage setup complete before publication. The [go-live checklist](https://docs.google.com/document/d/1z4x_MSWO5jg1KfJ4ue4X1yJenIXn22_jRlBMb9x3-zQ/edit) now requires verifying Klaviyo sender authentication and hosted Inquiries background Gmail sync on the private build before seeking publication approval. The live newsletter signup test follows approved publication.
+
+### 2026-12-15 — Explain the remaining go-live checks
+
+- Added the purpose of sender authentication, background Gmail sync, and the live newsletter test to the [DALAYON Go-Live Checklist](https://docs.google.com/document/d/1z4x_MSWO5jg1KfJ4ue4X1yJenIXn22_jRlBMb9x3-zQ/edit). Background sync keeps TinaCMS Inquiries current while the editor is closed and can be deferred if the team monitors Gmail directly.
+
+### 2026-12-15 — Record remaining setup and recheck Gmail push
+
+- Created the [DALAYON Go-Live Checklist — Remaining Setup](https://docs.google.com/document/d/1z4x_MSWO5jg1KfJ4ue4X1yJenIXn22_jRlBMb9x3-zQ/edit). The DALAYON Netlify team Domains page lists no domains, and the site uses the default Netlify hostname. Klaviyo sender authentication awaits DALAYON's root domain, DNS access, and sender address.
+- Rebuilt the Gmail push worker with `npm run build:gmail-push`. [Google Cloud Billing](https://console.cloud.google.com/billing/linkedaccount?project=responsive-seat-517311-q6) shows no billing account linked to the Gmail OAuth project and no available account in the signed-in inventory. Netlify still lists the team as Free with only the owner. Hosted push awaits billing and a DALAYON-scoped credential for Netlify Blobs.
+- Netlify confirmed `a4ee1e0` remains unpublished and live commit `e4a078c` remains locked.
+
+### 2026-12-15 — Record the owner-account handover plan
+
+- DALAYON confirmed the owner account will cover day-to-day TinaCMS editing. Removed the non-owner collaborator check from the [QA audit](https://docs.google.com/document/d/1n4tXnMI-FHYDmHDPQS8i8i4GWoeyxq4WtaJitjfFDVg/edit). Verifying the receiving account's owner access is part of the handover after project completion.
+
+### 2026-12-15 — Verify booking cancellation and the Draft filter on the Ready build
+
+- On [Ready deploy `6b20c57f5d3c553d699b6c0a`](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b20c57f5d3c553d699b6c0a) at `14d98a7`, the owner approved an internal Discovery Call for December 17, moved it from 10:00 to 9:00 a.m. Philippine time, and canceled it with the optional reason blank. TinaCMS showed **Booking canceled**, listed the replacement under **Canceled**, and showed no upcoming meetings.
+- On the same signed-in editor, created one disposable draft on `main`, confirmed the old filename in **Draft**, renamed it through the native Pages list, and verified the Draft filter showed exactly one row under the new filename without a manual reload. Deleted the draft and verified both filenames were absent. The cleanup commit `a4ee1e0` has the same file tree as the tested commit.
+- [Clean follow-up deploy `6b20c7ef9dc2579762dc275a`](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b20c7ef9dc2579762dc275a) is Ready and unpublished. Its admin opened in the authorized browser and returned HTTP 401 when signed out. Replaced the previous Ready origin in TinaCloud with this exact private URL. Netlify confirmed live commit `e4a078c` remains locked.
+- Updated the [TinaCMS Integration Guide and QA Audit](https://docs.google.com/document/d/1n4tXnMI-FHYDmHDPQS8i8i4GWoeyxq4WtaJitjfFDVg/edit) with both signed-in results.
+
+### 2026-12-15 — Stage the booking and Draft filter fixes
+
+- Squash-merged [PR #5](https://github.com/dalayonwebsite-continuum/company-portfolio/pull/5) into `main` at `14d98a7`. The reviewed branch passed private QA, and its final file tree excluded the disposable drafts and temporary Netlify branch overrides.
+- Netlify built [deploy `6b20c57f5d3c553d699b6c0a`](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b20c57f5d3c553d699b6c0a) from that commit. The build is Ready and unpublished. The private admin opened in the authorized browser and returned HTTP 401 when signed out.
+- Added `https://6b20c57f5d3c553d699b6c0a--dalayon-website-continuum.netlify.app` to TinaCloud Site URLs and removed the previous private origin ending in deploy ID `6b1f9cf9b47ffe0a1a948db6`. Verified the new entry, the live URL, and both localhost entries in the allowlist.
+
+### 2026-12-15 — Verify the hosted Draft filter after rename
+
+- On [private PR #5 deploy `6b1ff50de30f6507c5375b7d`](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1ff50de30f6507c5375b7d), confirmed the original test page appeared in the Draft filter, renamed it from the native Pages list, and returned to the filter without manually reloading. The filter showed exactly one copy of the test page under the new filename.
+- Deleted the disposable draft and verified both filenames were absent from the Bookings branch and `main`. Removed the temporary TinaCloud Site URLs entry. The exact preview returned HTTP 401 when signed out and remains unpublished. Live commit `e4a078c` remains locked.
+- Recorded the pass in the [TinaCMS Integration Guide and QA Audit](https://docs.google.com/document/d/1n4tXnMI-FHYDmHDPQS8i8i4GWoeyxq4WtaJitjfFDVg/edit) and removed the hosted Draft filter retest from the outstanding list.
 
 ### 2026-12-14 — Fix optional booking cancellation and refresh draft status
 
@@ -116,10 +167,22 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 - [Deploy `6b1ff4b99f8a4bdac54eb587`](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1ff4b99f8a4bdac54eb587) built the stale-row follow-up at `48dc0ff`. Netlify reported Ready in the pull-request preview context, no publication timestamp, and HTTP 401 for the signed-out editor. The follow-up was verified in the isolated browser test.
 - Updated the [TinaCMS Integration Guide and QA Audit](https://docs.google.com/document/d/1n4tXnMI-FHYDmHDPQS8i8i4GWoeyxq4WtaJitjfFDVg/edit) with the verified results and the remaining checks.
 
+### 2026-12-14 — Remove completed checks from the open QA list
+
+- Updated the [TinaCMS Integration Guide and QA Audit](https://docs.google.com/document/d/1n4tXnMI-FHYDmHDPQS8i8i4GWoeyxq4WtaJitjfFDVg/edit) to remove completed checks from **Findings and remaining checks**. The open list retains the reproduced blank cancellation and draft-status issues, hosted editor verification, Klaviyo sender authentication, hosted Gmail push, and the post-publication newsletter smoke test. Completed results are recorded in the change log below. No release actions were taken.
+
+### 2026-12-14 — Complete the private booking and editor QA pass
+
+- On [Ready deploy `6b1fe14c82d7a8db28f55746`](https://app.netlify.com/projects/dalayon-website-continuum/deploys?av=deploy&avDeploy=6b1fe14c82d7a8db28f55746) (`faee3dd`), the internal Discovery Call moved from Pending to Upcoming after approval and rescheduled from 10:00 to 11:00 a.m. Philippine time on December 16. Cancellation with the optional reason blank returned “Cal.com could not confirm the change” and left the replacement booking Upcoming. Retrying with an internal reason moved it to Canceled. No test meeting remains Upcoming. The blank-reason failure is open.
+- In the signed-in hosted editor, Pages search and Draft filtering found Services. The mobile and standalone saved previews rendered, and opening Newsletter Subscribers cleared the Klaviyo badge. The temporary TinaCloud Site URL was removed after QA. Netlify confirmed the Ready deploy is unpublished, the signed-out admin URL returned HTTP 401, and live commit `e4a078c` remains locked.
+- In an isolated checkout of the same commit, draft creation, save and reload, rename, deletion, empty-folder actions, media upload and persistence, and the 390 px preview passed. The status briefly showed a dash after create and rename, then showed Draft after reload. Cleaned up the disposable content and upload. Fixtures passed role permissions, per-admin badge isolation, and Cal.com, Klaviyo, and Netlify Forms pagination. Hosted editor writes target `main` and were left out of this test. Hosted non-owner access remains unverified.
+- Updated the [TinaCMS Integration Guide and QA Audit](https://docs.google.com/document/d/1n4tXnMI-FHYDmHDPQS8i8i4GWoeyxq4WtaJitjfFDVg/edit). Open checks also cover hosted Gmail push and a post-publication newsletter smoke test. The Klaviyo Gmail sender still needs an aligned sending domain.
+
 ### 2026-12-14 — Merge newsletter confirmation feedback into main
 
 - Prepared [PR #3](https://github.com/dalayonwebsite-continuum/company-portfolio/pull/3) by removing the private QA branch's Netlify build overrides. The release includes the signup dialog's follow-up checks and the distinction between a captured form and a request accepted by Klaviyo. Private test evidence and the prior Ready-build result are recorded below.
 - Astro diagnostics and the static build passed. GitHub confirmed PR #3 merged at `faee3dd`. Netlify marked deploy `6b1fe14c82d7a8db28f55746` Ready and unpublished. The existing live build remains locked.
+- Updated the [TinaCMS Integration Guide and QA Audit](https://docs.google.com/document/d/1n4tXnMI-FHYDmHDPQS8i8i4GWoeyxq4WtaJitjfFDVg/edit) with the merged release, the private confirmation tests, the Gmail delivery timings, and the outstanding sender authentication issue. Verified the document's PR, deploy, and preview links after saving.
 
 ### 2026-12-14 — Keep checking for newsletter confirmation acceptance
 

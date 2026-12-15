@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useId, useImperativeHandle, useLayoutEff
 import { useFormPortal, type AnyField, type Form } from 'tinacms';
 import { copyText as text } from '../src/lib/rich-copy';
 import { getAutomaticHeaderLinks, internalLinkPath, type SiteLink } from '../src/lib/site-links';
+import { getSocialProfileLabel, isSocialProfileList } from '../src/lib/social-profiles';
 import { blockIcon, OutlineIcon, sectionIcon, type OutlineIconName } from './outline-icons';
 import { sectionPickerDetails, startingLayout } from './section-picker';
 import { SectionPickerSketch } from './section-picker-preview';
@@ -60,7 +61,10 @@ function blockKind(field: string) {
   return 'Link';
 }
 
-function blockLabel(field: AnyField, index: number, block: Item) {
+function blockLabel(field: AnyField, index: number, block: Item, parent: Item) {
+  if (isSocialProfileList(field.name, parent._template)) {
+    return getSocialProfileLabel({ label: block.label, href: block.href }) || 'Profile ' + (index + 1);
+  }
   if (field.name === 'marqueeBlocks' && block._template === 'text') {
     return text(block.text).slice(0, 60) || 'Text';
   }
@@ -94,7 +98,7 @@ export function outlineItem(form: Form, path: string) {
     const template = field.templates?.[item._template ?? ''];
     result = offset === 0
       ? { label: template?.label ?? 'Section ' + (index + 1), icon: sectionIcon(item._template) }
-      : { label: blockLabel(field, index, item), icon: blockIcon(item._template ?? field.name) };
+      : { label: blockLabel(field, index, item, parent), icon: blockIcon(item._template ?? field.name) };
     fields = template?.fields ?? field.fields ?? [];
     parent = item;
   }
@@ -368,7 +372,8 @@ function NestedList({ parent, parentPath, field, form, select, drag, publishedPa
   }, [path, selectedPath, setOpen, showHeading]);
   const blocks = items(parent[field.name]);
   const label = typeof field.label === 'string' ? field.label : field.name;
-  const singular = blockKind(field.name);
+  const socialProfiles = isSocialProfileList(field.name, parent._template);
+  const singular = socialProfiles ? 'Profile' : blockKind(field.name);
   const automaticLinks = automaticHeaderLinks
     ? getAutomaticHeaderLinks(blocks.map(block => ({ label: text(block?.label), href: text(block?.href) })), automaticHeaderLinks)
     : [];
@@ -385,11 +390,11 @@ function NestedList({ parent, parentPath, field, form, select, drag, publishedPa
         {blocks.map((block, index) => {
           if (!block) return null;
           const destination = internalLinkPath(text(block.href));
-          const unavailable = ['links', 'messages', 'slides'].includes(field.name) &&
+          const unavailable = !socialProfiles && ['links', 'messages', 'slides'].includes(field.name) &&
             destination && publishedPaths && !publishedPaths.has(destination);
           return (
             <OutlineRow key={index} form={form} path={path} index={index} count={blocks.length}
-              label={blockLabel(field, index, block)} icon={blockIcon(block._template ?? field.name)}
+              label={blockLabel(field, index, block, parent)} icon={blockIcon(block._template ?? field.name)}
               warning={unavailable ? 'Page unavailable' : undefined} select={select} drag={drag} hidden={block.hidden === true}
               selected={selectedPath === path + '.' + index} duplicate={block}
             >
@@ -674,7 +679,7 @@ function OutlineSearchGroup({ group, terms, select }: { group: Group; terms: str
       items(parent[field.name]).forEach((block, index) => {
         if (!block) return;
         const path = `${parentPath}.${field.name}.${index}`;
-        const name = blockLabel(field, index, block);
+        const name = blockLabel(field, index, block, parent);
         addMatch(path, name, blockIcon(block._template ?? field.name), parents, blockKind(field.name));
         const template = field.templates?.[block._template ?? ''];
         if (template) findBlocks(block, path, template.fields, [...parents, name]);

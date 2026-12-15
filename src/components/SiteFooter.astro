@@ -13,6 +13,7 @@ import { isInquiryEmail } from '../lib/site-links';
 import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
 import { getSiteName, type SiteSettings } from '../lib/site-settings';
 import { resolvePaletteColor } from '../lib/site-theme';
+import { getVisibleSocialProfiles } from '../lib/social-profiles';
 
 interface Props {
   group: LayoutGroup;
@@ -25,14 +26,14 @@ const siteName = getSiteName(settings);
 const logo = sectionImagePath(settings.brand?.logo);
 const year = new Date().getUTCFullYear();
 const { publishedPaths } = await getPublishedNavigation();
-const linkPlaceholders: Record<string, string> = { menu: 'Add links', policies: 'Add policy links', social: 'Add social links' };
+const linkPlaceholders: Record<string, string> = { menu: 'Add links', policies: 'Add policy links', social: 'Add a social profile URL' };
 
 const sections = (group.sections ?? []).flatMap((section) => {
   if (!section || section.hidden) return [];
   const type = getSectionType(section);
   const utility = type === 'utilities';
   const legacyLinks = getVisibleLinks(section.links, publishedPaths);
-  const legacySocial = getVisibleLinks(section.socialLinks);
+  const legacySocial = getVisibleSocialProfiles(section.socialLinks);
   const blocks = (section.blocks ?? []).flatMap((block) => {
     if (!block || block.hidden) return [];
     const kind = block._template ?? block.__typename?.match(/Blocks([A-Z][a-z]+)$/)?.[1].toLowerCase();
@@ -40,7 +41,7 @@ const sections = (group.sections ?? []).flatMap((section) => {
     const heading = parseCopy(block.heading);
     const headingText = copyText(heading);
     const hasText = Boolean(copyText(block.text));
-    const links = getVisibleLinks(block.links, kind === 'social' ? undefined : publishedPaths);
+    const links = kind === 'social' ? getVisibleSocialProfiles(block.links) : getVisibleLinks(block.links, publishedPaths);
     let email = '';
     let contactHref: string | undefined;
     let placeholder = links.length ? undefined : linkPlaceholders[kind];

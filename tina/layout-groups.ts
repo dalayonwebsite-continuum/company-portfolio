@@ -1,30 +1,32 @@
 import type { Collection, Template, TinaField } from 'tinacms';
 import { copyText } from '../src/lib/rich-copy';
 import { isExternalSiteLink, isInquiryEmail, isInternalSiteLink } from '../src/lib/site-links';
+import { getSocialProfileLabel, getSocialProfileUrl } from '../src/lib/social-profiles';
 import { LinkDestination } from './link-destination';
 import { hiddenField, layoutField } from './page-sections';
 import { copyDefault, richCopyField } from './rich-copy';
 import { colorField, paletteOptions } from './site-settings';
 
-function destinationField(externalOnly = false): TinaField {
+function destinationField(socialProfile = false): TinaField {
   return {
     type: 'string',
     name: 'href',
-    label: 'Link',
-    description: externalOnly ? 'Enter a full HTTPS address.' : 'Choose a published page or enter a site path or HTTPS address.',
+    label: socialProfile ? 'Profile URL' : 'Link',
+    description: socialProfile ? 'Paste the full HTTPS address of the official profile.' : 'Choose a published page or enter a site path or HTTPS address.',
     ui: {
-      ...(externalOnly ? {} : { component: LinkDestination }),
+      ...(socialProfile ? {} : { component: LinkDestination }),
       validate: (value: unknown) => {
         if (typeof value !== 'string' || !value.trim()) return undefined;
         const href = value.trim();
-        if (isExternalSiteLink(href) || (!externalOnly && isInternalSiteLink(href))) return undefined;
-        return externalOnly ? 'Use an https:// address.' : 'Use a site path such as /work/ or an https:// address.';
+        if (socialProfile) return getSocialProfileUrl(href) ? undefined : 'Enter a full HTTPS profile URL without credentials.';
+        if (isExternalSiteLink(href) || isInternalSiteLink(href)) return undefined;
+        return 'Use a site path such as /work/ or an https:// address.';
       },
     },
   };
 }
 
-function linkList(name: string, label: string, description: string, externalOnly = false): TinaField {
+function linkList(name: string, label: string, description: string, socialProfile = false): TinaField {
   return {
     type: 'object',
     name,
@@ -32,11 +34,16 @@ function linkList(name: string, label: string, description: string, externalOnly
     description,
     list: true,
     ui: {
-      itemProps: (item) => ({ label: item?.label || 'New link' }),
+      itemProps: (item) => ({ label: socialProfile ? getSocialProfileLabel(item ?? {}) || 'New profile' : item?.label || 'New link' }),
     },
     fields: [
-      { type: 'string', name: 'label', label: 'Label', description: 'Enter the text visitors should see.' },
-      destinationField(externalOnly),
+      {
+        type: 'string', name: 'label', label: socialProfile ? 'Link label' : 'Label',
+        description: socialProfile
+          ? 'Leave blank to use the name of a recognized platform. Enter a label for other platforms.'
+          : 'Enter the text visitors should see.',
+      },
+      destinationField(socialProfile),
       hiddenField,
     ],
   };
@@ -192,7 +199,7 @@ const utilityFooterBlocks: Template[] = [
     }, hiddenField],
   },
   { name: 'policies', label: 'Policy links', fields: [footerLinks('Links'), hiddenField] },
-  { name: 'social', label: 'Social media links', fields: [linkList('links', 'Links', 'Use the full HTTPS address for each profile.', true), hiddenField] },
+  { name: 'social', label: 'Social media links', fields: [linkList('links', 'Profiles', 'Add official profiles for the sitewide footer.', true), hiddenField] },
 ];
 
 const footerAppearance = [
@@ -234,7 +241,7 @@ export const footerCollection = {
             ...footerAppearance,
             richCopyField('text', 'Footer text'),
             footerLinks('Footer links'),
-            linkList('socialLinks', 'Social links', 'Use the full https:// address for each profile.', true),
+            linkList('socialLinks', 'Social links', 'Add official profiles for the sitewide footer.', true),
           ],
         },
         {
