@@ -49,12 +49,7 @@
           "_template": "policies"
         },
         {
-          "links": [
-            {
-              "label": "ghjghj",
-              "href": "https://www.instagram.com/dalayon-qa-example/"
-            }
-          ],
+          "hidden": false,
           "_template": "social"
         }
       ],
