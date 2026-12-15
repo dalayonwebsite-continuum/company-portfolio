@@ -20,6 +20,7 @@ export type SlideshowSlide = SectionPhotoData & {
   heading?: RichCopy;
   text?: RichCopy;
   buttonLabel?: string | null;
+  buttonStyle?: string | null;
   href?: string | null;
   linkSlide?: boolean | null;
   typography?: Pick<SectionLayout, 'headingSize' | 'mobileHeadingSize' | 'textSize' | 'mobileTextSize'
@@ -98,7 +99,7 @@ export type PageSection = SectionType & SectionPhotoData & {
   columns?: ReadonlyArray<MulticolumnCard | null> | null;
   rows?: ReadonlyArray<MultirowCard | null> | null;
   video?: SectionVideo | null;
-  videoCaption?: { text?: RichCopy; buttonLabel?: string | null; primaryHref?: string | null } | null;
+  videoCaption?: { text?: RichCopy; buttonLabel?: string | null; primaryHref?: string | null; buttonStyle?: string | null } | null;
   signup?: {
     placeholder?: string | null;
     widthDesktop?: number | null;
@@ -188,7 +189,7 @@ export type PageSection = SectionType & SectionPhotoData & {
   buttonLabel?: string | null;
   primaryHref?: string | null;
   buttonStyle?: string | null;
-  buttons?: { secondaryLabel?: string | null; secondaryHref?: string | null } | null;
+  buttons?: { secondaryLabel?: string | null; secondaryHref?: string | null; secondaryStyle?: string | null } | null;
   media?: (SectionPhotoData & { ratio?: string | null }) | null;
   colors?: {
     background?: string | null;

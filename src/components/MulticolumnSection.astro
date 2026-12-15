@@ -1,5 +1,6 @@
 ---
 import { tinaField } from '@tinacms/astro/tina-field';
+import { buttonStyleClass } from '../lib/button-style';
 import RichCopy from './RichCopy.astro';
 import SectionPhoto from './SectionPhoto.astro';
 import type { PageSection } from '../lib/page-sections';
@@ -71,7 +72,7 @@ function pixels(value?: number | null) {
               <SectionPhoto photo={card} loading="lazy" />
               {copyText(card.heading) && <h3><RichCopy value={card.heading} inline /></h3>}
               {copyText(card.body) && <div class="rich-copy multicolumn-card__text"><RichCopy value={card.body} /></div>}
-              {entry.link && <a class:list={['button', { 'button-secondary': card.buttonStyle === 'secondary' }]}
+              {entry.link && <a class:list={['button', buttonStyleClass(card.buttonStyle)]}
                 href={entry.link.href}>{entry.link.label}</a>}
             </>
           ) : (

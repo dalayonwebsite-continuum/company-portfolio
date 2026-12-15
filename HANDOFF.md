@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 15 December 2026.** Netlify shows `bf38f32` as **Ready to publish** and `e4a078c` as live. TinaCloud trusts the new private preview origin, and the hosted editor passed the unsaved social-link validation test. The broader go-live checks remain in the release checklist. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?vv=deploy&vvDeploy=6b20eb59812053d4169bfd97)
+**Status on 15 December 2026.** Netlify shows `26e70b2` as **Ready to publish** and `e4a078c` as live. TinaCloud trusts the new private preview origin. The hosted editor showed dimmed Instagram and Facebook icons for `#` profiles on desktop and mobile. The broader go-live checks remain in the release checklist. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?vv=deploy&vvDeploy=6b211f3750656579ef48b37b)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -107,6 +107,17 @@ DALAYON plans to use its owner account for day-to-day editing. Confirm the team'
 The separate **DALAYON Website Ownership Handover** Word document is the shareable version of this checklist.
 
 ## Change log
+
+### 2026-12-15 — Add Link styling to editorial buttons
+
+- Navigation buttons in Hero, Slideshow, Rich text, Image with text, Multicolumn, Multirow, and Video support **Primary**, **Secondary**, and **Link** with the existing destination controls. The Hero’s second button has its own style. **Link** displays underlined text. Contact and Email signup also support the style and keep their submit actions.
+- Checked the settings and previews in isolated Chrome at desktop and 390 px. Saved and reloaded a test page, checked its website links and missing-destination filtering, and submitted both forms in local preview. The Tina schema build and Astro diagnostics passed. The static build retained the saved button styles and destinations. Hosted verification is pending deployment of these changes.
+
+### 2026-12-15 — Verify social platform icons on the private Ready deploy
+
+- Confirmed that GitHub `main` and Netlify deploy `6b211f3750656579ef48b37b` point to commit `26e70b2`. Netlify showed this deploy as **Ready to publish** and `e4a078c` as live. The staged homepage and editor returned HTTP 401 when signed out.
+- Rotated the TinaCloud Site URLs entry from deploy `6b20eb59812053d4169bfd97` to `6b211f3750656579ef48b37b`. Confirmed that the production URL and both localhost entries are still listed. Signed in to the new preview as the DALAYON owner.
+- Added unsaved Instagram and Facebook profiles with `#`. The hosted editor showed both dimmed logos in desktop and mobile previews and reported no publish readiness issues for the test entries. Discarded the entries and confirmed **Save footer** was disabled after reload. The staged homepage footer contained neither test profile. The deploy remains unpublished.
 
 ### 2026-12-15 — Show platform icons for social placeholders
 

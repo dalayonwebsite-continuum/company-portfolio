@@ -1,4 +1,5 @@
 import type { Collection, Template, TinaField } from 'tinacms';
+import { buttonStyles, type ButtonStyle } from '../src/lib/button-style';
 import { galleryImageRatios, galleryLayouts } from '../src/lib/gallery-layout';
 import { getHeroImagePosition, isFeaturedProjectLimit } from '../src/lib/page-sections';
 import { copyText } from '../src/lib/rich-copy';
@@ -22,17 +23,18 @@ const sectionHeading = richCopyField('heading', 'Heading', 'heading');
 const eyebrowField = richCopyField('eyebrow', 'Text above heading', 'heading');
 const supportingTextField = richCopyField('supportingText', 'Supporting text');
 
-const buttonStyleField: TinaField = {
-  type: 'string',
-  name: 'buttonStyle',
-  label: 'Style',
-  description: 'Edit the appearance of these styles in Global Settings.',
-  options: [
-    { value: 'primary', label: 'Primary (default)' },
-    { value: 'secondary', label: 'Secondary' },
-  ],
-  ui: { format: (value) => value || 'primary' },
-};
+function buttonStyleField(name = 'buttonStyle', label = 'Style', fallback: ButtonStyle = 'primary', plain = false): TinaField {
+  const labels = { primary: 'Primary', secondary: 'Secondary', link: 'Link' };
+  return {
+    type: 'string', name, label,
+    description: 'Set Primary and Secondary colors in Global Settings. Link uses underlined text.',
+    options: [
+      ...buttonStyles.map((value) => ({ value, label: labels[value] + (value === fallback ? ' (default)' : '') })),
+      ...(plain ? [{ value: 'plain', label: 'Plain' }] : []),
+    ],
+    ui: { format: (value) => value || fallback },
+  };
+}
 
 export function layoutField(include: (name: string) => boolean, paddingDefault: 'default' | 'none' = 'default', article = false) {
   const controls = Object.entries(sectionLayoutControls).filter(([name, control]) => 'articleOnly' in control ? article : include(name));
@@ -128,12 +130,13 @@ const hero: Template = {
     supportingTextField,
     { type: 'string', name: 'buttonLabel', label: 'Primary button label', description: 'Leave blank to hide the primary button.' },
     buttonDestination('primaryHref', 'Primary button link', 'Defaults to Work when left blank. Choose a published page or enter a site path or HTTPS address.'),
-    buttonStyleField,
+    buttonStyleField('buttonStyle', 'Primary button style'),
     {
       type: 'object', name: 'buttons', label: 'Buttons',
       fields: [
         { type: 'string', name: 'secondaryLabel', label: 'Secondary button label' },
         buttonDestination('secondaryHref', 'Secondary button link', 'The secondary button needs a label and a published page or HTTPS destination.'),
+        buttonStyleField('secondaryStyle', 'Secondary button style', 'secondary'),
       ],
     },
     {
@@ -245,6 +248,7 @@ const slideshow: Template = {
         richCopyField('text', 'Text'),
         { type: 'string', name: 'buttonLabel', label: 'Label' },
         buttonDestination('href', 'Link', 'Choose a published page or enter a site path or HTTPS address.'),
+        buttonStyleField(),
         {
           type: 'boolean', name: 'linkSlide', label: 'Make slide clickable',
           description: 'Use the button link for the whole slide. The button label can be left blank.',
@@ -408,7 +412,7 @@ const richText: Template = {
           fields: [
             { type: 'string', name: 'label', label: 'Label' },
             buttonDestination('href', 'Link', 'Choose a published page or enter a site path or HTTPS address.'),
-            buttonStyleField,
+            buttonStyleField(),
             layoutField((name) => name === 'buttonTextSize'),
             hiddenField,
           ],
@@ -479,7 +483,7 @@ const imageWithText: Template = {
     supportingTextField,
     { type: 'string', name: 'buttonLabel', label: 'Label', description: 'Leave blank to hide the button.' },
     buttonDestination('primaryHref', 'Link', 'Choose a published page or enter a site path or HTTPS address.'),
-    buttonStyleField,
+    buttonStyleField(),
     {
       ...imageTextLayout,
       fields: [
@@ -572,7 +576,7 @@ const cardFields: TinaField[] = [
   richCopyField('body', 'Text'),
   { type: 'string', name: 'buttonLabel', label: 'Label' },
   buttonDestination('primaryHref', 'Link', 'Choose a published page or enter a site path or HTTPS address.'),
-  buttonStyleField,
+  buttonStyleField(),
   hiddenField,
 ];
 
@@ -739,7 +743,7 @@ const additionalSections: Template[] = [
       ],
     },
     { type: 'string', name: 'buttonLabel', label: 'Label', description: 'Shown on a text button or read by screen readers for an arrow. Leave blank to use Subscribe.' },
-    displayChoice('buttonStyle', 'Style', { primary: 'Primary (default)', secondary: 'Secondary', plain: 'Plain' }, 'primary'),
+    buttonStyleField('buttonStyle', 'Style', 'primary', true),
   ], [
     displayChoice('newsletterLayout', 'Desktop layout', { stacked: 'Stacked', split: 'Side by side' }, 'stacked'),
     displayChoice('newsletterAlignment', 'Desktop text alignment', columnAlignments, 'center'),
@@ -809,8 +813,12 @@ const additionalSections: Template[] = [
     },
     {
       type: 'object', name: 'videoCaption', label: 'Caption',
-      fields: [richCopyField('text', 'Caption text'), { type: 'string', name: 'buttonLabel', label: 'Link label' },
-        buttonDestination('primaryHref', 'Link', 'Choose a published page or enter a site path or HTTPS address.')],
+      fields: [
+        richCopyField('text', 'Caption text'),
+        { type: 'string', name: 'buttonLabel', label: 'Label' },
+        buttonDestination('primaryHref', 'Link', 'Choose a published page or enter a site path or HTTPS address.'),
+        buttonStyleField('buttonStyle', 'Style', 'link'),
+      ],
     },
   ], [], { initial: { video: { source: 'file', aspectRatio: 'landscape', loop: true },
     layout: { contentGap: 'regular', topSpacing: 'custom', topSpacingPixels: 32, bottomSpacing: 'custom', bottomSpacingPixels: 32 } } }),
@@ -899,7 +907,7 @@ export const sectionsField = {
               type: 'string', name: 'submitLabel', label: 'Button label',
               description: 'Leave blank to use Send message.',
             },
-            { ...buttonStyleField, name: 'submitStyle', label: 'Button style' },
+            buttonStyleField('submitStyle', 'Button style'),
           ],
         },
         {

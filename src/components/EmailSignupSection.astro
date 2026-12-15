@@ -1,5 +1,6 @@
 ---
 import { tinaField } from '@tinacms/astro/tina-field';
+import { buttonStyleClass } from '../lib/button-style';
 import NetlifyFormFeedback from './NetlifyFormFeedback.astro';
 import RichCopy from './RichCopy.astro';
 import SectionPlaceholder from './SectionPlaceholder.astro';
@@ -64,8 +65,7 @@ function measure(value: number | null | undefined, min: number, max: number, uni
       <label class="visually-hidden" for={id}>Email address</label>
       <input id={id} type="email" name="email" autocomplete="email" placeholder={signup?.placeholder?.trim() || 'Email address'} required />
       <button type="submit"
-        class:list={['button', 'newsletter-form__submit', 'form-feedback__submit', {
-          'button-secondary': section.buttonStyle === 'secondary',
+        class:list={['button', 'newsletter-form__submit', 'form-feedback__submit', buttonStyleClass(section.buttonStyle), {
           'newsletter-form__submit--plain': section.buttonStyle === 'plain',
           'newsletter-form__submit--arrow': arrow,
         }]}

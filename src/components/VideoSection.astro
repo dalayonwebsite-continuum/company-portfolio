@@ -1,5 +1,6 @@
 ---
 import { tinaField } from '@tinacms/astro/tina-field';
+import { buttonStyleClass } from '../lib/button-style';
 import RichCopy from './RichCopy.astro';
 import type { PageSection } from '../lib/page-sections';
 import { copyText } from '../lib/rich-copy';
@@ -75,7 +76,7 @@ function percent(value?: number | null) {
     {(caption || link) && (
       <figcaption class="video-section__caption" data-tina-field={tinaField(section, 'videoCaption') || undefined}>
         {caption && <div class="rich-copy"><RichCopy value={videoCaption?.text} /></div>}
-        {link && <a href={link.href}>{link.label}</a>}
+        {link && <a class:list={['button', buttonStyleClass(videoCaption?.buttonStyle ?? 'link')]} href={link.href}>{link.label}</a>}
       </figcaption>
     )}
   </figure>

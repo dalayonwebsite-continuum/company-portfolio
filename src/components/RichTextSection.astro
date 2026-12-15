@@ -1,5 +1,6 @@
 ---
 import { tinaField } from '@tinacms/astro/tina-field';
+import { buttonStyleClass } from '../lib/button-style';
 import RichCopy from './RichCopy.astro';
 import SectionPlaceholder from './SectionPlaceholder.astro';
 import { legacyTextBlocks, type PageSection } from '../lib/page-sections';
@@ -54,7 +55,7 @@ const placeholders = { heading: 'Add a heading.', eyebrow: 'Add text above the h
     }
     if (kind === 'button') {
       const [link] = getVisibleLinks([{ label: block.label, href: block.href?.trim() }], publishedPaths);
-      if (link) return <a class:list={['button', { 'button-secondary': block.buttonStyle === 'secondary' }]}
+      if (link) return <a class:list={['button', buttonStyleClass(block.buttonStyle)]}
         href={link.href} style={blockStyles} data-tina-field={blockField}>{link.label}</a>;
     }
     if (field && kind && Object.hasOwn(placeholders, kind)) {

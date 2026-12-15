@@ -1,5 +1,6 @@
 ---
 import { tinaField } from '@tinacms/astro/tina-field';
+import { buttonStyleClass } from '../lib/button-style';
 import RichCopy from './RichCopy.astro';
 import SectionPlaceholder from './SectionPlaceholder.astro';
 import screenHeightScript from '../scripts/hero-screen-height.js?url&no-inline';
@@ -105,12 +106,12 @@ const hasCopy = Boolean((hasHeading && !hideHeading) || copyText(section.eyebrow
       {(primaryLink || secondaryLink) && (
         <div class="hero__buttons">
           {primaryLink && (
-            <a class:list={['button', { 'button-secondary': section.buttonStyle === 'secondary' }]}
+            <a class:list={['button', buttonStyleClass(section.buttonStyle)]}
               href={primaryLink.href} data-tina-field={tinaField(section, 'buttonLabel') || undefined}
             >{primaryLink.label}</a>
           )}
           {secondaryLink && (
-            <a class="button button-secondary" href={secondaryLink.href}
+            <a class:list={['button', buttonStyleClass(buttons?.secondaryStyle ?? 'secondary')]} href={secondaryLink.href}
               data-tina-field={tinaField(buttons, 'secondaryLabel') || undefined}>{secondaryLink.label}</a>
           )}
         </div>

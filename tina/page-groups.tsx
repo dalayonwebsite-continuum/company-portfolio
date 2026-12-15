@@ -703,14 +703,14 @@ function organizeEditorFields(fields: AnyField[], panelPath: string, template?: 
   const groups = [
     { name: 'image', label: 'Image', fields: ['image', 'mobileImage', 'imageRatio', 'alt', 'caption'], open: true },
     { name: 'content', label: 'Content', fields: ['heading', 'eyebrow', 'body', 'text', 'supportingText', 'question', 'answer', 'hideLogo'], open: true },
-    { name: 'button', label: 'Button', fields: ['buttonLabel', 'primaryHref', 'href', 'linkSlide', 'buttonStyle'], open: false },
+    { name: 'button', label: 'Button', fields: ['buttonLabel', 'label', 'primaryHref', 'href', 'buttonStyle', 'linkSlide'], open: false },
     { name: 'links', label: 'Links', fields: ['label', 'href', 'email', 'links', 'socialLinks'], open: true },
   ];
   const editing = (field: AnyField, names: string[]) => field.component !== 'hidden' &&
     (field.name === 'body' && names.includes('body') || names.some((name) => field.name === panelPath + '.' + name));
   const lists = fields.filter((field) => field.list && (editing(field, priorityLists) || field.label === 'Menu'));
   let remaining = fields.filter((field) => !lists.includes(field));
-  const hasButton = remaining.some((field) => editing(field, ['buttonLabel']));
+  const hasButton = remaining.some((field) => editing(field, ['buttonLabel', 'buttonStyle']));
   const grouped = groups.flatMap(({ name, label, fields: names, open }) => {
     if (name === 'button' && !hasButton) return [];
     const controls = remaining.filter((field) => editing(field, names));

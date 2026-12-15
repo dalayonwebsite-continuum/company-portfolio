@@ -1,8 +1,11 @@
 import { defineCollection } from 'astro:content';
 import { glob } from 'astro/loaders';
 import { z } from 'astro/zod';
+import { buttonStyles } from './lib/button-style';
 import { galleryImageRatios, galleryLayouts } from './lib/gallery-layout';
 import { isSitePageSlug } from './lib/site-page-slug';
+
+const buttonStyle = z.enum(buttonStyles).nullish();
 
 const photo = z.object({
   image: z.string().nullish(),
@@ -100,7 +103,7 @@ const contentCard = photo.extend({
   body: z.string().nullish(),
   buttonLabel: z.string().nullish(),
   primaryHref: z.string().nullish(),
-  buttonStyle: z.enum(['primary', 'secondary']).nullish(),
+  buttonStyle,
 });
 
 const multicolumnCard = contentCard.extend({
@@ -135,7 +138,7 @@ const pageSection = z.object({
   supportingText: z.string().nullish(),
   layout: sectionLayout.nullish(),
   buttonLabel: z.string().nullish(),
-  buttonStyle: z.enum(['primary', 'secondary', 'plain']).nullish(),
+  buttonStyle: z.enum([...buttonStyles, 'plain']).nullish(),
   signup: z.object({
     placeholder: z.string().nullish(),
     widthDesktop: z.number().min(25).max(100).nullish(),
@@ -152,6 +155,7 @@ const pageSection = z.object({
   buttons: z.object({
     secondaryLabel: z.string().nullish(),
     secondaryHref: z.string().nullish(),
+    secondaryStyle: buttonStyle,
   }).nullish(),
   media: z.object({
     image: z.string().nullish(),
@@ -209,6 +213,7 @@ const pageSection = z.object({
   }).nullish(),
   videoCaption: z.object({
     text: z.string().nullish(), buttonLabel: z.string().nullish(), primaryHref: z.string().nullish(),
+    buttonStyle,
   }).nullish(),
 });
 
@@ -227,7 +232,7 @@ const contactSection = pageSection.extend({
     showPhone: z.boolean().nullish(),
     width: z.enum(['narrow', 'standard', 'full']).nullish(),
     submitLabel: z.string().nullish(),
-    submitStyle: z.enum(['primary', 'secondary']).nullish(),
+    submitStyle: buttonStyle,
   }).nullish(),
 });
 
@@ -249,7 +254,7 @@ const richTextBlock = z.object({
   text: z.string().nullish(),
   label: z.string().nullish(),
   href: z.string().nullish(),
-  buttonStyle: z.enum(['primary', 'secondary']).nullish(),
+  buttonStyle,
   layout: sectionLayout.nullish(),
   hidden: z.boolean().nullish(),
 });
@@ -277,6 +282,7 @@ const slideshowSection = z.object({
     text: z.string().nullish(),
     buttonLabel: z.string().nullish(),
     href: z.string().nullish(),
+    buttonStyle,
     linkSlide: z.boolean().nullish(),
     typography: sectionTypography.nullish(),
     colors: z.object({

@@ -1,5 +1,6 @@
 ---
 import { tinaField } from '@tinacms/astro/tina-field';
+import { buttonStyleClass } from '../lib/button-style';
 import CarouselArrow from './CarouselArrow.astro';
 import RichCopy from './RichCopy.astro';
 import { parseCopy } from '../lib/markdown-copy';
@@ -134,7 +135,7 @@ const touchOnlyPagination = hidePlayPauseForMouse && !dots && !counter;
                 <div class="slideshow__content" style={contentStyles}>
                   {headingText && <h2 data-tina-field={tinaField(slide, 'heading') || undefined}><RichCopy value={heading} inline /></h2>}
                   {hasText && <div class="section-copy rich-copy" data-tina-field={tinaField(slide, 'text') || undefined}><RichCopy value={slide.text} /></div>}
-                  {button && <a class:list={['button', { 'slideshow__stretched-link': bannerLink }]} href={button.href}
+                  {button && <a class:list={['button', buttonStyleClass(slide.buttonStyle), { 'slideshow__stretched-link': bannerLink }]} href={button.href}
                     data-tina-field={tinaField(slide, 'buttonLabel') || undefined}>{button.label}</a>}
                 </div>
               )}

@@ -1,5 +1,6 @@
 ---
 import { tinaField } from '@tinacms/astro/tina-field';
+import { buttonStyleClass } from '../lib/button-style';
 import RichCopy from './RichCopy.astro';
 import SectionPhoto from './SectionPhoto.astro';
 import SectionPlaceholder from './SectionPlaceholder.astro';
@@ -85,7 +86,7 @@ function selected(value?: string | null) {
         {heading && <Heading data-tina-field={tinaField(section, 'heading') || undefined}><RichCopy value={section.heading} inline /></Heading>}
         {body && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
         {supportingText && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>}
-        {button && <a class:list={['button', { 'button-secondary': section.buttonStyle === 'secondary' }]} href={button.href}
+        {button && <a class:list={['button', buttonStyleClass(section.buttonStyle)]} href={button.href}
           data-tina-field={tinaField(section, 'buttonLabel') || undefined}>{button.label}</a>}
       </div>
     )

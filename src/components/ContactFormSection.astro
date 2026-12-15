@@ -1,5 +1,6 @@
 ---
 import { tinaField } from '@tinacms/astro/tina-field';
+import { buttonStyleClass } from '../lib/button-style';
 import NetlifyFormFeedback from './NetlifyFormFeedback.astro';
 import RichCopy from './RichCopy.astro';
 import SectionPlaceholder from './SectionPlaceholder.astro';
@@ -70,7 +71,7 @@ const phonePattern = String.raw`(?:\s*\+)?[\s\(\).\-]*(?:\p{Nd}[\s\(\).\-]*)+(?:
       <label for={fieldPrefix + '-message'}>Message <span aria-hidden="true">*</span></label>
       <textarea id={fieldPrefix + '-message'} name="message" rows="6" placeholder="How can we help?" required></textarea>
     </div>
-    <button class:list={['button', 'form-feedback__submit', { 'button-secondary': form?.submitStyle === 'secondary' }]}
+    <button class:list={['button', 'form-feedback__submit', buttonStyleClass(form?.submitStyle)]}
       type="submit"><span class="form-feedback__label">{submitLabel}</span></button>
     <NetlifyFormFeedback id={fieldPrefix + '-confirmation'} variant="contact"
       title={preview ? 'Contact form preview' : 'Message sent'}

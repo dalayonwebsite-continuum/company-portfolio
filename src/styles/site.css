@@ -750,19 +750,24 @@ p { margin: 0 0 1rem; }
   font-size: var(--section-text-size, inherit);
   color: var(--slide-text-color, inherit);
 }
-.site .slideshow__content > .button {
-  --button-background: var(--slide-button-background, var(--site-button-primary-background));
-  --button-text: var(--slide-button-text, var(--site-button-primary-text));
+.slideshow__content > .button { font-size: var(--section-button-text-size, inherit); }
+
+.site .slideshow__content > .button:where(:not(.button-link)) {
+  --button-background: var(--slide-button-background, var(--button-style-background));
+  --button-text: var(--slide-button-text, var(--button-style-text));
   --slide-button-border-color: var(--slide-button-border);
-  --button-border: var(--slide-button-border-color, var(--site-button-primary-border));
-  font-size: var(--section-button-text-size, inherit);
+  --button-border: var(--slide-button-border-color, var(--button-style-border));
   /* An inset border shows the selected color at zero theme width without shifting the button. */
-  box-shadow: inset 0 0 0 max(0px, calc(1px - var(--site-button-primary-border-width))) var(--slide-button-border-color, transparent);
+  box-shadow: inset 0 0 0 max(0px, calc(1px - var(--button-border-width))) var(--slide-button-border-color, transparent);
 }
-.site .slideshow__content > .button:is(:hover, :focus-visible) {
-  --button-background: var(--slide-button-hover-background, var(--slide-button-background, var(--site-button-primary-background)));
-  --button-text: var(--slide-button-hover-text, var(--slide-button-text, var(--site-button-primary-text)));
+.site .slideshow__content > .button:where(:not(.button-link)):is(:hover, :focus-visible) {
+  --button-background: var(--slide-button-hover-background, var(--slide-button-background, var(--button-style-background)));
+  --button-text: var(--slide-button-hover-text, var(--slide-button-text, var(--button-style-text)));
   --slide-button-border-color: var(--slide-button-hover-border, var(--slide-button-border));
+}
+.site .slideshow__content > .button-link { --button-link-text: var(--slide-button-text, var(--slide-text-color, inherit)); }
+.site .slideshow__content > .button-link:is(:hover, :focus-visible) {
+  --button-link-text: var(--slide-button-hover-text, var(--slide-button-text, var(--slide-text-color, inherit)));
 }
 
 .section-with-gap {
@@ -977,9 +982,12 @@ p { margin: 0 0 1rem; }
 }
 
 .site .button {
-  --button-background: var(--site-button-primary-background);
-  --button-text: var(--site-button-primary-text);
-  --button-border: var(--site-button-primary-border);
+  --button-style-background: var(--site-button-primary-background);
+  --button-style-text: var(--site-button-primary-text);
+  --button-style-border: var(--site-button-primary-border);
+  --button-background: var(--button-style-background);
+  --button-text: var(--button-style-text);
+  --button-border: var(--button-style-border);
   --button-border-width: var(--site-button-primary-border-width);
   --button-radius: var(--site-button-primary-radius);
 
@@ -993,14 +1001,25 @@ p { margin: 0 0 1rem; }
 }
 
 .site .button-secondary {
-  --button-background: var(--site-button-secondary-background);
-  --button-text: var(--site-button-secondary-text);
-  --button-border: var(--site-button-secondary-border);
+  --button-style-background: var(--site-button-secondary-background);
+  --button-style-text: var(--site-button-secondary-text);
+  --button-style-border: var(--site-button-secondary-border);
   --button-border-width: var(--site-button-secondary-border-width);
   --button-radius: var(--site-button-secondary-radius);
 }
 
 .button:focus-visible { outline-color: var(--site-color-link); }
+
+.site .button-link {
+  --button-background: transparent;
+  --button-text: var(--button-link-text, inherit);
+  --button-border-width: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.site a.button-link { padding: 0; }
+.site .button-link:focus-visible { outline-color: currentColor; }
+.site .form-feedback__submit.button-link { min-block-size: 2.75rem; }
 
 .content-list {
   display: grid;
