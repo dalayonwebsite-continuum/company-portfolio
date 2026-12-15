@@ -66,15 +66,13 @@
           "href": "/book/",
           "buttonStyle": "secondary",
           "_template": "button"
-        },
-        {
-          "label": "asdasda",
-          "href": "#",
-          "buttonStyle": "secondary",
-          "_template": "button"
         }
       ],
       "layout": {
+        "direction": "horizontal",
+        "alignment": "center",
+        "sectionWidth": "default",
+        "contentGap": "roomy",
         "bottomSpacing": "none"
       },
       "heading": "",
