@@ -1,0 +1,15 @@
+---
+import { getEntry } from 'astro:content';
+import HomeSections from '../components/HomeSections.astro';
+import Layout from '../layouts/Layout.astro';
+
+const page = await getEntry('sitePages', 'page-not-found');
+if (!page) throw new Error('Missing Page Not Found content');
+Astro.response.status = 404;
+---
+
+<Layout page={page.data} includeSiteName>
+  <main id="site-main" tabindex="-1">
+    <HomeSections data={page.data} showTitle />
+  </main>
+</Layout>

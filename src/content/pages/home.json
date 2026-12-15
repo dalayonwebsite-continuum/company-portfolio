@@ -1,204 +1,183 @@
 {
   "title": "DALAYON",
+  "seo": {
+    "description": "Shopify builds and rebuilds, storefront optimization, and ongoing support for established ecommerce teams."
+  },
   "sections": [
     {
-      "slides": [
+      "_template": "hero",
+      "eyebrow": "Shopify development and optimization\n",
+      "heading": "Easier to buy from.  \n*Easier to manage.*\n",
+      "body": "We build and improve Shopify stores, then help your team run campaigns, make updates, and keep improving after launch.\n",
+      "buttonLabel": "Discuss your project",
+      "primaryHref": "/contact/",
+      "buttons": {
+        "secondaryLabel": "Explore services",
+        "secondaryHref": "/services/",
+        "secondaryStyle": "secondary"
+      },
+      "layout": {
+        "alignment": "left",
+        "headingSize": "extraLarge",
+        "mobileHeadingSize": "large",
+        "contentGap": "regular",
+        "sectionWidth": "full"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Four core services\n",
+      "columns": [
         {
-          "image": "/uploads/BF_Home_Page_Banner_-_Desktop_v2.webp",
-          "mobileImage": "/uploads/BF_Home_Page_Banner_-_Mobile_v2.webp",
-          "heading": "asdas\n",
-          "text": "dsadsa\n",
-          "buttonLabel": "asdasda",
-          "href": "/services/",
-          "linkSlide": true,
-          "position": {
-            "horizontal": "center",
-            "vertical": "middle"
-          },
-          "overlay": {
-            "mode": "gradient"
-          }
+          "heading": "Shopify Builds & Rebuilds\n",
+          "body": "Mobile-first themes, custom sections, landing pages, and scoped migrations.\n",
+          "buttonLabel": "Explore builds and rebuilds",
+          "primaryHref": "/shopify-builds/",
+          "buttonStyle": "link"
         },
         {
-          "image": "/uploads/Desktop___Cream_ticket.png",
-          "mobileImage": "/uploads/Mobile___Cream_ticket.png",
-          "heading": "",
-          "text": ""
+          "heading": "Ongoing Shopify Management\n",
+          "body": "Theme updates, campaign launches, app coordination, and troubleshooting.\n",
+          "buttonLabel": "Explore ongoing management",
+          "primaryHref": "/shopify-management/",
+          "buttonStyle": "link"
+        },
+        {
+          "heading": "Shopify CRO & Storefront Performance\n",
+          "body": "Improve the buying journey with funnel research, speed diagnostics, and testing where there’s enough data.\n",
+          "buttonLabel": "Explore storefront optimization",
+          "primaryHref": "/shopify-cro/",
+          "buttonStyle": "link"
+        },
+        {
+          "heading": "Custom Shopify Features & Integrations\n",
+          "body": "Build the features your store needs, from product bundles and swatches to cart flows and scoped integrations.\n",
+          "buttonLabel": "Explore features and integrations",
+          "primaryHref": "/shopify-features/",
+          "buttonStyle": "link"
         }
       ],
       "layout": {
-        "sectionWidth": "edge",
-        "topSpacing": "none",
-        "bottomSpacing": "none",
-        "slideHeight": "adapt-first",
-        "contentPosition": "overlay"
-      },
-      "playback": {
-        "navigation": "both",
-        "autoRotate": true,
-        "interval": "10",
-        "hidePlayPause": true
-      },
-      "hidden": true,
-      "_template": "slideshow"
+        "desktopColumns": "4",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "contentGap": "regular",
+        "bottomSpacing": "compact"
+      }
     },
     {
-      "eyebrow": "",
-      "heading": "DALAYON\n",
-      "body": "Company portfolio\n",
-      "supportingText": "",
-      "buttonLabel": "Get in touch",
-      "primaryHref": "/#contact",
-      "_template": "hero"
-    },
-    {
-      "heading": "Featured work\n",
-      "body": "",
-      "eyebrow": "",
-      "supportingText": "",
-      "hidden": true,
-      "_template": "work"
-    },
-    {
+      "_template": "text",
       "blocks": [
         {
-          "label": "Book a meeting",
-          "href": "/book/",
-          "buttonStyle": "secondary",
-          "_template": "button"
-        }
-      ],
-      "layout": {
-        "direction": "horizontal",
-        "alignment": "center",
-        "sectionWidth": "default",
-        "contentGap": "roomy",
-        "bottomSpacing": "none"
-      },
-      "heading": "",
-      "body": "",
-      "eyebrow": "",
-      "supportingText": "",
-      "_template": "text"
-    },
-    {
-      "heading": "Contact\n",
-      "body": "",
-      "eyebrow": "",
-      "supportingText": "",
-      "_template": "contact"
-    },
-    {
-      "image": "/uploads/Desktop___Cream_ticket.png",
-      "caption": "",
-      "heading": "banner\n",
-      "eyebrow": "",
-      "body": "",
-      "supportingText": "",
-      "hidden": true,
-      "_template": "image"
-    },
-    {
-      "marqueeBlocks": [
+          "_template": "heading",
+          "heading": "Who we help\n"
+        },
         {
-          "text": "DALAYON\n",
-          "_template": "text"
+          "_template": "text",
+          "text": "We work best with brands that have steady orders, meaningful mobile traffic, and a team that runs campaigns or updates the store regularly. We can help with a focused storefront problem, a theme rebuild, or ongoing improvements.\n"
         }
       ],
-      "heading": "Marquee\n",
-      "body": "",
-      "eyebrow": "",
-      "supportingText": "",
       "layout": {
-        "sectionWidth": "edge",
-        "topSpacing": "custom",
-        "topSpacingPixels": 24,
-        "bottomSpacing": "custom",
-        "bottomSpacingPixels": 24
-      },
-      "hidden": true,
-      "_template": "marquee"
+        "bottomSpacing": "roomy",
+        "topSpacing": "compact",
+        "contentGap": "compact"
+      }
     },
     {
-      "heading": "Frequently asked questions\n",
-      "body": "",
-      "eyebrow": "",
-      "supportingText": "",
-      "layout": {
-        "openFirstQuestion": true,
-        "showQuestionBorders": true
-      },
-      "hidden": true,
-      "_template": "faq"
-    },
-    {
-      "heading": "Latest posts\n",
-      "body": "",
-      "eyebrow": "",
-      "supportingText": "",
-      "layout": {
-        "blogLayout": "grid",
-        "projectLimit": 3
-      },
-      "hidden": true,
-      "_template": "posts"
-    },
-    {
-      "heading": "Video\n",
-      "body": "",
-      "eyebrow": "",
-      "supportingText": "",
-      "hidden": true,
-      "_template": "video"
-    },
-    {
-      "heading": "Multicolumn\n",
-      "body": "",
-      "eyebrow": "",
-      "supportingText": "",
+      "_template": "multicolumn",
+      "heading": "Our approach\n",
+      "columns": [
+        {
+          "heading": "Agree on the scope\n",
+          "body": "Start with a discovery call to understand your goals and the buying journey. Agree on what to change and how we’ll judge the result.\n"
+        },
+        {
+          "heading": "Build and check\n",
+          "body": "Review changes in a preview and check affected product options, cart flows, and checkout entry on mobile and desktop.\n"
+        },
+        {
+          "heading": "Release and hand over\n",
+          "body": "Get approval before launch, recheck the live buying journey, and share guides your team can use to make updates.\n"
+        }
+      ],
       "layout": {
         "desktopColumns": "3",
-        "mobileColumns": "1"
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnGap": 24,
+        "columnRowGap": 24,
+        "contentGap": "regular"
       },
-      "hidden": true,
-      "_template": "multicolumn"
+      "colors": {
+        "background": "surface"
+      },
+      "supportingText": "[See how a project runs from discovery to handover](/process/).\n"
     },
     {
-      "heading": "Multirow\n",
-      "body": "",
-      "eyebrow": "",
-      "supportingText": "",
-      "hidden": true,
-      "_template": "multirow"
-    },
-    {
-      "heading": "",
-      "body": "",
-      "photos": [
+      "_template": "text",
+      "blocks": [
         {
-          "image": "/uploads/BF_Home_Page_Banner_-_Desktop_v2.webp",
-          "caption": ""
+          "_template": "heading",
+          "heading": "Selected work\n"
         },
         {
-          "image": "/uploads/BF_Home_Page_Banner_-_Mobile_v2.webp",
-          "caption": ""
+          "_template": "text",
+          "text": "We document Shopify rebuilds, campaign updates, and experiments through release and handover. See how we check the work and decide what to ship.\n"
         },
         {
-          "image": "/uploads/PDP_-_Promotional_Banner_Design_Version_1_B.webp",
-          "caption": ""
-        },
-        {
-          "image": "/uploads/Desktop___Cream_ticket.png",
-          "caption": ""
+          "_template": "button",
+          "label": "Explore our work",
+          "href": "/work/",
+          "buttonStyle": "link"
         }
       ],
-      "eyebrow": "",
-      "supportingText": "",
       "layout": {
-        "galleryLayout": "carousel"
+        "contentGap": "regular"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Ready for your next step?\n"
+        },
+        {
+          "_template": "text",
+          "text": "Choose a time for a 30-minute discovery call.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Book a Discovery Call",
+          "href": "/book/",
+          "buttonStyle": "primary"
+        },
+        {
+          "_template": "button",
+          "label": "View all pages",
+          "href": "/sitemap/",
+          "buttonStyle": "secondary"
+        }
+      ],
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
       },
-      "hidden": true,
-      "_template": "gallery"
+      "layout": {
+        "alignment": "center",
+        "contentGap": "regular"
+      }
+    },
+    {
+      "_template": "contact",
+      "heading": "Send a project inquiry\n",
+      "body": "Share your Shopify store URL and tell us what you’d like to improve.\n"
     },
     {
       "signup": {

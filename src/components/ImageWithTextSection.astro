@@ -14,6 +14,7 @@ import { resolvePaletteColor } from '../lib/site-theme';
 
 interface Props {
   section: PageSection;
+  anchorId?: string;
   first?: boolean;
   row?: {
     editorField?: string;
@@ -29,7 +30,7 @@ interface Props {
   placeholder?: boolean;
 }
 
-const { section, first = false, row, placeholder = false } = Astro.props;
+const { section, anchorId, first = false, row, placeholder = false } = Astro.props;
 const Heading = row ? 'h3' : 'h2';
 const { layout, colors } = section;
 const hasImage = Boolean(sectionImagePath(section.image) || sectionImagePath(section.mobileImage));
@@ -69,7 +70,7 @@ function selected(value?: string | null) {
 }
 ---
 
-<section class="section page-section image-with-text" style={styles} data-tina-field={row?.editorField || field}
+<section id={anchorId} tabindex={anchorId ? -1 : undefined} class="section page-section image-with-text" style={styles} data-tina-field={row?.editorField || field}
   data-split={split ? '' : undefined} data-text-first={textFirst ? '' : undefined} data-image-width={imageWidth}
   data-image-ratio={imageRatio && imageRatio !== 'adapt' ? imageRatio : undefined}
   data-text-alignment={alignment} data-mobile-text-alignment={row ? mobileAlignment : undefined} data-vertical-alignment={verticalPosition}

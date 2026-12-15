@@ -8,13 +8,14 @@ import { copyText } from '../lib/rich-copy';
 import { getSectionStyles } from '../lib/section-layout';
 import { isInternalSiteLink } from '../lib/site-links';
 import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
-import { resolvePaletteColor } from '../lib/site-theme';
+import { isHexColor, resolvePaletteColor } from '../lib/site-theme';
 
 interface Props {
   section: PageSection;
+  anchorId?: string;
 }
 
-const { section } = Astro.props;
+const { section, anchorId } = Astro.props;
 const { layout, colors } = section;
 const field = tinaField(section) || undefined;
 const blocks = (section.blocks ?? legacyTextBlocks(section)).flatMap((block, index) => {
@@ -29,7 +30,10 @@ const direction = layout?.direction === 'horizontal' ? 'horizontal' : undefined;
 const alignment = layout?.alignment === 'center' || layout?.alignment === 'right' ? layout.alignment : undefined;
 const styles = getSectionStyles(layout);
 const background = resolvePaletteColor(colors?.customBackground, colors?.background, 'transparent', true);
-if (background !== 'transparent') styles['--rich-text-background'] = background;
+if (background !== 'transparent') {
+  styles['--rich-text-background'] = colors?.background === 'brand' && !isHexColor(colors.customBackground)
+    ? `var(--site-dark-hero-background, ${background})` : background;
+}
 if (colors?.customText || (colors?.text && colors.text !== 'default')) {
   styles['--rich-text-color'] = resolvePaletteColor(colors.customText, colors.text, 'text');
 }
@@ -37,7 +41,7 @@ if ((direction || alignment) && !styles['--section-gap']) styles['--section-gap'
 const placeholders = { heading: 'Add a heading.', eyebrow: 'Add text above the heading.', text: 'Add text.', button: 'Add a button label and link.' };
 ---
 
-<section class:list={['section', 'page-section', 'rich-text-section', { 'section-with-gap': styles['--section-gap'] }]}
+<section id={anchorId} tabindex={anchorId ? -1 : undefined} class:list={['section', 'page-section', 'rich-text-section', { 'section-with-gap': styles['--section-gap'] }]}
   data-direction={direction} data-alignment={alignment}
   data-colored-background={background !== 'transparent' ? '' : undefined} style={styles} data-tina-field={field}>
   {field && blocks.length === 0 && <SectionPlaceholder message="Add a rich text block." />}

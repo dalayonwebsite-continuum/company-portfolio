@@ -3,20 +3,24 @@
     "siteName": "DALAYON"
   },
   "seo": {
-    "description": "Explore DALAYON’s company portfolio, get in touch, or sign up for updates."
+    "description": "DALAYON builds and improves Shopify storefronts and provides ongoing technical support for ecommerce teams."
+  },
+  "theme": {
+    "defaultMode": "light",
+    "showToggle": true
   },
   "colors": {
-    "background": "#f8f8f4",
-    "text": "#142820",
-    "link": "#1e654e",
-    "muted": "#536056",
-    "border": "#cbd6cd",
-    "surface": "#e8eee8",
-    "brand": "#17513e",
+    "background": "#f8faf7",
+    "text": "#10372e",
+    "link": "#21634d",
+    "muted": "#53665d",
+    "border": "#d7e2d9",
+    "surface": "#e7f1e8",
+    "brand": "#10372e",
     "onBrand": "#ffffff"
   },
   "typography": {
-    "bodyFont": "system",
+    "bodyFont": "dm-sans",
     "headingFont": "body",
     "bodySize": "standard",
     "headingScale": "standard"
@@ -27,17 +31,18 @@
   "buttons": {
     "primary": {
       "background": "brand",
-      "text": "onBrand",
+      "customBackground": "#b5e781",
+      "text": "text",
       "border": "brand",
       "borderWidth": "0",
-      "radius": "subtle"
+      "radius": "rounded"
     },
     "secondary": {
-      "background": "transparent",
+      "background": "surface",
       "text": "text",
-      "border": "text",
+      "border": "border",
       "borderWidth": "1",
-      "radius": "subtle"
+      "radius": "rounded"
     }
   }
 }

@@ -1,0 +1,68 @@
+{
+  "title": "Changelog",
+  "draft": true,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Draft layout for approved DALAYON website updates."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "Changelog\n",
+      "heading": "Continuous work.  \n*Visible progress.*\n",
+      "body": "This draft shows where approved updates about the DALAYON website can appear.\n",
+      "layout": {
+        "sectionWidth": "full",
+        "headingSize": "large",
+        "mobileHeadingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Website updates\n"
+        },
+        {
+          "_template": "text",
+          "text": "An approved entry can include the date, what changed on the DALAYON website, and what visitors can do with the update.\n"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "contentGap": "regular"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Client records\n"
+        },
+        {
+          "_template": "text",
+          "text": "Client changelogs, experiments, previews, and QA notes belong in the access-controlled workspace for that project.\n"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "contentGap": "regular"
+      },
+      "colors": {
+        "background": "surface"
+      }
+    }
+  ]
+}

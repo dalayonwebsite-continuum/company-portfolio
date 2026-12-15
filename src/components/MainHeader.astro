@@ -5,9 +5,10 @@ import SectionPlaceholder from './SectionPlaceholder.astro';
 import type { HeaderRowColors, LayoutSection } from '../lib/layout-groups';
 import { getSectionStyles } from '../lib/section-layout';
 import { sectionImagePath } from '../lib/section-media';
+import { internalLinkPath } from '../lib/site-links';
 import { getHeaderLinks } from '../lib/site-navigation';
-import { getSiteName, type SiteSettings } from '../lib/site-settings';
-import { resolvePaletteColor } from '../lib/site-theme';
+import { getSiteName, getThemeSettings, type SiteSettings } from '../lib/site-settings';
+import { isHexColor, resolvePaletteColor } from '../lib/site-theme';
 
 interface Props {
   section: LayoutSection;
@@ -21,15 +22,20 @@ const logoPosition = positions.find((position) => position === section.logo?.pos
 const menuPosition = positions.find((position) => position === menu?.position) ?? 'right';
 const logo = sectionImagePath(settings.brand?.logo);
 const siteName = getSiteName(settings);
-const links = await getHeaderLinks(section.links);
+const { defaultMode, showToggle } = getThemeSettings(settings);
+const visibleLinks = await getHeaderLinks(section.links);
+const booking = visibleLinks.find(link => internalLinkPath(link.href.trim()) === '/book/');
+const links = visibleLinks.filter(link => link !== booking);
 const menuField = tinaField(section, 'links') || undefined;
 const showMenu = links.length > 0 || Boolean(menuField);
 const secondRow = showMenu && menu?.row === 'bottom';
 const collapsible = links.length > 0 && menu?.mobile === 'collapsible';
 
 function rowStyles(colors?: HeaderRowColors | null) {
+  const background = resolvePaletteColor(colors?.customBackground, colors?.background, 'background');
   return {
-    '--header-background': resolvePaletteColor(colors?.customBackground, colors?.background, 'background'),
+    '--header-background': colors?.background === 'onBrand' && !isHexColor(colors.customBackground)
+      ? `var(--site-dark-header-background, ${background})` : background,
     '--header-text': resolvePaletteColor(colors?.customText, colors?.text, 'text'),
     '--header-link': resolvePaletteColor(colors?.customText, colors?.text, 'link'),
   };
@@ -56,8 +62,14 @@ for (const [device, size] of [['desktop', settings.brand?.logoHeightDesktop], ['
         return (showLogo || showMenuInSlot) && (
           <div class:list={['site-header__slot', 'site-header__slot--' + position]}>
             {showLogo && (
-              <a class="wordmark" href="/" data-tina-field={tinaField(settings.brand, 'siteName') || tinaField(section, 'logo') || undefined}>
-                {logo ? <img src={logo} alt={siteName} data-tina-field={tinaField(settings.brand, 'logo') || undefined} /> : siteName}
+              <a class:list={['wordmark', { 'wordmark--fallback': !logo }]} href="/"
+                data-tina-field={tinaField(settings.brand, 'siteName') || tinaField(section, 'logo') || undefined}>
+                {logo ? <img src={logo} alt={siteName} data-tina-field={tinaField(settings.brand, 'logo') || undefined} /> : (
+                  <>
+                    <img class="wordmark__mark" src="/uploads/dalayon-wireframe-mark.png" alt="" width="203" height="160" />
+                    <span class="wordmark__name">{siteName}<small>CONTINUUM OPC</small></span>
+                  </>
+                )}
               </a>
             )}
             {showMenuInSlot && (links.length ? (
@@ -76,6 +88,17 @@ for (const [device, size] of [['desktop', settings.brand?.logoHeightDesktop], ['
           </nav>
         </details>
       )}
+      {(booking || showToggle) && (
+        <div class="site-header__actions" data-has-booking={booking ? '' : undefined}>
+          {showToggle && (
+            <button class="site-header__theme" type="button" aria-label="Dark mode"
+              aria-pressed={defaultMode === 'dark' ? 'true' : 'false'} data-site-theme-toggle>
+              <span aria-hidden="true">◐</span>
+            </button>
+          )}
+          {booking && <SiteLinks links={[booking]} class="button site-header__booking" />}
+        </div>
+      )}
     </div>
   </div>
   {secondRow && (
@@ -92,3 +115,87 @@ for (const [device, size] of [['desktop', settings.brand?.logoHeightDesktop], ['
     </div>
   )}
 </header>
+
+<style>
+  .wordmark--fallback {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .wordmark img.wordmark__mark {
+    width: 2.75rem;
+    max-width: none;
+    height: auto;
+    flex: none;
+  }
+
+  :global(html[data-site-theme='dark']) .wordmark img.wordmark__mark {
+    padding: 0.2rem;
+    border-radius: 0.35rem;
+    background: var(--site-color-onBrand);
+  }
+
+  .wordmark__name {
+    display: grid;
+    gap: 0.25rem;
+    line-height: 1.05;
+    overflow-wrap: anywhere;
+  }
+
+  .wordmark__name small {
+    font-size: 0.6rem;
+    letter-spacing: 0.09em;
+  }
+
+  .site-header__links { align-items: center; }
+  .site-header__mobile .site-header__links { align-items: flex-start; }
+
+  .site-header__actions {
+    display: none;
+    align-items: center;
+    gap: 0.625rem;
+    margin-inline-start: auto;
+    grid-column: -1;
+    grid-row: 1;
+  }
+
+  .site-header__actions[data-has-booking],
+  :global(html[data-theme-ready][data-theme-switch='true']) .site-header__actions { display: flex; }
+
+  .site-header__actions :global(.site-header__booking) {
+    min-block-size: 2.75rem;
+    padding: 0.45rem 0.8rem;
+    align-content: center;
+    font-weight: 700;
+  }
+
+  .site-header__theme {
+    display: none;
+    flex: none;
+    place-items: center;
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    padding: 0;
+    border: 1px solid var(--site-color-border);
+    border-radius: var(--site-button-secondary-radius);
+    background: var(--site-color-surface);
+    color: var(--site-color-text);
+    font: inherit;
+    font-size: 1.15rem;
+  }
+
+  :global(html[data-theme-ready][data-theme-switch='true']) .site-header__theme { display: inline-grid; }
+  .site-header__theme:focus-visible { outline: 2px solid var(--site-color-link); outline-offset: 3px; }
+  .site-header__theme span { line-height: 1; }
+  .site-header__theme[aria-pressed='true'] span { transform: rotate(180deg); }
+
+  @media (max-width: 56rem) {
+    :global(.site:has(.site-header--sticky .site-header__actions[data-has-booking])) { --site-sticky-offset: 9rem; }
+  }
+
+  @media (max-width: 39.999rem) {
+    .site-header__top .site-header__row { flex-wrap: wrap; gap: 0.625rem 0.875rem; }
+    .site-header__mobile { margin-inline-start: 0; }
+  }
+</style>

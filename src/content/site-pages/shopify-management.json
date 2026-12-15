@@ -1,0 +1,196 @@
+{
+  "title": "Ongoing Shopify Management",
+  "draft": false,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Get ongoing Shopify support for campaigns, theme updates, maintenance, app coordination, and release checks."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "Ongoing Shopify Management\n",
+      "heading": "Your business keeps moving.  \n*Your store should too.*\n",
+      "body": "Keep your store ready for campaigns and day-to-day changes with a Shopify partner who can prioritize updates, check releases, and help troubleshoot storefront issues.\n",
+      "buttonLabel": "Discuss your project",
+      "primaryHref": "/contact/",
+      "buttons": {
+        "secondaryLabel": "Explore services",
+        "secondaryHref": "/services/",
+        "secondaryStyle": "secondary"
+      },
+      "layout": {
+        "headingSize": "large",
+        "mobileHeadingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "sectionWidth": "full"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Merchant challenges\n"
+        },
+        {
+          "_template": "text",
+          "text": "This is for trading Shopify stores with regular campaigns or updates and a team that needs technical support after launch. We work with the people planning the changes and agree who owns each review and release.\n"
+        }
+      ],
+      "layout": {
+        "alignment": "left",
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Management services\n",
+      "columns": [
+        {
+          "heading": "Campaign lifecycle\n",
+          "body": "Prepare storefront updates for launch and agree which pages, buying flows, or promotions to check. Plan the wrap-up and return to the regular storefront.\n"
+        },
+        {
+          "heading": "Theme updates and maintenance\n",
+          "body": "Prioritize theme changes, routine maintenance, and issues affecting the storefront. Agree which fixes should ship together and which need more investigation.\n"
+        },
+        {
+          "heading": "Apps and troubleshooting\n",
+          "body": "Coordinate affected apps, investigate storefront problems, and recheck relevant routes and buying flows when a change is ready to release.\n"
+        }
+      ],
+      "layout": {
+        "desktopColumns": "3",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20,
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "surface"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Engagement model\n",
+      "columns": [
+        {
+          "heading": "Prioritized backlog\n",
+          "body": "Keep a shared list of planned campaigns, updates, and issues. Agree which work comes next and who can review it.\n"
+        },
+        {
+          "heading": "Prepare and check releases\n",
+          "body": "Build material updates in a preview or unpublished theme. Review the affected desktop and mobile flows, and prepare a rollback path before approval.\n"
+        },
+        {
+          "heading": "Release documentation\n",
+          "body": "Check the live storefront after release. For a campaign, review the agreed wrap-up changes. Record what shipped, how it was checked, and what needs follow-up.\n"
+        }
+      ],
+      "layout": {
+        "desktopColumns": "3",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20,
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Related work\n"
+        },
+        {
+          "_template": "text",
+          "text": "See how DALAYON records release checks, merchant handover, and storefront decisions.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Explore our work",
+          "href": "/work/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "contentGap": "regular",
+        "topSpacing": "compact",
+        "bottomSpacing": "compact"
+      }
+    },
+    {
+      "_template": "faq",
+      "heading": "FAQs\n",
+      "questions": [
+        {
+          "question": "Can ongoing support follow a build or rebuild?",
+          "answer": "Yes. Once the project is handed over, we can agree an ongoing scope if your team has recurring campaigns, changes, or troubleshooting needs.\n"
+        },
+        {
+          "question": "What do we agree up front?",
+          "answer": "We agree priorities, the work included, who owns reviews and releases, and what the team needs to see in progress and release updates.\n"
+        },
+        {
+          "question": "Can we start with one campaign or a specific issue?",
+          "answer": "Yes. A defined campaign update, feature, diagnostic, or group of fixes can begin as a scoped project.\n"
+        }
+      ],
+      "layout": {
+        "showQuestionBorders": true,
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Ready for your next step?\n"
+        },
+        {
+          "_template": "text",
+          "text": "Tell us how often the store changes and where your team needs help with campaigns, updates, or releases.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Book a Discovery Call",
+          "href": "/book/"
+        },
+        {
+          "_template": "button",
+          "label": "View all pages",
+          "href": "/sitemap/",
+          "buttonStyle": "secondary"
+        }
+      ],
+      "layout": {
+        "alignment": "center",
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    }
+  ]
+}

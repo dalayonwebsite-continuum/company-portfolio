@@ -146,6 +146,8 @@ In **Gallery → Layout**, choose **Grid** for an even set of images, **Slidesho
 
 Open **Global Settings** in TinaCMS. **Brand** contains the site name, logo, and favicon. Use **Colors**, **Typography**, **Page layout**, and **Buttons** to set the defaults and check the homepage preview before saving. Page content width applies to the main content, and case study text has its own reading width. The favicon appears in the browser tab after saving and reloading.
 
+In **Global Settings → Theme**, choose the default appearance and control whether visitors see the light/dark switch. Use the header switch to try either appearance in the current Tina preview. Choose **Save settings** to store the default and visibility choices. Visitors who have used the switch keep their preference while it is enabled.
+
 After saving Global Settings online, open a page, case study, or blog post preview to see the latest saved settings. The public site picks up the changes when the project owner publishes the corresponding Netlify build.
 
 Under **Buttons**, open **Primary** or **Secondary** to set background, text, and border colors. Use the palette or set a custom color with the picker or a hex code. Clear the custom color to use the palette selection again.

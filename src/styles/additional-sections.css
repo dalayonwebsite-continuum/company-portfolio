@@ -188,7 +188,7 @@
 :is(.newsletter-form[data-integrated] .newsletter-form__fields, .newsletter-form:not([data-integrated]) input[type="email"]) {
   border: var(--newsletter-border-width) solid var(--newsletter-field-border, var(--site-color-muted));
   border-radius: var(--newsletter-border-radius);
-  background: var(--newsletter-field-background, var(--site-color-background));
+  background: var(--newsletter-field-background, var(--site-dark-panel-background, var(--site-color-background)));
 }
 
 .newsletter-form[data-border-style="none"] { --newsletter-border-width: 0; }
@@ -530,6 +530,7 @@
   padding: 1rem;
   border: 1px solid var(--site-color-border);
   border-radius: 0.35rem;
+  background-color: var(--site-dark-panel-background, transparent);
 }
 
 .multicolumn-card > * { margin-block: 0; max-inline-size: 100%; }

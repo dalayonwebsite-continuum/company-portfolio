@@ -1,0 +1,236 @@
+{
+  "title": "Shopify Builds & Rebuilds",
+  "draft": false,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Plan a mobile-first Shopify build or rebuild with editable theme sections, launch checks, and merchant training."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "Shopify Builds & Rebuilds\n",
+      "heading": "A stronger foundation.  \n*A better buying experience.*\n",
+      "body": "Build a Shopify storefront that is easier to shop on mobile and easier for your team to update. We help plan the theme, check the buying journey, and prepare your team for launch.\n",
+      "buttonLabel": "Discuss your project",
+      "primaryHref": "/contact/",
+      "buttons": {
+        "secondaryLabel": "Explore services",
+        "secondaryHref": "/services/",
+        "secondaryStyle": "secondary"
+      },
+      "layout": {
+        "headingSize": "large",
+        "mobileHeadingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "sectionWidth": "full"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Who this is for\n"
+        },
+        {
+          "_template": "text",
+          "text": "This is for Shopify teams whose current theme makes it hard to update the store, support a campaign, or improve the mobile buying journey. A focused landing page or template can be a useful starting point when the scope is smaller.\n"
+        }
+      ],
+      "layout": {
+        "alignment": "left",
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Common challenges\n"
+        },
+        {
+          "_template": "text",
+          "text": "A rebuild can help when mobile product choices are hard to use, the cart needs work, or the theme makes it difficult to launch a campaign without developer help.\n"
+        }
+      ],
+      "layout": {
+        "contentGap": "regular",
+        "topSpacing": "compact",
+        "bottomSpacing": "compact"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "What’s included\n",
+      "columns": [
+        {
+          "heading": "Mobile-first approach\n",
+          "body": "Start with key shopping routes on mobile and check that product options, the cart, and the approach to checkout also work on desktop.\n"
+        },
+        {
+          "heading": "Merchant-editable features\n",
+          "body": "Build reusable sections and page templates your team can edit in Shopify where possible. Agree which controls the team needs for products, pages, and campaigns.\n"
+        },
+        {
+          "heading": "Landing pages and migrations\n",
+          "body": "Create a campaign landing page or define what needs to move during a rebuild. Agree the pages, content, and dependencies up front.\n"
+        },
+        {
+          "heading": "Launch and training\n",
+          "body": "Agree who signs off, check the buying journey before and after release, and hand over the editing instructions and guides included in scope.\n"
+        }
+      ],
+      "layout": {
+        "desktopColumns": "2",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20,
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "surface"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Build process\n",
+      "columns": [
+        {
+          "heading": "Agree the scope\n",
+          "body": "Review the store and your goals. Agree on the affected routes, deliverables, review stages, and what the team needs to manage after launch.\n"
+        },
+        {
+          "heading": "Build and review in preview\n",
+          "body": "Develop material changes in an unpublished theme or preview. Check the affected routes, product variants, apps, and tracking or consent where they are in scope.\n"
+        },
+        {
+          "heading": "Release and recheck\n",
+          "body": "Confirm approval and a rollback path before release. Recheck the live buying journey and document the changes, checks, and any follow-up.\n"
+        }
+      ],
+      "layout": {
+        "desktopColumns": "3",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20,
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Deliverables\n"
+        },
+        {
+          "_template": "text",
+          "text": "Agree on the theme sections, templates, landing pages or scoped migration, buying-path checks, and merchant handover included in your build.\n"
+        }
+      ],
+      "layout": {
+        "contentGap": "regular",
+        "topSpacing": "compact",
+        "bottomSpacing": "compact"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Related work\n"
+        },
+        {
+          "_template": "text",
+          "text": "See how DALAYON records release checks, merchant handover, and storefront decisions.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Explore our work",
+          "href": "/work/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "contentGap": "regular",
+        "topSpacing": "compact",
+        "bottomSpacing": "compact"
+      }
+    },
+    {
+      "_template": "faq",
+      "heading": "FAQs\n",
+      "questions": [
+        {
+          "question": "Can we start with a landing page or a single template?",
+          "answer": "Yes. A landing page or template can be scoped as a defined project with its own deliverables, checks, and handover.\n"
+        },
+        {
+          "question": "Can our team edit the new sections?",
+          "answer": "We aim to make features merchant-editable where possible. We agree which controls to include and how your team will learn to use them.\n"
+        },
+        {
+          "question": "What do we receive at handover?",
+          "answer": "Depending on the scope, handover can include theme editing instructions, short walkthrough videos, storefront checks, and troubleshooting or launch notes.\n"
+        }
+      ],
+      "layout": {
+        "showQuestionBorders": true,
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Ready for your next step?\n"
+        },
+        {
+          "_template": "text",
+          "text": "Tell us what you want shoppers and your team to be able to do on the new storefront.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Book a Discovery Call",
+          "href": "/book/"
+        },
+        {
+          "_template": "button",
+          "label": "View all pages",
+          "href": "/sitemap/",
+          "buttonStyle": "secondary"
+        }
+      ],
+      "layout": {
+        "alignment": "center",
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    }
+  ]
+}

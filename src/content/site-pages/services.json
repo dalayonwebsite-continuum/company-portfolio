@@ -1,5 +1,251 @@
 {
   "title": "Services",
-  "draft": true,
-  "showInNavigation": false
+  "draft": false,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Explore DALAYON’s Shopify builds and rebuilds, ongoing store management, conversion optimization, and custom storefront features."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "Services\n",
+      "heading": "Better Shopify experiences.  \n*From build to beyond.*\n",
+      "body": "Get help rebuilding your store, finding friction in the buying journey, or managing the changes your team ships every week.\n",
+      "buttonLabel": "Discuss your project",
+      "primaryHref": "/contact/",
+      "layout": {
+        "headingSize": "large",
+        "mobileHeadingSize": "large",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "sectionWidth": "full"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      },
+      "buttons": {
+        "secondaryLabel": "Explore our work",
+        "secondaryHref": "/work/",
+        "secondaryStyle": "secondary"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Core services\n",
+      "columns": [
+        {
+          "heading": "Shopify Builds & Rebuilds\n",
+          "body": "Build a mobile-first storefront with theme sections and templates your team can edit. A project can include landing pages, scoped migrations, buying-path checks, launch support, and merchant training.\n",
+          "buttonLabel": "Explore builds and rebuilds",
+          "primaryHref": "/shopify-builds/",
+          "buttonStyle": "link"
+        },
+        {
+          "heading": "Ongoing Shopify Management\n",
+          "body": "Get support for theme updates, campaign launches and wrap-ups, maintenance, app coordination, and troubleshooting. We agree on release checks and report what shipped.\n",
+          "buttonLabel": "Explore ongoing management",
+          "primaryHref": "/shopify-management/",
+          "buttonStyle": "link"
+        },
+        {
+          "heading": "Shopify CRO & Storefront Performance\n",
+          "body": "Find where shoppers get stuck. We research the purchase funnel, improve product and collection pages, and investigate speed or technical SEO issues. We run A/B tests when tracking and traffic support a useful result.\n",
+          "buttonLabel": "Explore storefront optimization",
+          "primaryHref": "/shopify-cro/",
+          "buttonStyle": "link"
+        },
+        {
+          "heading": "Custom Shopify Features & Integrations\n",
+          "body": "Build bundles, swatches, product customization, and cart features that fit how shoppers buy. We evaluate apps and define integration work around your store’s setup.\n",
+          "buttonLabel": "Explore features and integrations",
+          "primaryHref": "/shopify-features/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "desktopColumns": "2",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20,
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "body": "Choose the kind of support your Shopify store needs, from a focused build to ongoing improvement.\n"
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Specialized capabilities\n",
+      "columns": [
+        {
+          "heading": "Themes and storefronts\n",
+          "body": "We work with Shopify Online Store 2.0, Liquid, JSON templates, and theme settings to build storefronts teams can edit.\n"
+        },
+        {
+          "heading": "Analytics and testing\n",
+          "body": "We use available store analytics, search data, and session insights to investigate friction and decide whether a controlled test is practical.\n"
+        },
+        {
+          "heading": "Apps and integrations\n",
+          "body": "We review the store’s app setup, tracking, and consent requirements before agreeing on integrations.\n"
+        }
+      ],
+      "layout": {
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "desktopColumns": "3",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Project vs ongoing engagement\n",
+      "columns": [
+        {
+          "heading": "A focused project\n",
+          "body": "Start with a defined build, audit, landing page, feature, or round of fixes. We agree on deliverables, reviews, release checks, and handover up front.\n"
+        },
+        {
+          "heading": "An ongoing engagement\n",
+          "body": "Plan recurring campaigns, theme updates, troubleshooting, or conversion improvements in a prioritized backlog. We agree who reviews and releases changes, then report what shipped and what we learned.\n"
+        }
+      ],
+      "layout": {
+        "desktopColumns": "2",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "surface"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Scope boundaries\n"
+        },
+        {
+          "_template": "text",
+          "text": "Paid media, full brand identity, ongoing content or link building, non-Shopify support, and bespoke apps need a separate agreement. We also scope domain, hosting, and server work individually.\n"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "contentGap": "regular"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Related work\n"
+        },
+        {
+          "_template": "text",
+          "text": "See how DALAYON checks Shopify buying paths, campaign updates, and storefront experiments before drawing conclusions.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Explore our work",
+          "href": "/work/",
+          "buttonStyle": "link"
+        },
+        {
+          "_template": "button",
+          "label": "See our process",
+          "href": "/process/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "contentGap": "regular"
+      },
+      "colors": {
+        "background": "surface"
+      }
+    },
+    {
+      "_template": "faq",
+      "heading": "FAQs\n",
+      "questions": [
+        {
+          "question": "Who is a good fit?",
+          "answer": "We work with founders, ecommerce leads, and marketing teams at Shopify stores that already trade and have a clear storefront problem to solve. Smaller teams can start with a focused build, audit, or fix.\n"
+        },
+        {
+          "question": "When does A/B testing make sense?",
+          "answer": "A useful test needs reliable tracking and enough relevant traffic and conversions. If those conditions are missing, we can start with a diagnostic review or a targeted fix.\n"
+        },
+        {
+          "question": "What is outside the usual scope?",
+          "answer": "Paid media, full brand identity, ongoing content or link building, support for other ecommerce platforms, and fully custom apps need a separate agreement. Domain, hosting, and server changes are scoped separately when relevant.\n"
+        },
+        {
+          "question": "What does handover include?",
+          "answer": "We agree on handover as part of the scope. It can include theme editing guides, short walkthrough videos, storefront checks, and troubleshooting notes.\n"
+        }
+      ],
+      "layout": {
+        "showQuestionBorders": true,
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Ready for your next step?\n"
+        },
+        {
+          "_template": "text",
+          "text": "Bring your storefront goals, the changes you have in mind, and any problems shoppers or your team are running into.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Book a Discovery Call",
+          "href": "/book/"
+        },
+        {
+          "_template": "button",
+          "label": "View all pages",
+          "href": "/sitemap/",
+          "buttonStyle": "secondary"
+        }
+      ],
+      "layout": {
+        "alignment": "center",
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    }
+  ]
 }

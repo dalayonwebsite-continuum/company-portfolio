@@ -1,0 +1,135 @@
+{
+  "title": "Contact",
+  "draft": false,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Discuss your Shopify store with DALAYON or send a project inquiry."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "Contact / Discovery\n",
+      "heading": "Let’s talk about your store.  \n*And what’s next.*\n",
+      "body": "Tell us about your Shopify store, the changes you’re planning, or where shoppers and your team need support.\n",
+      "buttonLabel": "Book a Discovery Call",
+      "primaryHref": "/book/",
+      "buttonStyle": "primary",
+      "buttons": {
+        "secondaryLabel": "Send a project inquiry",
+        "secondaryHref": "#contact",
+        "secondaryStyle": "secondary"
+      },
+      "layout": {
+        "sectionWidth": "full",
+        "headingSize": "large",
+        "mobileHeadingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Choose how to get in touch\n",
+      "columns": [
+        {
+          "heading": "Book a discovery call\n",
+          "body": "Choose an available time for a 30-minute conversation. We’ll review the request and email a Google Meet invitation once we confirm it.\n",
+          "buttonLabel": "Book a Discovery Call",
+          "primaryHref": "/book/",
+          "buttonStyle": "link"
+        },
+        {
+          "heading": "Send an inquiry\n",
+          "body": "Share your Shopify store URL, what you want to improve, and any timing or dependencies we should know about.\n",
+          "buttonLabel": "Send a project inquiry",
+          "primaryHref": "#contact",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "desktopColumns": "2",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20
+      }
+    },
+    {
+      "_template": "contact",
+      "heading": "Send a project inquiry\n",
+      "body": "Tell us what you need help with and where we can contact you.\n",
+      "form": {
+        "showPhone": true,
+        "submitLabel": "Send inquiry",
+        "submitStyle": "primary"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "What happens next\n",
+      "columns": [
+        {
+          "heading": "Understand the store\n",
+          "body": "We ask about your goals, the buying journey, past work, and who approves changes.\n"
+        },
+        {
+          "heading": "Review the next step\n",
+          "body": "When the work fits, we review the store and available data, then agree on the scope, deliverables, and how to check the result.\n"
+        }
+      ],
+      "layout": {
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "desktopColumns": "2",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20
+      },
+      "colors": {
+        "background": "surface"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Who we work best with\n"
+        },
+        {
+          "_template": "text",
+          "text": "We work with Shopify stores that are already trading and have a clear storefront issue, a rebuild, or recurring changes to manage. Smaller teams can start with a focused audit, build, or fix.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Browse services",
+          "href": "/services/",
+          "buttonStyle": "link"
+        },
+        {
+          "_template": "button",
+          "label": "Read the FAQs",
+          "href": "/faq/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "contentGap": "regular"
+      }
+    }
+  ]
+}

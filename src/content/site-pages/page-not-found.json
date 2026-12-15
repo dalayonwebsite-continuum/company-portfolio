@@ -1,0 +1,60 @@
+{
+  "title": "Page Not Found",
+  "draft": true,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Find your way back to DALAYON’s homepage, Shopify services, or sitemap."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "404\n",
+      "heading": "We couldn’t find that page\n",
+      "body": "You can return to the homepage or explore our Shopify services.\n",
+      "buttonLabel": "Return to homepage",
+      "primaryHref": "/",
+      "buttonStyle": "primary",
+      "buttons": {
+        "secondaryLabel": "Explore services",
+        "secondaryHref": "/services/",
+        "secondaryStyle": "secondary"
+      },
+      "layout": {
+        "sectionWidth": "full",
+        "headingSize": "large",
+        "mobileHeadingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Looking for something else?\n"
+        },
+        {
+          "_template": "text",
+          "text": "Browse the sitemap to find the right page.\n"
+        },
+        {
+          "_template": "button",
+          "label": "View the sitemap",
+          "href": "/sitemap/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "contentGap": "regular"
+      }
+    }
+  ]
+}

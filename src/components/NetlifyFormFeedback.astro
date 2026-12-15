@@ -222,7 +222,7 @@ const { id, title, description, errorMessage, variant } = Astro.props;
     padding: clamp(1.5rem, 6vw, 2.5rem);
     border: 1px solid var(--site-color-muted);
     border-radius: 1rem;
-    background: var(--site-color-background);
+    background: var(--site-dark-panel-background, var(--site-color-background));
     color: var(--site-color-text);
     text-align: center;
   }

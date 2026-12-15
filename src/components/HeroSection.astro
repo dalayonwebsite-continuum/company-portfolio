@@ -30,6 +30,8 @@ const sectionField = tinaField(section) || undefined;
 const mediaField = tinaField(media, desktopImage ? 'image' : 'mobileImage') || undefined;
 const ratios: Record<string, string> = { landscape: '4 / 3', wide: '16 / 9', square: '1 / 1', portrait: '4 / 5' };
 const position = image && getHeroImagePosition(layout?.imagePosition);
+const brandHero = !image && colors?.background === 'brand' && colors.text === 'onBrand' &&
+  !colors.customBackground && !colors.customText;
 const banner = position === 'banner';
 const bannerHeight = banner ? layout?.minimumHeight : undefined;
 const screenHeight = first && bannerHeight === 'full';
@@ -81,6 +83,7 @@ const hasCopy = Boolean((hasHeading && !hideHeading) || copyText(section.eyebrow
   'hero--image-right': position === 'right',
   'hero--centered': (banner ? layout?.horizontalPosition : layout?.alignment) === 'center',
   'hero--banner': banner,
+  'hero--brand': brandHero,
 }]} style={styles} data-tina-field={sectionField}
   data-hero-height={bannerHeight}
   data-image-fit={needsImageDimensions ? '' : undefined}
@@ -88,6 +91,7 @@ const hasCopy = Boolean((hasHeading && !hideHeading) || copyText(section.eyebrow
   data-hero-vertical={banner ? layout?.verticalPosition : undefined}
   data-hero-overlay={overlayMode}
   data-hero-screen-height={screenHeight ? '' : undefined}>
+  {brandHero && <span class="hero__arrow" aria-hidden="true">↗</span>}
   <div class="section hero__inner">
     <div class="hero__content">
       {copyText(section.eyebrow) && (
@@ -127,3 +131,36 @@ const hasCopy = Boolean((hasHeading && !hideHeading) || copyText(section.eyebrow
   </div>
 </section>
 {screenHeight && !sectionField && <script is:inline type="module" src={screenHeightScript}></script>}
+
+<style>
+  .hero--brand {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: var(--site-dark-hero-background, var(--hero-background));
+  }
+  .hero--brand .hero__inner { position: relative; }
+  .hero--brand .hero__heading :global(em) {
+    color: var(--site-dark-hero-emphasis, var(--site-button-primary-background));
+    font-family: "Source Serif 4 Variable", Georgia, serif;
+    font-weight: 400;
+  }
+  .hero--brand .button-secondary {
+    --button-background: transparent;
+    --button-text: var(--hero-text);
+    --button-border: color-mix(in srgb, var(--hero-text) 60%, transparent);
+  }
+  .hero--brand .button:focus-visible { outline-color: var(--hero-text); }
+  .hero__arrow {
+    position: absolute;
+    inset-inline-end: 5%;
+    inset-block-end: -0.33em;
+    font-size: clamp(15rem, 30vw, 28rem);
+    font-weight: 700;
+    line-height: 1;
+    opacity: 0.16;
+    color: var(--site-button-primary-background);
+    pointer-events: none;
+  }
+  @media (max-width: 50rem) { .hero__arrow { display: none; } }
+</style>

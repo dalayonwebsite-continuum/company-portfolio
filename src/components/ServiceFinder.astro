@@ -1,0 +1,96 @@
+---
+import { getSectionType, type PageTemplate } from '../lib/page-sections';
+import { copyText } from '../lib/rich-copy';
+import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
+
+interface Props {
+  page: PageTemplate;
+}
+
+const { page } = Astro.props;
+const intents = new Map([
+  ['/shopify-builds/', 'Rebuild my store'],
+  ['/shopify-management/', 'Manage campaigns and updates'],
+  ['/shopify-cro/', 'Improve the buying experience'],
+  ['/shopify-features/', 'Add custom functionality'],
+]);
+const columns = (page.sections ?? []).flatMap(section =>
+  section && !section.hidden && getSectionType(section) === 'multicolumn' ? section.columns ?? [] : []);
+const { publishedPaths } = await getPublishedNavigation();
+const services = new Map<string, { label: string; href: string; intent: string }>();
+for (const column of columns) {
+  const [link] = getVisibleLinks([{
+    href: column?.primaryHref?.trim(),
+    label: copyText(column?.heading),
+    hidden: column?.hidden,
+  }], publishedPaths);
+  if (!link) continue;
+  const intent = intents.get(link.href);
+  if (intent && !services.has(link.href)) services.set(link.href, { ...link, intent });
+}
+const options = [...services.values()];
+const first = options[0];
+---
+
+{first && options.length > 1 && (
+  <section class="section page-section finder-section" id="find-your-solution" tabindex="-1" aria-labelledby="finder-heading">
+    <dalayon-service-finder class="finder">
+      <h2 id="finder-heading">Find your solution</h2>
+      <label for="service-need">What would you like help with?</label>
+      <select id="service-need">
+        {options.map(({ href, intent, label }) => <option value={href} data-service-label={label}>{intent}</option>)}
+      </select>
+      <p class="finder__result" aria-live="polite">
+        <a href={first.href}>{first.label}</a>
+      </p>
+    </dalayon-service-finder>
+  </section>
+)}
+
+<script>
+  class ServiceFinder extends HTMLElement {
+    connectedCallback() {
+      const select = this.querySelector('select');
+      const link = this.querySelector('a');
+      if (!select || !link) return;
+      select.onchange = () => {
+        const option = select.selectedOptions[0];
+        if (!option) return;
+        link.href = option.value;
+        link.textContent = option.dataset.serviceLabel || option.text;
+      };
+      select.onchange(new Event('change'));
+    }
+  }
+
+  if (!customElements.get('dalayon-service-finder')) {
+    customElements.define('dalayon-service-finder', ServiceFinder);
+  }
+</script>
+
+<style>
+  .finder-section { scroll-margin-block-start: var(--site-sticky-offset, 7rem); }
+  .finder {
+    display: grid;
+    gap: 0.75rem;
+    padding: clamp(1.25rem, 4vw, 2rem);
+    border: 1px solid var(--site-color-border);
+    border-radius: 1rem;
+    background: var(--site-dark-panel-background, var(--site-color-surface));
+  }
+  .finder h2,
+  .finder__result { margin: 0; }
+  .finder label { font-weight: 600; }
+  .finder select {
+    display: block;
+    width: min(100%, 32rem);
+    min-height: 2.75rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--site-color-muted);
+    border-radius: 0.45rem;
+    background: var(--site-dark-panel-background, var(--site-color-background));
+    color: var(--site-color-text);
+    font: inherit;
+  }
+  .finder select:focus-visible { outline: 2px solid var(--site-color-link); outline-offset: 2px; }
+</style>

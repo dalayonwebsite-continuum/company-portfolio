@@ -12,12 +12,13 @@ import { isHexColor } from '../lib/site-theme';
 interface Props {
   section: PageSection;
   sectionIndex: number;
+  anchorId?: string;
   primary: boolean;
   styles: Record<string, string | undefined>;
   preview?: boolean;
 }
 
-const { section, sectionIndex, primary, styles, preview: editorPreview = false } = Astro.props;
+const { section, sectionIndex, anchorId, primary, styles, preview: editorPreview = false } = Astro.props;
 const { signup, layout } = section;
 const field = tinaField(section) || undefined;
 const preview = editorPreview || Boolean(field) || isEditorFormPreview(Astro.url.pathname) || import.meta.env.DEV;
@@ -43,7 +44,7 @@ function measure(value: number | null | undefined, min: number, max: number, uni
 }
 ---
 
-<section class:list={['section', 'page-section', 'additional-section', 'newsletter-section',
+<section id={anchorId} tabindex={anchorId ? -1 : undefined} class:list={['section', 'page-section', 'additional-section', 'newsletter-section',
     { 'additional-section--colored': styles['--additional-background'] }]}
   style={{ ...styles, '--newsletter-gap': measure(layout?.newsletterGap, 0, 100, 'px') }}
   data-layout={layout?.newsletterLayout} data-alignment={layout?.newsletterAlignment}

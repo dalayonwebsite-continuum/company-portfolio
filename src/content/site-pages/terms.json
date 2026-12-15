@@ -1,0 +1,81 @@
+{
+  "title": "Terms & Conditions",
+  "draft": true,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Draft terms layout for DALAYON review."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "Terms & Conditions\n",
+      "heading": "Clear expectations.  \n*Responsible use.*\n",
+      "body": "This draft outlines the subjects DALAYON will review for its website terms.\n",
+      "layout": {
+        "sectionWidth": "full",
+        "headingSize": "large",
+        "mobileHeadingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Terms outline\n",
+      "columns": [
+        {
+          "heading": "Using the website\n",
+          "body": "DALAYON will confirm the terms that apply when people browse the website or contact the team.\n"
+        },
+        {
+          "heading": "Project scope\n",
+          "body": "For projects and ongoing work, DALAYON agrees on scope, deliverables, reviews, release checks, and handover with the merchant team.\n"
+        },
+        {
+          "heading": "Questions\n",
+          "body": "The company will confirm the appropriate contact for questions about the terms.\n"
+        }
+      ],
+      "layout": {
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "desktopColumns": "3",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Discuss a project\n"
+        },
+        {
+          "_template": "text",
+          "text": "Tell us about the work you have in mind and the outcome you want.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Contact DALAYON",
+          "href": "/contact/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "contentGap": "regular"
+      }
+    }
+  ]
+}

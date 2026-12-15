@@ -32,6 +32,12 @@ const link = calBookingLink(url);
 <script>
   import EmbedSnippet from '@calcom/embed-snippet';
 
+  const siteRoot = document.documentElement;
+  const getSiteTheme = (): 'dark' | 'light' | undefined => {
+    const { siteTheme } = siteRoot.dataset;
+    return siteTheme === 'dark' || siteTheme === 'light' ? siteTheme : undefined;
+  };
+
   document.querySelectorAll<HTMLElement>('[data-cal-booking]').forEach((section, index) => {
     const calLink = section.dataset.calBooking;
     const target = section.querySelector<HTMLElement>('[data-cal-target]');
@@ -44,7 +50,53 @@ const link = calBookingLink(url);
     const widget = cal.ns[namespace];
     widget('on', { action: 'linkFailed', callback: () => { error.hidden = false; } });
     widget('on', { action: 'linkReady', callback: () => { error.hidden = true; } });
-    widget('inline', { elementOrSelector: target, calLink, config: { layout: 'month_view' } });
+
+    let currentTheme = getSiteTheme();
+    const mountCalendar = () => {
+      error.hidden = true;
+      const host = document.createElement('div');
+      target.replaceChildren(host);
+      widget('inline', {
+        elementOrSelector: host,
+        calLink,
+        config: {
+          layout: 'month_view',
+          ...(currentTheme && { theme: currentTheme, 'ui.color-scheme': currentTheme }),
+        },
+      });
+    };
+
+    const calendarHasFocus = () => {
+      const active = document.activeElement;
+      return active instanceof HTMLIFrameElement && target.contains(active);
+    };
+    const observer = new MutationObserver(() => {
+      if (!section.isConnected || calendarHasFocus()) {
+        stopWatching();
+        return;
+      }
+      const theme = getSiteTheme();
+      if (currentTheme !== theme) {
+        currentTheme = theme;
+        mountCalendar();
+      }
+    });
+    function stopWatching() {
+      observer.disconnect();
+      window.removeEventListener('blur', preserveCalendarAfterFocus);
+    }
+    function preserveCalendarAfterFocus() {
+      // Wait for focus to settle on the iframe before keeping the user's booking state.
+      window.setTimeout(() => {
+        if (!section.isConnected || calendarHasFocus()) stopWatching();
+      }, 0);
+    }
+
+    // The hosted calendar applies its palette at load. Switch it until the visitor enters the iframe.
+    mountCalendar();
+    if (!currentTheme) return;
+    observer.observe(siteRoot, { attributeFilter: ['data-site-theme'] });
+    window.addEventListener('blur', preserveCalendarAfterFocus);
   });
 </script>
 

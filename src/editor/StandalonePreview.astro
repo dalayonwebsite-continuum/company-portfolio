@@ -2,6 +2,7 @@
 import { getCollection, getEntry, render } from 'astro:content';
 import ArticleStory from '../components/ArticleStory.astro';
 import HomeSections from '../components/HomeSections.astro';
+import ServiceFinder from '../components/ServiceFinder.astro';
 import home from '../content/pages/home.json';
 import Layout from '../layouts/Layout.astro';
 import { articleDirectories, contentPath } from '../lib/editor-pages';
@@ -56,7 +57,14 @@ Astro.response.headers.set('Cache-Control', 'no-store');
       </HomeSections>
     )}
     {savedArticle && collection && <EditorArticle entry={savedArticle} kind={collection} preview={false} settings={cloudSettings} />}
-    {!missing && !collection && <HomeSections data={data} showTitle={kind === 'page'} settings={cloudSettings} />}
+    {!missing && kind === 'page' && slug === 'services' && (
+      <HomeSections data={data} showTitle={kind === 'page'} settings={cloudSettings}>
+        <ServiceFinder page={data} slot="before-last" />
+      </HomeSections>
+    )}
+    {!missing && !collection && !(kind === 'page' && slug === 'services') && (
+      <HomeSections data={data} showTitle={kind === 'page'} settings={cloudSettings} />
+    )}
   </main>
 </Layout>
 

@@ -27,24 +27,49 @@
     {
       "layout": {
         "headerWidth": "full",
-        "height": "standard"
+        "height": "standard",
+        "sticky": true,
+        "border": "line"
       },
       "links": [
         {
-          "label": "Work",
-          "href": "/work/",
-          "hidden": true
+          "label": "Services",
+          "href": "/services/"
         },
         {
-          "label": "Home",
-          "href": "/"
+          "label": "Our Work",
+          "href": "/work/"
+        },
+        {
+          "label": "Process",
+          "href": "/process/"
+        },
+        {
+          "label": "About",
+          "href": "/about/"
         },
         {
           "label": "Contact",
-          "href": "/#contact"
+          "href": "/contact/"
+        },
+        {
+          "label": "Sitemap",
+          "href": "/sitemap/"
+        },
+        {
+          "label": "Book a Discovery Call",
+          "href": "/book/"
         }
       ],
-      "_template": "header"
+      "_template": "header",
+      "menu": {
+        "position": "left",
+        "mobile": "collapsible"
+      },
+      "colors": {
+        "background": "onBrand",
+        "text": "text"
+      }
     }
   ]
 }

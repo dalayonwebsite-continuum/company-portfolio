@@ -1,0 +1,109 @@
+{
+  "title": "Our Team",
+  "draft": true,
+  "showInNavigation": false,
+  "seo": {
+    "description": "See how DALAYON’s Shopify design, development, optimization, and operations work together."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "Our Team\n",
+      "heading": "Different expertise.  \n*One shared direction.*\n",
+      "body": "Our work brings together design, Shopify development, conversion optimization, and operations.\n",
+      "layout": {
+        "headingSize": "large",
+        "mobileHeadingSize": "large",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "sectionWidth": "full"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Leadership\n"
+        },
+        {
+          "_template": "text",
+          "text": "Bryan Tirado founded DALAYON and leads Shopify development, conversion optimization, and technical delivery. His work includes storefront rebuilds, custom buying flows, and changes merchant teams can manage after launch.\n"
+        },
+        {
+          "_template": "text",
+          "text": "Draft for review. Confirm the proposed Founder & CEO designation, biography, and current headshot before publishing.\n"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "How we contribute\n",
+      "columns": [
+        {
+          "heading": "Design & UX\n",
+          "body": "Review buying friction and design clearer paths through product, collection, and cart pages.\n"
+        },
+        {
+          "heading": "Development\n",
+          "body": "Build Shopify themes, editable sections, and storefront features that fit how merchants manage their stores.\n"
+        },
+        {
+          "heading": "CRO & reporting\n",
+          "body": "Work with storefront data and testing evidence to assess changes and report what the team learns.\n"
+        },
+        {
+          "heading": "Operations\n",
+          "body": "Coordinate scope, reviews, release checks, and handover so each change has a clear owner.\n"
+        }
+      ],
+      "layout": {
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "desktopColumns": "2",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20
+      },
+      "colors": {
+        "background": "surface"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Working with your team\n"
+        },
+        {
+          "_template": "text",
+          "text": "We agree on who owns reviews and releases, then work with your team from design through verification and handover.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Explore our process",
+          "href": "/process/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    }
+  ]
+}

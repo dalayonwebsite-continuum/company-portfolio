@@ -1,0 +1,221 @@
+{
+  "title": "Shopify CRO & Storefront Performance",
+  "draft": false,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Find buying friction on Shopify through funnel research, storefront performance checks, and A/B testing where the data supports it."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "Shopify CRO & Storefront Performance\n",
+      "heading": "Less guesswork.  \n*Better-informed improvements.*\n",
+      "body": "Find where shoppers run into friction, then choose a fix or test that fits the store and its data. We look at the buying journey, storefront speed, and how changes are measured.\n",
+      "buttonLabel": "Discuss your project",
+      "primaryHref": "/contact/",
+      "buttons": {
+        "secondaryLabel": "Explore services",
+        "secondaryHref": "/services/",
+        "secondaryStyle": "secondary"
+      },
+      "layout": {
+        "headingSize": "large",
+        "mobileHeadingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "sectionWidth": "full"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "What is CRO?\n"
+        },
+        {
+          "_template": "text",
+          "text": "Conversion rate optimization, or CRO, uses research and measurement to understand what makes it harder for shoppers to move through the store. The starting point may be a drop in the buying funnel, a difficult product choice on mobile, or a slow page.\n"
+        }
+      ],
+      "layout": {
+        "alignment": "left",
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Optimization areas\n",
+      "columns": [
+        {
+          "heading": "Product and collection pages\n",
+          "body": "Review how shoppers find products, use options and variants, and move from browsing to adding an item to the cart.\n"
+        },
+        {
+          "heading": "Buying friction\n",
+          "body": "Review the steps to the cart and checkout entry. Use the storefront and available funnel data to identify the routes that need a closer look.\n"
+        },
+        {
+          "heading": "Technical SEO & speed\n",
+          "body": "Diagnose speed issues and scope relevant fixes or technical SEO work. Agree which routes and devices to check before and after a change.\n"
+        }
+      ],
+      "layout": {
+        "desktopColumns": "3",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20,
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "surface"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "CRO methodology\n",
+      "columns": [
+        {
+          "heading": "Research & diagnostics\n",
+          "body": "Review the affected routes, store data, and tracking. Clarify how the team will measure the result before making a change.\n"
+        },
+        {
+          "heading": "Testing vs direct fixes\n",
+          "body": "Run a focused diagnostic or fix when appropriate. Use A/B testing when tracking is reliable and there is enough relevant traffic and enough conversions to get a useful result.\n"
+        },
+        {
+          "heading": "Record the outcome\n",
+          "body": "Document the baseline, proposed change, checks, and follow-up. For a controlled test, record the hypothesis, variant, result, and decision.\n"
+        }
+      ],
+      "layout": {
+        "desktopColumns": "3",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20,
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Measurement & reporting\n"
+        },
+        {
+          "_template": "text",
+          "text": "Reporting identifies the kind of evidence behind each decision. We label controlled test results, directional observations, direct rollouts, and implementation checked on the live store so your team can see what was measured and what was verified.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Explore our work",
+          "href": "/work/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "alignment": "left",
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Related work\n"
+        },
+        {
+          "_template": "text",
+          "text": "See how DALAYON records release checks, merchant handover, and storefront decisions.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Explore our work",
+          "href": "/work/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "contentGap": "regular",
+        "topSpacing": "compact",
+        "bottomSpacing": "compact"
+      }
+    },
+    {
+      "_template": "faq",
+      "heading": "FAQs\n",
+      "questions": [
+        {
+          "question": "Can you help if there is too little traffic for A/B testing?",
+          "answer": "Yes. A focused review or targeted fix can be a better starting point while the team checks tracking or builds up enough relevant traffic for a useful test.\n"
+        },
+        {
+          "question": "What if a test does not show a reliable improvement?",
+          "answer": "Keeping the original experience can be the right decision. We record the result and recommend the next step based on the evidence.\n"
+        },
+        {
+          "question": "Can we scope storefront speed or technical SEO separately?",
+          "answer": "Yes. We can agree a focused diagnostic or set of fixes for the routes and issues in scope.\n"
+        }
+      ],
+      "layout": {
+        "showQuestionBorders": true,
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Ready for your next step?\n"
+        },
+        {
+          "_template": "text",
+          "text": "Bring the routes you’re concerned about and the tracking or data your team already uses.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Book a Discovery Call",
+          "href": "/book/"
+        },
+        {
+          "_template": "button",
+          "label": "View all pages",
+          "href": "/sitemap/",
+          "buttonStyle": "secondary"
+        }
+      ],
+      "layout": {
+        "alignment": "center",
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    }
+  ]
+}

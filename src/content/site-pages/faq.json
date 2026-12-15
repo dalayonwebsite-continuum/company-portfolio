@@ -1,5 +1,154 @@
 {
-  "title": "FAQ",
-  "draft": true,
-  "showInNavigation": false
+  "title": "FAQs",
+  "draft": false,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Answers about DALAYON’s Shopify services, engagements, testing, and handover."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "FAQs\n",
+      "heading": "Clear answers.  \n*Confident decisions.*\n",
+      "body": "Find out how we scope Shopify work, check changes, and prepare your team to take over.\n",
+      "buttonLabel": "Discuss your project",
+      "primaryHref": "/contact/",
+      "buttonStyle": "primary",
+      "layout": {
+        "sectionWidth": "full",
+        "headingSize": "large",
+        "mobileHeadingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      },
+      "buttons": {
+        "secondaryLabel": "Explore services",
+        "secondaryHref": "/services/",
+        "secondaryStyle": "secondary"
+      }
+    },
+    {
+      "_template": "faq",
+      "heading": "Services\n",
+      "questions": [
+        {
+          "question": "Which stores are a good fit?",
+          "answer": "We work best with established Shopify stores that receive steady orders and make regular storefront changes. A smaller team with a clear issue can start with a focused build, audit, or fix.\n"
+        },
+        {
+          "question": "What can you help us with?",
+          "answer": "We build and rebuild Shopify stores, support ongoing updates and releases, diagnose buying friction, and deliver scoped custom features and integrations.\n"
+        },
+        {
+          "question": "What needs a separate agreement?",
+          "answer": "Paid media, full brand identity, ongoing content or link building, work on other ecommerce platforms, and bespoke apps are scoped separately.\n"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "compact",
+        "bottomSpacing": "compact",
+        "showQuestionBorders": true
+      }
+    },
+    {
+      "_template": "faq",
+      "heading": "Engagements\n",
+      "questions": [
+        {
+          "question": "Can we start with one project?",
+          "answer": "Yes. A project can be a diagnostic, theme rebuild, landing page, integration, or fix sprint. We agree on the deliverables and review, release, and handover steps up front.\n"
+        },
+        {
+          "question": "How does ongoing support work?",
+          "answer": "We agree on a backlog, who reviews and approves releases, and how we report changes. Ongoing work can include campaigns, maintenance, troubleshooting, or storefront optimization.\n"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "compact",
+        "bottomSpacing": "compact",
+        "showQuestionBorders": true
+      }
+    },
+    {
+      "_template": "faq",
+      "heading": "Testing and measurement\n",
+      "questions": [
+        {
+          "question": "When does an A/B test make sense?",
+          "answer": "A useful controlled test needs dependable tracking and enough qualified traffic and conversions. If the store lacks those conditions, a diagnostic or targeted fix may be a better starting point.\n"
+        },
+        {
+          "question": "What will you report?",
+          "answer": "We document what changed, what we checked, and the evidence behind decisions. Reports identify controlled results, directional observations, direct rollouts, and verified live changes.\n"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "compact",
+        "bottomSpacing": "compact",
+        "showQuestionBorders": true
+      }
+    },
+    {
+      "_template": "faq",
+      "heading": "Handover\n",
+      "questions": [
+        {
+          "question": "What will our team receive?",
+          "answer": "The agreed handover can include editable theme instructions, a short walkthrough, storefront checks, and troubleshooting or launch notes.\n"
+        },
+        {
+          "question": "How do you check work before release?",
+          "answer": "We review changes in a preview and verify the affected journeys on mobile and desktop. After an approved release, we recheck the live buying path.\n"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "compact",
+        "bottomSpacing": "compact",
+        "showQuestionBorders": true
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Ready for your next step?\n"
+        },
+        {
+          "_template": "text",
+          "text": "Tell us what you want to improve and where your team needs support.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Book a Discovery Call",
+          "href": "/book/",
+          "buttonStyle": "primary"
+        },
+        {
+          "_template": "button",
+          "label": "View all pages",
+          "href": "/sitemap/",
+          "buttonStyle": "secondary"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "contentGap": "regular"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    }
+  ]
 }

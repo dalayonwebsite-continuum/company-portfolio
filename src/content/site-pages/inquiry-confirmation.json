@@ -1,0 +1,55 @@
+{
+  "title": "Inquiry Confirmation",
+  "draft": true,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Draft confirmation screen for a project inquiry."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "Inquiry Confirmation\n",
+      "heading": "Thank you. We’ll review your inquiry.\n",
+      "body": "We’ll reply by email and may ask for more context about your store, goals, or timeline.\n",
+      "buttonLabel": "Return to homepage",
+      "primaryHref": "/",
+      "buttonStyle": "primary",
+      "layout": {
+        "sectionWidth": "full",
+        "headingSize": "large",
+        "mobileHeadingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "What happens next\n"
+        },
+        {
+          "_template": "text",
+          "text": "We may ask for more context about your Shopify store, goals, or timeline so we can understand where to help.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Explore services",
+          "href": "/services/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "contentGap": "regular"
+      }
+    }
+  ]
+}

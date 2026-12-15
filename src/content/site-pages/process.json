@@ -1,0 +1,109 @@
+{
+  "title": "Our Process",
+  "draft": false,
+  "showInNavigation": false,
+  "seo": {
+    "description": "See how DALAYON takes Shopify work from discovery and planning through QA, release, handover, and ongoing improvements."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "Our Process\n",
+      "heading": "Clear steps.  \n*Continuous progress.*\n",
+      "body": "From the first call to release and handover, we document what changed, how we checked it, and what happens next.\n",
+      "layout": {
+        "headingSize": "large",
+        "mobileHeadingSize": "large",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "sectionWidth": "full"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      },
+      "buttonLabel": "Discuss your project",
+      "primaryHref": "/contact/",
+      "buttons": {
+        "secondaryLabel": "Explore services",
+        "secondaryHref": "/services/",
+        "secondaryStyle": "secondary"
+      }
+    },
+    {
+      "_template": "multirow",
+      "heading": "From discovery to ongoing improvement\n",
+      "rows": [
+        {
+          "heading": "Discovery\n",
+          "body": "We start with a call about your store, goals, and where shoppers get stuck. We review past work and find out who will approve changes.\n"
+        },
+        {
+          "heading": "Diagnosis & planning\n",
+          "body": "We review the storefront and any available data, then agree on what to change and how we’ll judge whether it helped. At kickoff, we confirm priorities, access, responsibilities, and review and release steps.\n"
+        },
+        {
+          "heading": "Design & development\n",
+          "body": "We confirm the store, market, and theme before starting. We build material changes in a preview or unpublished theme and make sections editable by merchants where possible.\n"
+        },
+        {
+          "heading": "QA & review\n",
+          "body": "We review what changed and check affected routes on mobile and desktop, including product variants, cart, and checkout entry. Where relevant, we also verify apps, tracking, and consent.\n"
+        },
+        {
+          "heading": "Release & verification\n",
+          "body": "We get approval and identify how to restore the previous theme before releasing. Afterward, we recheck the live buying journey and document the theme version, what was verified, and any follow-up.\n"
+        },
+        {
+          "heading": "Handover & training\n",
+          "body": "We agree on the handover at kickoff. It can include a getting-started guide, theme editing instructions, short walkthrough videos, and troubleshooting notes.\n"
+        },
+        {
+          "heading": "Continuous improvement\n",
+          "body": "For ongoing work, we maintain a prioritized backlog and report what shipped and what we learned. We use controlled tests when tracking and traffic support them and document which decisions came from tests, observations, or direct fixes.\n"
+        }
+      ],
+      "layout": {
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "rowGap": 32,
+        "rowAlignment": "left"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Ready for your next step?\n"
+        },
+        {
+          "_template": "text",
+          "text": "Choose a discovery call time to talk through your Shopify store and where your team needs support.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Book a Discovery Call",
+          "href": "/book/",
+          "buttonStyle": "primary"
+        },
+        {
+          "_template": "button",
+          "label": "View all pages",
+          "href": "/sitemap/",
+          "buttonStyle": "secondary"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "alignment": "center"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    }
+  ]
+}

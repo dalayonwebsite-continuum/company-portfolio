@@ -1,0 +1,81 @@
+{
+  "title": "Privacy Policy",
+  "draft": true,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Draft privacy notice layout for DALAYON review."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "Privacy Policy\n",
+      "heading": "Your information.  \n*Handled responsibly.*\n",
+      "body": "This draft outlines the information the website team needs to confirm for the privacy notice.\n",
+      "layout": {
+        "sectionWidth": "full",
+        "headingSize": "large",
+        "mobileHeadingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Website enquiries\n",
+      "columns": [
+        {
+          "heading": "Information you share\n",
+          "body": "The Contact page asks for your full name, work email, Shopify store URL, and a message. Phone is optional. The homepage form asks for an email address and message, with optional name and phone.\n"
+        },
+        {
+          "heading": "How an enquiry is handled\n",
+          "body": "DALAYON reviews the information you send to understand your request and respond. The team will confirm retention and access details for this notice.\n"
+        },
+        {
+          "heading": "Privacy contact\n",
+          "body": "The address for privacy questions and requests needs to be confirmed before publication.\n"
+        }
+      ],
+      "layout": {
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "desktopColumns": "3",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Questions about a project inquiry\n"
+        },
+        {
+          "_template": "text",
+          "text": "Use the contact page to get in touch about a project inquiry.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Contact DALAYON",
+          "href": "/contact/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "contentGap": "regular"
+      }
+    }
+  ]
+}

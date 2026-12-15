@@ -67,6 +67,28 @@ export const settingsCollection: Collection = {
     articleCategoryManagementField,
     {
       type: 'object',
+      name: 'theme',
+      label: 'Theme',
+      fields: [
+        {
+          type: 'string',
+          name: 'defaultMode',
+          label: 'Default appearance',
+          description: 'Choose the starting appearance before a visitor saves a preference.',
+          options: [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }],
+          ui: { format: (value) => value === 'dark' ? 'dark' : 'light' },
+        },
+        {
+          type: 'boolean',
+          name: 'showToggle',
+          label: 'Show theme toggle',
+          description: 'Let visitors switch between light and dark in the site header.',
+          ui: { format: (value) => value !== false },
+        },
+      ],
+    },
+    {
+      type: 'object',
       name: 'colors',
       label: 'Colors',
       description: 'Set the site palette. Buttons can use these same colors.',

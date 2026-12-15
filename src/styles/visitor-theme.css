@@ -1,0 +1,28 @@
+:root[data-site-theme='dark'] {
+  color-scheme: dark;
+  --site-dark-color-background: #111;
+  --site-dark-color-text: #fff;
+  --site-dark-color-link: #fff;
+  --site-dark-color-muted: #bcbcbc;
+  --site-dark-color-border: #444;
+  --site-dark-color-surface: #292929;
+  --site-dark-color-brand: #10372e;
+  --site-dark-color-onBrand: #fff;
+  --site-dark-panel-background: #1d1d1d;
+  --site-dark-header-background: var(--site-dark-panel-background);
+  --site-dark-hero-background: #222;
+  --site-dark-hero-emphasis: #fff;
+  --site-dark-primary-background: #b5e781;
+  --site-dark-primary-text: #10372e;
+  background: var(--site-dark-color-background);
+}
+
+.visitor-wireframe-notice {
+  margin: 0;
+  padding: 0.45rem 1rem;
+  background: #b5e781;
+  color: #10372e;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+}

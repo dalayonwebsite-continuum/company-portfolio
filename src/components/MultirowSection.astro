@@ -9,9 +9,10 @@ import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation'
 
 interface Props {
   section: PageSection;
+  anchorIds?: ReadonlyMap<number, string>;
 }
 
-const { section } = Astro.props;
+const { section, anchorIds } = Astro.props;
 const { rows, layout } = section;
 const editorPreview = Boolean(tinaField(section));
 const candidates = (rows ?? []).flatMap((card, index) => card && !card.hidden ? [{ card, index }] : []);
@@ -51,7 +52,7 @@ function startsWithText(index: number) {
 {displayRows.length > 0 && (
   <div class="multirow-list" style={listStyles}>
     {displayRows.map((entry, index) => (
-      <ImageWithTextSection section={entry?.card ?? {}} placeholder={!entry?.hasContent} row={{
+      <ImageWithTextSection section={entry?.card ?? {}} anchorId={entry ? anchorIds?.get(entry.index) : undefined} placeholder={!entry?.hasContent} row={{
         ...sectionDefaults,
         textFirst: startsWithText(index),
         button: entry?.button,

@@ -17,13 +17,15 @@ import RichTextSection from './RichTextSection.astro';
 import SlideshowSection from './SlideshowSection.astro';
 import VideoSection from './VideoSection.astro';
 import { getProjects, projectPath } from '../lib/projects';
+import { parseCopy } from '../lib/markdown-copy';
 import { marqueeDefaultWidth } from '../lib/marquee';
 import { blogPostPath, getBlogPosts } from '../lib/blogs';
 import { allArticleCategories, filterArticleCategories, visibleArticleCategory } from '../lib/article-categories';
-import { getSectionType, isFeaturedProjectLimit, type PageTemplate } from '../lib/page-sections';
+import { getSectionType, isFeaturedProjectLimit, legacyTextBlocks, type PageTemplate } from '../lib/page-sections';
 import { getIncompleteSectionMessage } from '../lib/publish-readiness';
-import { copyText } from '../lib/rich-copy';
+import { copyText, type RichCopy as RichCopyValue } from '../lib/rich-copy';
 import { getSectionStyles } from '../lib/section-layout';
+import { makeSitePageSlug } from '../lib/site-page-slug';
 import { siteSettings, type SiteSettings } from '../lib/site-settings';
 import { resolvePaletteColor } from '../lib/site-theme';
 
@@ -44,8 +46,61 @@ const sections = (data.sections ?? []).flatMap((section, sectionIndex) => {
 });
 const firstContactIndex = sections.findIndex(({ type }) => type === 'contact');
 const firstNewsletterIndex = sections.findIndex(({ type }) => type === 'newsletter');
-const storyIndex = Astro.slots.has('story') ? sections.findIndex(({ type }) => type === 'story') : -1;
+const hasStory = Astro.slots.has('story');
+const storyIndex = hasStory ? sections.findIndex(({ type }) => type === 'story') : -1;
 const titleIndex = storyIndex >= 0 ? storyIndex : sections.findIndex(({ type }) => type === 'hero' || type === 'listing' || type === 'posts');
+const slug = Astro.url.searchParams.get('relativePath')?.replace(/\.json$/, '') ??
+  Astro.url.pathname.split('/').filter(Boolean).at(-1);
+const beforeLast = Astro.slots.has('before-last') ? await Astro.slots.render('before-last') : undefined;
+const showJumps = !hasStory && sections[titleIndex]?.type === 'hero' &&
+  !['404', 'page-not-found', 'inquiry-confirmation', 'sitemap'].includes(slug ?? '');
+const anchorIds = new Map<number, string>();
+const rowAnchorIds = new Map<number, ReadonlyMap<number, string>>();
+const jumpLinks: { id: string; label: string }[] = [];
+const usedIds = new Set<string>();
+
+function registerJump(heading: RichCopyValue, existingId?: string) {
+  const label = copyText(parseCopy(heading)).replace(/\s+/g, ' ');
+  if (!label) return undefined;
+  const base = 'section-' + (makeSitePageSlug(label) || 'heading');
+  let id = existingId ?? base;
+  for (let duplicate = 2; usedIds.has(id); duplicate++) id = base + '-' + duplicate;
+  usedIds.add(id);
+  jumpLinks.push({ id, label });
+  return id;
+}
+
+if (showJumps) sections.forEach(({ section, type }, index) => {
+  const { layout } = section;
+  if (index === sections.length - 1 && beforeLast?.includes('id="find-your-solution"')) {
+    registerJump('Find your solution', 'find-your-solution');
+  }
+  if (index <= titleIndex || !type || ['hero', 'slideshow', 'story'].includes(type) ||
+    (type === 'contact' && index !== firstContactIndex) ||
+    (type === 'marquee' && layout?.showMarqueeHeading !== true) ||
+    (type === 'multicolumn' && layout?.showColumnHeading === false) ||
+    getIncompleteSectionMessage(section, data)) return;
+
+  if (type === 'multirow') {
+    const ids = new Map<number, string>();
+    section.rows?.forEach((row, rowIndex) => {
+      const id = row && !row.hidden ? registerJump(row.heading) : undefined;
+      if (id) ids.set(rowIndex, id);
+    });
+    if (ids.size) {
+      rowAnchorIds.set(index, ids);
+      return;
+    }
+    if (layout?.showRowHeading === false) return;
+  }
+
+  const heading = type === 'text' ? (section.blocks ?? legacyTextBlocks(section)).find((block) =>
+    block && !block.hidden && copyText(block.heading) &&
+    (block._template === 'heading' || block.__typename?.endsWith('BlocksHeading')))?.heading : section.heading;
+  const id = registerJump(heading, type === 'contact' ? 'contact' : undefined);
+  if (id) anchorIds.set(index, id);
+});
+
 const [projects, posts] = await Promise.all([
   sections.some(({ type }) => type === 'work' || type === 'listing') ? getProjects() : [],
   sections.some(({ type }) => type === 'posts') ? getBlogPosts() : [],
@@ -64,6 +119,7 @@ const postLinks = posts.map((post) => ({ ...post.data, href: blogPostPath(post),
 ) : <h1 class="visually-hidden">{data.title ?? 'DALAYON'}</h1>)}
 {sections.map(({ section, type, sectionIndex }, index) => {
   const sectionField = tinaField(section) || undefined;
+  const anchorId = anchorIds.get(index);
   const styles = getSectionStyles(section.layout);
   const extra = ['marquee', 'newsletter', 'posts', 'video', 'faq', 'multicolumn', 'multirow'].includes(type ?? '');
   if (extra) {
@@ -82,16 +138,27 @@ const postLinks = posts.map((post) => ({ ...post.data, href: blogPostPath(post),
 
   const Heading = index === titleIndex ? 'h1' : 'h2';
   const hideHeading = Heading === 'h1' && data.hideTitle === true;
-  if (type === 'hero') return <HeroSection section={section} heading={Heading} hideHeading={hideHeading} pageTitle={data.title} first={index === 0} />;
+  if (type === 'hero') return (
+    <>
+      <HeroSection section={section} heading={Heading} hideHeading={hideHeading} pageTitle={data.title} first={index === 0} />
+      {index === titleIndex && jumpLinks.length > 1 && (
+        <nav class="section-jumps" aria-label="On this page">
+          <ul role="list">
+            {jumpLinks.map(({ id, label }) => <li><a href={'#' + id}>{label}</a></li>)}
+          </ul>
+        </nav>
+      )}
+    </>
+  );
   if (type === 'slideshow') return <SlideshowSection section={section} sectionIndex={sectionIndex} first={index === 0} />;
-  if (type === 'text') return <RichTextSection section={section} />;
-  if (type === 'image') return <ImageWithTextSection section={section} first={index === 0} />;
+  if (type === 'text') return <RichTextSection section={section} anchorId={anchorId} />;
+  if (type === 'image') return <ImageWithTextSection section={section} anchorId={anchorId} first={index === 0} />;
   if (type === 'contact') {
     return <ContactFormSection section={section} sectionIndex={sectionIndex} primary={index === firstContactIndex}
       inquiryEmail={navigation?.inquiryEmail} preview={preview} />;
   }
   if (type === 'newsletter') {
-    return <EmailSignupSection section={section} sectionIndex={sectionIndex} primary={index === firstNewsletterIndex}
+    return <EmailSignupSection section={section} sectionIndex={sectionIndex} anchorId={anchorId} primary={index === firstNewsletterIndex}
       styles={styles} preview={preview} />;
   }
 
@@ -123,7 +190,7 @@ const postLinks = posts.map((post) => ({ ...post.data, href: blogPostPath(post),
   if (type === 'booking') {
     const hasDetails = hasHeading || hasBody || hasEyebrow || hasSupportingText;
     return (
-      <section class="section page-section booking-section" style={styles} data-tina-field={sectionField}>
+      <section id={anchorId} tabindex={anchorId ? -1 : undefined} class="section page-section booking-section" style={styles} data-tina-field={sectionField}>
         <div class:list={['booking-layout', { 'booking-layout--with-details': hasDetails }]}>
           {hasDetails && <div class="booking-details">{introduction}</div>}
           <BookingCalendar url={section.bookingUrl} preview={preview} field={tinaField(section, 'bookingUrl') || undefined} />
@@ -134,6 +201,8 @@ const postLinks = posts.map((post) => ({ ...post.data, href: blogPostPath(post),
   const hasCarouselControls = type === 'gallery' || type === 'posts';
   return (
     <section
+      id={anchorId}
+      tabindex={anchorId ? -1 : undefined}
       class:list={['section', 'page-section', {
         'additional-section': extra,
         'additional-section--colored': styles['--additional-background'],
@@ -161,14 +230,49 @@ const postLinks = posts.map((post) => ({ ...post.data, href: blogPostPath(post),
         heading={Heading === 'h1' ? 'h2' : 'h3'} preview={preview} />}
       {type === 'video' && <VideoSection section={section} />}
       {type === 'multicolumn' && <MulticolumnSection section={section} />}
-      {type === 'multirow' && <MultirowSection section={section} />}
+      {type === 'multirow' && <MultirowSection section={section} anchorIds={rowAnchorIds.get(index)} />}
       {type === 'marquee' && <MarqueeStrip section={section} />}
       {type === 'faq' && <AdditionalSectionContent section={section} />}
     </section>
   );
-})}
+}).map((content, index) => (
+  <>
+    {index === sections.length - 1 && beforeLast && <Fragment set:html={beforeLast} />}
+    {content}
+  </>
+))}
 
 <style>
+  .section-jumps {
+    width: calc(100% - 3rem);
+    margin: 1.25rem auto 0;
+  }
+
+  .section-jumps ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .section-jumps a {
+    display: block;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid var(--site-color-border);
+    border-radius: 999px;
+    color: var(--site-color-text);
+    font-size: 0.875rem;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .section-jumps a:hover { background: var(--site-color-surface); }
+
+  :global(.page-section[id^="section-"]) { scroll-margin-block-start: 1rem; }
+  :global(.site:has(.site-header--sticky) .page-section[id^="section-"]) { scroll-margin-block-start: var(--site-sticky-offset, 6rem); }
+
   .booking-section { container: booking-section / inline-size; }
   .booking-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(1.5rem, 4cqi, 3rem); }
   .booking-details { display: grid; gap: var(--section-gap, 0.85rem); align-content: start; }

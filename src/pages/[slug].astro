@@ -2,6 +2,7 @@
 import type { GetStaticPaths } from 'astro';
 import Layout from '../layouts/Layout.astro';
 import HomeSections from '../components/HomeSections.astro';
+import ServiceFinder from '../components/ServiceFinder.astro';
 import { getSitePages } from '../lib/site-pages';
 
 export const getStaticPaths = (async () => {
@@ -10,10 +11,25 @@ export const getStaticPaths = (async () => {
 }) satisfies GetStaticPaths;
 
 const { page } = Astro.props;
+const draftPreviews = import.meta.env.DEV && page.id === 'sitemap'
+  ? (await getSitePages()).filter(({ data }) => data.draft)
+  : [];
 ---
 
 <Layout page={page.data} includeSiteName>
   <main id="site-main" tabindex="-1">
-    <HomeSections data={page.data} showTitle />
+    {page.id === 'services' ? (
+      <HomeSections data={page.data} showTitle>
+        <ServiceFinder page={page.data} slot="before-last" />
+      </HomeSections>
+    ) : <HomeSections data={page.data} showTitle />}
+    {draftPreviews.length > 0 && (
+      <section class="section" aria-labelledby="draft-previews-heading">
+        <h2 id="draft-previews-heading">Draft pages for review</h2>
+        <ul>
+          {draftPreviews.map(({ id, data }) => <li><a href={`/_cms/pages/${id}?standalone`}>{data.title}</a></li>)}
+        </ul>
+      </section>
+    )}
   </main>
 </Layout>

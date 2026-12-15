@@ -1,0 +1,236 @@
+{
+  "title": "Custom Shopify Features & Integrations",
+  "draft": false,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Scope Shopify bundles, swatches, product customization, cart features, app evaluations, and storefront integrations."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "Custom Shopify Features & Integrations\n",
+      "heading": "Complex requirements.  \n*Simpler shopping experiences.*\n",
+      "body": "Build product and cart features around how your customers shop. We review what your store and apps already support, then agree on the feature or integration your team needs.\n",
+      "buttonLabel": "Discuss your project",
+      "primaryHref": "/contact/",
+      "buttons": {
+        "secondaryLabel": "Explore services",
+        "secondaryHref": "/services/",
+        "secondaryStyle": "secondary"
+      },
+      "layout": {
+        "headingSize": "large",
+        "mobileHeadingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "sectionWidth": "full"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Business challenges\n"
+        },
+        {
+          "_template": "text",
+          "text": "A focused feature can help when customers need more product choices, a clearer way to buy a bundle, or a cart that supports a specific promotion. We start with the shopping task and the controls your team needs to manage it.\n"
+        }
+      ],
+      "layout": {
+        "alignment": "left",
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Features we can scope\n",
+      "columns": [
+        {
+          "heading": "Product solutions\n",
+          "body": "Review how shoppers choose products or variants. Scope bundles, swatches, or customization around the buying flow and Shopify theme.\n"
+        },
+        {
+          "heading": "Cart solutions\n",
+          "body": "Define how shoppers should move through the cart and toward checkout. Check how the feature behaves alongside product options, other apps, and any campaign changes in scope.\n"
+        },
+        {
+          "heading": "App evaluations\n",
+          "body": "Assess how an app fits the store and the feature you need. Consider the effect on the theme, buying journey, and the team’s day-to-day work.\n"
+        },
+        {
+          "heading": "Scoped integrations\n",
+          "body": "Agree on what the integration needs to do, how it fits the store configuration, and which affected routes, tracking, or consent steps need review.\n"
+        }
+      ],
+      "layout": {
+        "desktopColumns": "2",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20,
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "surface"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Feature demonstrations\n"
+        },
+        {
+          "_template": "text",
+          "text": "We review agreed behavior in a preview or unpublished theme. A walkthrough can show how shoppers use options, bundles, or the cart and how your team manages the controls.\n"
+        }
+      ],
+      "layout": {
+        "contentGap": "regular",
+        "topSpacing": "compact",
+        "bottomSpacing": "compact"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Technical approach\n",
+      "columns": [
+        {
+          "heading": "Define the behaviour\n",
+          "body": "Agree how the feature should work for shoppers and which settings the merchant needs. Review the theme, apps, and store setup before committing to a scope.\n"
+        },
+        {
+          "heading": "Check the feature in preview\n",
+          "body": "Build material theme changes in a preview or unpublished theme. Check relevant product options, cart behaviour, checkout entry, and impacted apps on mobile and desktop.\n"
+        },
+        {
+          "heading": "Release with a handover\n",
+          "body": "Confirm approval, a rollback path, and the live checks. Document the feature and provide merchant editing instructions where agreed.\n"
+        }
+      ],
+      "layout": {
+        "desktopColumns": "3",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20,
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Scope boundaries\n"
+        },
+        {
+          "_template": "text",
+          "text": "App and integration work depends on your theme, existing apps, store configuration, consent, and agreed scope. Bespoke apps are scoped separately.\n"
+        }
+      ],
+      "layout": {
+        "contentGap": "regular",
+        "topSpacing": "compact",
+        "bottomSpacing": "compact"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Related work\n"
+        },
+        {
+          "_template": "text",
+          "text": "See how DALAYON records release checks, merchant handover, and storefront decisions.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Explore our work",
+          "href": "/work/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "contentGap": "regular",
+        "topSpacing": "compact",
+        "bottomSpacing": "compact"
+      }
+    },
+    {
+      "_template": "faq",
+      "heading": "FAQs\n",
+      "questions": [
+        {
+          "question": "Can you evaluate an app we already use?",
+          "answer": "Yes. We can review how the app fits the theme and the shopping experience, then agree which changes are worth making.\n"
+        },
+        {
+          "question": "Can our team manage the feature after launch?",
+          "answer": "Where the theme or app allows it, we keep features editable for your team and agree which controls to cover during handover.\n"
+        },
+        {
+          "question": "Are custom apps or domain changes included?",
+          "answer": "A bespoke app or changes to DNS, hosting, or servers need a separate scope. Shopify hosts the Shopify storefront itself.\n"
+        }
+      ],
+      "layout": {
+        "showQuestionBorders": true,
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Ready for your next step?\n"
+        },
+        {
+          "_template": "text",
+          "text": "Tell us what shoppers should be able to do and which settings your team needs to control.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Book a Discovery Call",
+          "href": "/book/"
+        },
+        {
+          "_template": "button",
+          "label": "View all pages",
+          "href": "/sitemap/",
+          "buttonStyle": "secondary"
+        }
+      ],
+      "layout": {
+        "alignment": "center",
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    }
+  ]
+}

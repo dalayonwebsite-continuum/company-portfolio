@@ -1,0 +1,83 @@
+{
+  "title": "Careers & Internship",
+  "draft": true,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Learn about DALAYON’s internship and on-the-job training pathway."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "Careers & Internship\n",
+      "heading": "Build your future.  \n*Keep moving forward.*\n",
+      "body": "DALAYON has documented an internship and on-the-job training pathway through its outreach to Bago City College.\n",
+      "layout": {
+        "headingSize": "large",
+        "mobileHeadingSize": "large",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "sectionWidth": "full"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "How we work\n"
+        },
+        {
+          "_template": "text",
+          "text": "Our Shopify work spans design, development, storefront quality checks, and merchant handover. We document changes and work with the store team to agree what to improve next.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Explore our process",
+          "href": "/process/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Opportunities and applications\n",
+      "columns": [
+        {
+          "heading": "Internship and OJT\n",
+          "body": "Confirm the current intake, eligibility, and dates with HR before adding application details.\n"
+        },
+        {
+          "heading": "Open roles\n",
+          "body": "Add a vacancy only once HR approves the role and the application window.\n"
+        },
+        {
+          "heading": "Application process\n",
+          "body": "Confirm the person or inbox that will receive applications before adding an inquiry link.\n"
+        }
+      ],
+      "layout": {
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "desktopColumns": "3",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20
+      },
+      "colors": {
+        "background": "surface"
+      }
+    }
+  ]
+}

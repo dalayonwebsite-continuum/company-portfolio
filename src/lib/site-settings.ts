@@ -14,6 +14,7 @@ type SiteBrand = {
 export type SiteSettings = SiteAppearance & {
   brand?: SiteBrand | null;
   seo?: SeoDefaults | null;
+  theme?: { defaultMode?: string | null; showToggle?: boolean | null } | null;
   navigation?: { inquiryEmail?: string | null } | null;
   removedArticleCategories?: RemovedArticleCategories | null;
 };
@@ -22,4 +23,11 @@ export const siteSettings: SiteSettings = settings;
 
 export function getSiteName(settings: SiteSettings) {
   return settings.brand?.siteName?.trim() || 'DALAYON';
+}
+
+export function getThemeSettings(settings: SiteSettings): { defaultMode: 'light' | 'dark'; showToggle: boolean } {
+  return {
+    defaultMode: settings.theme?.defaultMode === 'dark' ? 'dark' : 'light',
+    showToggle: settings.theme?.showToggle !== false,
+  };
 }

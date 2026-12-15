@@ -127,15 +127,18 @@ export function getSiteStyles({ layout, typography, colors, buttons }: SiteAppea
 
   for (const role of Object.keys(sitePalette) as PaletteRole[]) {
     const color = colors?.[role];
-    styles[paletteVariable(role)] = isHexColor(color) ? color : sitePalette[role].css;
+    const lightColor = isHexColor(color) ? color : sitePalette[role].css;
+    styles[paletteVariable(role)] = `var(--site-dark-color-${role}, ${lightColor})`;
   }
 
   for (const variant of ['primary', 'secondary'] as const) {
     const defaults = buttonDefaults[variant];
     const button = buttons?.[variant];
     const prefix = '--site-button-' + variant;
-    styles[prefix + '-background'] = resolvePaletteColor(button?.customBackground, button?.background, defaults.background, true);
-    styles[prefix + '-text'] = resolvePaletteColor(button?.customText, button?.text, defaults.text);
+    const background = resolvePaletteColor(button?.customBackground, button?.background, defaults.background, true);
+    const text = resolvePaletteColor(button?.customText, button?.text, defaults.text);
+    styles[prefix + '-background'] = variant === 'primary' ? `var(--site-dark-primary-background, ${background})` : background;
+    styles[prefix + '-text'] = variant === 'primary' ? `var(--site-dark-primary-text, ${text})` : text;
     styles[prefix + '-border'] = resolvePaletteColor(button?.customBorder, button?.border, defaults.border);
     styles[prefix + '-border-width'] = cssValue(options.buttonBorder, button?.borderWidth, defaults.borderWidth);
     styles[prefix + '-radius'] = cssValue(options.buttonRadius, button?.radius, defaults.radius);

@@ -2,7 +2,7 @@
 import SiteHeader from './SiteHeader.astro';
 import SiteFooter from './SiteFooter.astro';
 import { footerGroup, headerGroup, type LayoutGroup } from '../lib/layout-groups';
-import type { SiteSettings } from '../lib/site-settings';
+import { getThemeSettings, type SiteSettings } from '../lib/site-settings';
 import { getSiteStyles } from '../lib/site-theme';
 
 interface Props {
@@ -13,9 +13,10 @@ interface Props {
 }
 
 const { settings, preview, header = headerGroup, footer = footerGroup } = Astro.props;
+const theme = getThemeSettings(settings);
 ---
 
-<div class="site" style={getSiteStyles(settings)}>
+<div class="site" style={getSiteStyles(settings)} data-theme-default={theme.defaultMode} data-theme-switch={String(theme.showToggle)}>
   {!preview && <a class="site-skip-link" href="#site-main">Skip to content</a>}
   <slot name="header"><SiteHeader group={header} settings={settings} preview={preview} /></slot>
   <slot />

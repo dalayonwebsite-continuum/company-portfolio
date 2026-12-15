@@ -1,10 +1,158 @@
 {
-  "title": "Work",
+  "title": "Our Work",
   "draft": false,
+  "seo": {
+    "description": "See how DALAYON delivers Shopify storefront rebuilds, campaign updates, and improvements to the buying journey."
+  },
   "sections": [
     {
+      "_template": "hero",
+      "eyebrow": "Our Work",
+      "heading": "Real challenges.  \n*Documented progress.*\n",
+      "body": "See how we rebuild Shopify storefronts, prepare campaigns, and check the changes that affect how customers buy.",
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      },
+      "layout": {
+        "headingSize": "large",
+        "mobileHeadingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "sectionWidth": "full"
+      },
+      "buttonLabel": "Discuss your project",
+      "primaryHref": "/contact/",
+      "buttons": {
+        "secondaryLabel": "Explore services",
+        "secondaryHref": "/services/",
+        "secondaryStyle": "secondary"
+      }
+    },
+    {
+      "_template": "text",
+      "layout": {
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "surface"
+      },
+      "blocks": [
+        {
+          "_template": "eyebrow",
+          "text": "Featured approach"
+        },
+        {
+          "_template": "heading",
+          "heading": "A Shopify rebuild, from preview to launch"
+        },
+        {
+          "_template": "text",
+          "text": "Before a rebuild goes live, we review the affected buying routes on desktop and mobile, including product options, cart, and checkout entry. After launch, we recheck the live buying path and document any follow-up."
+        },
+        {
+          "_template": "text",
+          "text": "Handover can include theme editing instructions, short walkthroughs, and checks the merchant team can repeat after future updates."
+        }
+      ]
+    },
+    {
       "_template": "listing",
-      "heading": "Work"
+      "heading": "Case studies"
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Evidence standards\n",
+      "layout": {
+        "desktopColumns": "3",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnAppearance": "bordered"
+      },
+      "columns": [
+        {
+          "heading": "Release checks",
+          "body": "Record which routes changed, what passed review, who approved the release, and what we checked once the update went live."
+        },
+        {
+          "heading": "Campaign handover",
+          "body": "Document how to manage the campaign controls, prepare the storefront for launch, and restore its usual setup when the campaign ends."
+        },
+        {
+          "heading": "Experiment decisions",
+          "body": "Record what we tested, how we evaluated the results, and why we rolled out a change or kept the existing experience."
+        }
+      ]
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Related services",
+      "layout": {
+        "desktopColumns": "4",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnAppearance": "bordered"
+      },
+      "columns": [
+        {
+          "heading": "Shopify Builds & Rebuilds",
+          "body": "Mobile-first themes, editable sections, and buying-path QA.",
+          "buttonLabel": "Explore store builds",
+          "primaryHref": "/shopify-builds/",
+          "buttonStyle": "link"
+        },
+        {
+          "heading": "Ongoing Shopify Management",
+          "body": "Campaign launches, theme maintenance, and agreed release checks.",
+          "buttonLabel": "Explore store management",
+          "primaryHref": "/shopify-management/",
+          "buttonStyle": "link"
+        },
+        {
+          "heading": "Shopify CRO & Storefront Performance",
+          "body": "Buying-path research, storefront fixes, and testing where data supports it.",
+          "buttonLabel": "Explore CRO and performance",
+          "primaryHref": "/shopify-cro/",
+          "buttonStyle": "link"
+        },
+        {
+          "heading": "Custom Shopify Features & Integrations",
+          "body": "Bundles, swatches, cart flows, and scoped integrations.",
+          "buttonLabel": "Explore custom features",
+          "primaryHref": "/shopify-features/",
+          "buttonStyle": "link"
+        }
+      ]
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Ready for your next step?\n"
+        },
+        {
+          "_template": "text",
+          "text": "Choose a time for a 30-minute call about your rebuild, campaign, or storefront issue. We will email you once we confirm your request."
+        },
+        {
+          "_template": "button",
+          "label": "Book a Discovery Call",
+          "href": "/book/",
+          "buttonStyle": "primary"
+        },
+        {
+          "_template": "button",
+          "label": "View all pages",
+          "href": "/sitemap/",
+          "buttonStyle": "secondary"
+        }
+      ],
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
     }
   ]
 }

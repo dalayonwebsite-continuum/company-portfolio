@@ -2,12 +2,14 @@
 import '../styles/site-fonts.css';
 import '../styles/site.css';
 import '../styles/additional-sections.css';
+import '../styles/visitor-theme.css';
 import announcementScript from '../scripts/announcement-rotation.js?url&no-inline';
 import heroScreenHeightScript from '../scripts/hero-screen-height.js?url&no-inline';
+import visitorThemeScript from '../scripts/visitor-theme.js?raw';
 import SiteChrome from '../components/SiteChrome.astro';
 import { sectionImagePath } from '../lib/section-media';
 import { getPageMetadata, type SeoPage } from '../lib/seo';
-import { getSiteName, siteSettings, type SiteSettings } from '../lib/site-settings';
+import { getSiteName, getThemeSettings, siteSettings, type SiteSettings } from '../lib/site-settings';
 import type { LayoutGroup } from '../lib/layout-groups';
 
 interface Props {
@@ -29,13 +31,18 @@ const fallbackTitle = includeSiteName ? `${page.title} | ${siteName}` : page.tit
 const { title, description, imagePath } = getPageMetadata(page, fallbackTitle, settings.seo);
 const canonical = !preview && !savedPreview && Astro.site ? new URL(Astro.url.pathname, Astro.site).href : undefined;
 const socialImage = canonical && imagePath ? new URL(imagePath, canonical).href : undefined;
+const visitorView = showSiteChrome && !preview && !savedPreview;
+const previewTheme = preview || savedPreview;
+const { defaultMode, showToggle } = getThemeSettings(settings);
 ---
 
 <!doctype html>
-<html lang="en" data-editor-preview={preview ? '' : undefined}>
+<html lang="en" data-editor-preview={preview ? '' : undefined} data-theme-preview={previewTheme ? '' : undefined}
+  data-theme-default={defaultMode} data-theme-switch={String(showToggle)} data-site-theme={defaultMode}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {(visitorView || previewTheme) && <script is:inline set:html={visitorThemeScript}></script>}
     <title>{title}</title>
     {description && <meta name="description" content={description} />}
     {canonical ? <link rel="canonical" href={canonical} /> : <meta name="robots" content="noindex" />}
@@ -112,7 +119,31 @@ const socialImage = canonical && imagePath ? new URL(imagePath, canonical).href 
     </script>
   </head>
   <body>
-    {showSiteChrome ? <SiteChrome settings={settings} preview={preview} header={header} footer={footer}><slot /></SiteChrome> : <slot />}
+    {visitorView && import.meta.env.DEV && <p class="visitor-wireframe-notice">DALAYON website wireframe · Internal review</p>}
+    {showSiteChrome ? (
+      <SiteChrome settings={settings} preview={preview} header={header} footer={footer}>
+        {visitorView && (
+          <nav class="site-page-trail" aria-label="Breadcrumb">
+            <a href="/">Home</a>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">{Astro.url.pathname === '/' ? 'Homepage' : page.title}</span>
+          </nav>
+        )}
+        <slot />
+      </SiteChrome>
+    ) : <slot />}
     {preview && <span hidden data-dalayon-preview-complete></span>}
   </body>
 </html>
+
+<style>
+  .site-page-trail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-inline: 1.5rem;
+    padding-block: 0.75rem;
+    color: var(--site-color-muted);
+    font-size: 0.8125rem;
+  }
+</style>

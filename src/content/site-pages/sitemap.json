@@ -1,0 +1,56 @@
+{
+  "title": "Sitemap",
+  "draft": false,
+  "showInNavigation": false,
+  "seo": {
+    "description": "Find DALAYON’s services, work, company information, and contact options."
+  },
+  "sections": [
+    {
+      "_template": "hero",
+      "eyebrow": "Sitemap\n",
+      "heading": "Find a page\n",
+      "body": "Browse DALAYON’s services, work, and ways to get in touch.\n",
+      "layout": {
+        "sectionWidth": "full",
+        "headingSize": "large",
+        "mobileHeadingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Explore DALAYON\n",
+      "columns": [
+        {
+          "heading": "Services\n",
+          "body": "- [All services](/services/)\n- [Shopify Builds & Rebuilds](/shopify-builds/)\n- [Ongoing Shopify Management](/shopify-management/)\n- [Shopify CRO & Storefront Performance](/shopify-cro/)\n- [Custom Shopify Features & Integrations](/shopify-features/)\n"
+        },
+        {
+          "heading": "Company\n",
+          "body": "- [Home](/)\n- [Our Work](/work/)\n- [Process](/process/)\n- [About](/about/)\n"
+        },
+        {
+          "heading": "Contact and help\n",
+          "body": "- [Contact](/contact/)\n- [Book a Discovery Call](/book/)\n- [FAQs](/faq/)\n"
+        }
+      ],
+      "layout": {
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "desktopColumns": "3",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "columnRowGap": 20
+      }
+    }
+  ]
+}

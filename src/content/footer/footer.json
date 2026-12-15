@@ -3,41 +3,98 @@
     {
       "blocks": [
         {
-          "text": "",
-          "_template": "brand"
-        },
-        {
+          "_template": "menu",
+          "heading": "Services\n",
           "links": [
             {
-              "label": "Work",
-              "href": "/work/",
-              "hidden": true
+              "label": "Shopify Builds & Rebuilds",
+              "href": "/shopify-builds/"
             },
             {
-              "label": "Services",
-              "href": "/services/",
-              "hidden": true
+              "label": "Ongoing Shopify Management",
+              "href": "/shopify-management/"
             },
             {
-              "label": "Blog",
-              "href": "/blog/",
-              "hidden": true
+              "label": "Shopify CRO & Storefront Performance",
+              "href": "/shopify-cro/"
+            },
+            {
+              "label": "Custom Shopify Features & Integrations",
+              "href": "/shopify-features/"
             }
-          ],
-          "heading": "Explore\n",
-          "_template": "menu"
+          ]
         },
         {
-          "heading": "Contact\n",
-          "href": "/#contact",
-          "_template": "contact"
+          "_template": "menu",
+          "heading": "Company\n",
+          "links": [
+            {
+              "label": "Our Work",
+              "href": "/work/"
+            },
+            {
+              "label": "Process",
+              "href": "/process/"
+            },
+            {
+              "label": "About",
+              "href": "/about/"
+            },
+            {
+              "label": "Our Team",
+              "href": "/team/",
+              "hidden": true
+            },
+            {
+              "label": "Careers & Internship",
+              "href": "/careers/",
+              "hidden": true
+            }
+          ]
+        },
+        {
+          "_template": "menu",
+          "heading": "Resources\n",
+          "links": [
+            {
+              "label": "Contact",
+              "href": "/contact/"
+            },
+            {
+              "label": "FAQs",
+              "href": "/faq/"
+            },
+            {
+              "label": "Changelog",
+              "href": "/changelog/",
+              "hidden": true
+            },
+            {
+              "label": "Privacy Policy",
+              "href": "/privacy-policy/",
+              "hidden": true
+            },
+            {
+              "label": "Terms & Conditions",
+              "href": "/terms/",
+              "hidden": true
+            },
+            {
+              "label": "Sitemap",
+              "href": "/sitemap/"
+            }
+          ]
         }
       ],
       "layout": {
         "sectionWidth": "full"
       },
       "text": "",
-      "_template": "footer"
+      "_template": "footer",
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
     },
     {
       "blocks": [
@@ -54,9 +111,14 @@
         }
       ],
       "layout": {
-        "sectionWidth": "full"
+        "sectionWidth": "full",
+        "dividerStyle": "line"
       },
-      "_template": "utilities"
+      "_template": "utilities",
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
     }
   ]
 }

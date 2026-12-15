@@ -4,12 +4,13 @@ import type { SiteLink } from '../lib/site-links';
 
 interface Props {
   links: SiteLink[];
+  class?: string;
 }
 
-const { links } = Astro.props;
+const { links, class: linkClass } = Astro.props;
 ---
 
 {links.map((link) => (
-  <a href={link.href.trim()} data-tina-field={tinaField(link, 'label') || undefined}
+  <a class={linkClass} href={link.href.trim()} data-tina-field={tinaField(link, 'label') || undefined}
     data-dalayon-editor-target={tinaField(link) || undefined}>{link.label}</a>
 ))}

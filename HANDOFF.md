@@ -108,6 +108,51 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-15 — Make the global theme controllable in TinaCMS
+
+- Added **Global Settings → Theme** with **Default appearance** and **Show theme toggle**. The site defaults to Light with the switch visible. Visitor preferences apply while the switch is enabled. The header switch in the visual and saved previews applies a temporary preview choice.
+- In the [local TinaCMS Theme panel](http://localhost:4321/admin/index.html#/~/_cms/settings), verified the preview switch with the inspector on, live settings updates, and a save round trip to the visitor site and saved preview. Restored Light with the switch enabled after testing. The Tina schema lock contains the new settings. Astro diagnostics and the static build passed. Hosted verification is pending deployment.
+
+### 2026-12-15 — Match the wireframe’s global dark palette
+
+- Applied the wireframe’s neutral backgrounds to the visitor site, including charcoal Hero and closing panels, white italic Hero text, and dark header, card, field, finder, and form-feedback surfaces. The configured light colors and green footer match the light and brand treatments selected for the site.
+- The booking calendar loads the visitor’s theme and refreshes its own palette on a switch before the visitor enters the iframe. An active calendar keeps its appearance and booking progress because the hosted palette is applied during load. Verified the two visible calendar palettes, reload persistence, rapid mobile toggles, and preservation after date selection in local Chrome. [Cal.com inline embed instructions](https://cal.com/help/embedding/embed-instructions).
+- Verified the palette and light restoration across all 15 visitor routes at 1,440 px and 390 px, including persistence across navigation and reload. The saved TinaCMS preview uses its configured light colors. Astro diagnostics and the production build passed. The work is local and unpublished.
+
+### 2026-12-15 — Group the header navigation and booking controls
+
+- Set **Header → Main header → Menu → Position** to **Left** so the navigation sits beside the logo. The existing Header links entry for /book/ renders as the primary action beside the light/dark toggle on the right. The link label and destination are still managed in Header links.
+- On narrow screens the two actions wrap together to a right-aligned row beside or below the brand and Menu control. Increased the section jump offset for the taller sticky header at smaller widths.
+- Checked 320, 390, 640, 768, 1,024, and 1,440 px in the local preview. Verified the six menu links, a single booking action, light/dark keyboard operation and persistence, the booking route, section jump clearance, and the saved TinaCMS preview. Astro diagnostics and the static build passed. The change is local and unpublished.
+
+### 2026-12-15 — Complete the original wireframe’s layouts and visitor interactions
+
+- Matched the review wireframe’s brand mark, heading treatments, breadcrumb, booking CTA, full-width layout, and Services, Company, and Resources footer groups. The internal review notice and Sitemap draft links are available in the local visitor preview. The existing TinaCMS sections and field definitions still author the page content.
+- Added visitor light and dark modes, native section jump links, and the Services finder. The finder reads the existing linked service cards and is included in the saved Services preview. The Contact page now has full name, work email, Shopify store URL, optional phone, and message fields. It uses the homepage’s registered Netlify contact form and opens the editable confirmation after a successful response. The real 404 route renders the recovery content with HTTP 404.
+- Checked 13 visitor routes at 1,440 px and 390 px, including section targets, light/dark persistence, finder choices, the no-send inquiry preview, and the 404 recovery path. Verified the saved Services preview and the three client drafts in the review worktree. Astro diagnostics and the production build passed. The static output includes 404.html, one registered contact form, and no draft routes.
+- Client case studies, team and recruitment copy, legal pages, the public changelog, and the privacy contact are pending approval. Hosted inquiry delivery remains to be verified for release. The site remains local and unpublished.
+
+### 2026-12-15 — Build the original DALAYON page wireframe
+
+- Built the original interactive HTML’s page structure in the main checkout. Used the DALAYON Information Gathering Checklist for service, company, project, and delivery copy. Home and Services now link to four standalone Shopify service pages. Our Work has separate featured, evidence, and related-service sections. Process, Contact, FAQs, and Sitemap are available in the local visitor preview.
+- Kept the full-width header, Hero banners, and both footer rows. Used only existing TinaCMS content and settings. The service finder uses linked Multicolumn cards, and the Contact page leads to the existing booking page or homepage inquiry form.
+- Team, Careers, Changelog, Privacy Policy, Terms, Inquiry Confirmation, and Page Not Found are editable TinaCMS drafts. The last two are layout drafts for review alongside the existing form feedback and Astro fallback. The HTML prototype’s theme switch and automatic section jump menus require controls outside the current content settings.
+- The Castor Spell, Sundae N Co, and Hard Hat case studies are draft previews in the separate review worktree on port 4322. The main site’s Work page contains no named client stories. Public case studies, visuals, and performance claims require clearance.
+- Verified 13 local visitor routes at 1,440 px and 390 px, including the service links, Sitemap, FAQ, and Contact-to-inquiry path. Opened all seven main draft previews and three client draft previews. Checked that the static build excludes these drafts and preserves the existing contact and newsletter form names. Astro diagnostics passed.
+- Pending DALAYON review includes public service names and scope, corporate statements, team and hiring copy, policy and terms, client story permission, and the monitored inquiry inbox. The work is local and unpublished.
+
+### 2026-12-15 — Set both footer rows to full width
+
+- Set **Footer → Main footer** and **Footer → Policies and links** to **Full width with gutters** using their existing Layout settings.
+- Verified that both rows align with the header gutters on Home and Services at 1,440 px, 768 px, and 390 px. The footer’s discovery link still points to /book/. The update is local and unpublished.
+
+### 2026-12-15 — Apply the DALAYON wireframe and set full-width layouts
+
+- Applied the wireframe’s Home, Services, Our Work, and About content, shared navigation, and palette to the main checkout from the review worktree. Discovery uses the existing /book/ route. The named case study is available in the separate review worktree pending client permission.
+- Set Header → Main header → Appearance → Width to **Full** and Homepage → Hero → Layout → Section width to **Full width with gutters**. The content uses existing TinaCMS sections, blocks, and settings.
+- Restarted the [main local preview](http://localhost:4321/) so Astro picked up the updated standalone pages. Checked the full-width header and hero with matching gutters at 1,440 px, 768 px, and 390 px, the mobile menu, Services-to-Discovery navigation, About, Our Work, and the [TinaCMS homepage preview](http://localhost:4321/_cms/home). The static build and Astro diagnostics passed.
+- Pending review covers service names and scope, corporate copy, publication permission for a case study, and the monitored inquiry inbox and privacy notice. The work is local and unpublished.
+
 ### 2026-12-15 — Add Link styling to editorial buttons
 
 - Navigation buttons in Hero, Slideshow, Rich text, Image with text, Multicolumn, Multirow, and Video support **Primary**, **Secondary**, and **Link** with the existing destination controls. The Hero’s second button has its own style. **Link** displays underlined text. Contact and Email signup also support the style and keep their submit actions.
@@ -812,8 +857,8 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Next developer session
 
-- [ ] Replace the homepage slideshow’s test copy and add DALAYON’s approved inquiry email.
-- [ ] Review visibility for **Example blog post**, which is currently published with sample copy, and **Services**, which is linked from the main navigation and has an empty template.
+- [ ] Confirm the monitored inquiry inbox and privacy notice for the homepage contact form.
+- [ ] Approve the Services and About copy and review the Blog index before publication.
 - [ ] Add one approved case study with a cover image, useful alt text, and the project outcome. Check its card, detail page, and mobile layout.
 - [ ] Review the working tree, run the type check and production build, then commit and push the approved changes.
 - [ ] Rebuild with the intended Netlify origin, then test the sitemap and the visitor path from the homepage through the case study to Contact in the next hosted preview.

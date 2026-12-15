@@ -1,21 +1,188 @@
 {
   "title": "About",
-  "draft": true,
+  "draft": false,
   "showInNavigation": false,
+  "seo": {
+    "description": "Meet DALAYON, a Shopify development and optimization team that supports merchants through launch and ongoing improvements."
+  },
   "sections": [
     {
+      "_template": "hero",
+      "eyebrow": "About DALAYON\n",
+      "heading": "Built with purpose.  \n*Driven by continuity.*\n",
+      "body": "We’re a Shopify development and optimization team. We build and rebuild stores, make the buying journey easier, and help merchant teams manage day-to-day changes and campaigns.\n",
+      "buttonLabel": "Discuss your project",
+      "primaryHref": "/contact/",
+      "buttons": {
+        "secondaryLabel": "Explore services",
+        "secondaryHref": "/services/",
+        "secondaryStyle": "secondary"
+      },
+      "layout": {
+        "headingSize": "large",
+        "mobileHeadingSize": "large",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy",
+        "sectionWidth": "full"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
+      "_template": "text",
       "blocks": [
         {
-          "heading": "About DALAYON\n",
-          "_template": "heading"
+          "_template": "heading",
+          "heading": "Who we are\n"
         },
         {
-          "text": "Add the approved company introduction here.\n",
-          "_template": "text"
+          "_template": "text",
+          "text": "DALAYON is a Shopify development and optimization team. We support the people who run the store, from an initial rebuild to recurring campaigns and storefront improvements.\n"
         }
       ],
-      "heading": "About DALAYON\n",
-      "_template": "text"
+      "layout": {
+        "contentGap": "regular",
+        "topSpacing": "compact",
+        "bottomSpacing": "compact"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Our story\n",
+      "body": "Dalayon means “continue” in Hiligaynon. The name reflects how we work with merchants, from the first build through the improvements that follow launch.\n",
+      "columns": [
+        {
+          "heading": "May 2025\n",
+          "body": "Early business registration records identify Dalayon Web Development Services as the sole proprietorship behind the Shopify development work.\n"
+        },
+        {
+          "heading": "October 2026\n",
+          "body": "Dalayon Continuum OPC was incorporated in the Philippines as a One Person Corporation.\n"
+        }
+      ],
+      "layout": {
+        "desktopColumns": "2",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Core values\n",
+      "body": "We work with founders, ecommerce leads, and marketing teams to make their storefronts easier to buy from and easier to manage. [See our delivery process](/process/).\n",
+      "columns": [
+        {
+          "heading": "Start with the store\n",
+          "body": "We use discovery to understand your goals, where shoppers get stuck, and what your team needs to manage. Then we agree what to change and how to judge whether it helped.\n"
+        },
+        {
+          "heading": "Check the buying journey\n",
+          "body": "We review changes in a preview and check the affected product options, cart, and checkout entry on mobile and desktop. After an approved release, we recheck the live buying journey.\n"
+        },
+        {
+          "heading": "Hand over what your team needs\n",
+          "body": "We build features merchants can edit where possible. We document what changed and how we checked it, and agree on guides or walkthroughs for the people who will run the store.\n"
+        }
+      ],
+      "layout": {
+        "desktopColumns": "3",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "bordered",
+        "columnGap": 20,
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "surface"
+      }
+    },
+    {
+      "_template": "multicolumn",
+      "heading": "Mission and vision (draft for approval)\n",
+      "columns": [
+        {
+          "heading": "Mission\n",
+          "body": "Make Shopify stores easier to buy from and easier for merchant teams to manage.\n"
+        },
+        {
+          "heading": "Vision\n",
+          "body": "Be the Shopify partner growing ecommerce teams can rely on from the first build through ongoing improvements.\n"
+        }
+      ],
+      "layout": {
+        "desktopColumns": "2",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnAppearance": "bordered"
+      },
+      "hidden": true
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Our team\n"
+        },
+        {
+          "_template": "text",
+          "text": "Our work brings together design, development, CRO and reporting, and operations. Each stage has an agreed reviewer and release owner.\n"
+        },
+        {
+          "_template": "button",
+          "label": "See our process",
+          "href": "/process/",
+          "buttonStyle": "link"
+        }
+      ],
+      "layout": {
+        "contentGap": "regular",
+        "topSpacing": "compact",
+        "bottomSpacing": "compact"
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Ready for your next step?\n"
+        },
+        {
+          "_template": "text",
+          "text": "On a discovery call, we’ll talk through your goals, past work, and where your team needs support.\n"
+        },
+        {
+          "_template": "button",
+          "label": "Book a Discovery Call",
+          "href": "/book/"
+        },
+        {
+          "_template": "button",
+          "label": "View all pages",
+          "href": "/sitemap/",
+          "buttonStyle": "secondary"
+        }
+      ],
+      "layout": {
+        "alignment": "center",
+        "headingSize": "medium",
+        "topSpacing": "roomy",
+        "bottomSpacing": "roomy"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
     }
   ]
 }
