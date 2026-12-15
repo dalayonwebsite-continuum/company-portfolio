@@ -60,16 +60,28 @@
       "_template": "work"
     },
     {
-      "_template": "text",
       "blocks": [
         {
-          "_template": "button",
           "label": "Book a meeting",
           "href": "/book/",
-          "buttonStyle": "secondary"
+          "buttonStyle": "secondary",
+          "_template": "button"
+        },
+        {
+          "label": "asdasda",
+          "href": "#",
+          "buttonStyle": "secondary",
+          "_template": "button"
         }
       ],
-      "layout": { "bottomSpacing": "none" }
+      "layout": {
+        "bottomSpacing": "none"
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     },
     {
       "heading": "Contact\n",
@@ -200,6 +212,8 @@
       "buttonStyle": "plain",
       "heading": "Subscribe to our newsletter\n",
       "body": "Get our latest updates by email.\n",
+      "eyebrow": "",
+      "supportingText": "",
       "layout": {
         "newsletterGap": 16,
         "topSpacing": "custom",
