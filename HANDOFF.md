@@ -108,6 +108,16 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-17 — Match the bottom margin on every discovery CTA
+
+- Extended the homepage’s **80 px desktop** and **40 px mobile** bottom margins to the nine other **Ready for your next step?** sections on About, FAQ, Process, Services, the four Shopify service pages, and Work. Each section keeps its existing copy and links. Other Rich text sections retain their existing margin settings.
+- Verified all ten matching sections in the local visitor and saved previews at 1,200 and 390 px, plus the Margin controls in the Services and Work TinaCMS editors. The 15-page production build passed. The changes are local and unpublished.
+
+### 2026-12-17 — Add Rich text margins and space below the homepage CTA
+
+- Added **Margin** below **Padding** for Rich text, using the existing desktop and mobile top and bottom fields with pixel units. Blank desktop fields add 0 px. Blank mobile fields inherit the corresponding desktop value, and explicit 0 overrides it. Existing gaps between panels still apply.
+- Set **Desktop bottom** to 80 px and **Mobile bottom** to 40 px on the homepage’s **Ready for your next step?** section. Verified both values in the visitor homepage and saved preview, and checked that About and Services still use 0 px. In TinaCMS, verified the live gap, the blank and zero behavior, and restoration of both values without saving. Astro diagnostics and the 15-page production build passed. The changes are local and unpublished.
+
 ### 2026-12-16 — Apply the full homepage layout across pages
 
 - Applied the homepage’s inset Hero, wide pill navigation, Service cards, bordered content panels, and closing CTA treatment across 20 standalone page templates where those sections exist. Moved the existing Blog heading into its Hero and used Book’s existing page title for its Hero above the calendar. Existing copy, links, section order, forms, and visibility stayed intact. The custom 404 keeps its existing content and HTTP status.

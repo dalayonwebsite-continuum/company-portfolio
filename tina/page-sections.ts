@@ -124,6 +124,14 @@ const mediaGradientDirection: TinaField = {
 const marginFields = sectionMarginNames.map((name) =>
   numberInRange(name, sectionMarginControls[name].label, 0, sectionMarginMax, undefined, true));
 
+export function withSectionMargins(template: Template, source: 'layout' | 'spacing' = 'layout'): Template {
+  return {
+    ...template,
+    fields: template.fields.map((field) => field.name === source && field.type === 'object' && field.fields
+      ? { ...field, fields: [...field.fields, ...marginFields] } : field),
+  };
+}
+
 const heroItalicFontOptions = {
   default: 'Default for this Hero',
   ...Object.fromEntries(Object.entries(heroItalicFonts).map(([font, { label }]) => [font, label])),
@@ -220,7 +228,6 @@ const hero: Template = {
           ui: { format: (value) => value || 'center' },
         },
         ...heroLayout.fields,
-        ...marginFields,
       ],
     },
     {
@@ -968,7 +975,6 @@ const jumpLinks: Template = {
         ...jumpLinksLayout.fields,
         displayChoice('alignment', 'Desktop alignment', columnAlignments, 'left'),
         displayChoice('mobileAlignment', 'Mobile alignment', { default: 'Same as desktop', ...columnAlignments }, 'default'),
-        ...marginFields,
       ],
     },
     {
@@ -1091,7 +1097,7 @@ export const sectionsField = {
         hiddenField,
       ],
     };
-  })],
+  })].map((template) => withSectionMargins(template)),
 } satisfies NonNullable<Collection['fields']>[number];
 
 const standaloneLayout = layoutField((name) => name !== 'mediaWidth' && name !== 'buttonTextSize');
@@ -1115,8 +1121,8 @@ function listingSection(name: string, label: string, heading: string): Template 
 export const sitePageSectionsField = {
   ...sectionsField,
   templates: [
-    listingSection('listing', 'Project listing', 'Work'),
-    {
+    withSectionMargins(listingSection('listing', 'Project listing', 'Work')),
+    withSectionMargins({
       name: 'booking',
       label: 'Booking',
       fields: [
@@ -1126,7 +1132,7 @@ export const sitePageSectionsField = {
         standalonePanelLayout,
         hiddenField,
       ],
-    },
+    }),
     ...sectionsField.templates,
   ],
 } satisfies TinaField;
@@ -1135,12 +1141,12 @@ export function storySectionsField(label: string): TinaField {
   return {
     ...sectionsField,
     templates: [
-      {
+      withSectionMargins({
         name: 'story',
         label,
         fields: [layoutField((name) => ['sectionWidth', 'headingSize', 'textSize', 'topSpacing', 'bottomSpacing'].includes(name),
           'default', true), hiddenField],
-      },
+      }),
       ...sectionsField.templates,
     ],
     ui: {

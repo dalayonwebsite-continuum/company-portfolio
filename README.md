@@ -98,6 +98,8 @@ Open **Pages → Work** to edit the `/work/` index. Its **Project listing** sect
 
 Section and block editors group related fields under headings such as **Content**, **Image**, and **Links**. Lists such as **Slides**, **Images**, and **Footer blocks** appear first. Open a section’s **Padding** panel to set **Top**, **Bottom**, **Mobile top**, and **Mobile bottom**. Mobile follows the desktop value until you choose a mobile preset or **Custom**. Custom padding accepts 0–100 px.
 
+Open **Margin** below **Padding** on any page, article, header, or footer section to add space outside it. Enter 0–100 px for desktop and mobile top and bottom margins. Blank desktop fields add 0 px. Blank mobile fields follow desktop, and an explicit 0 overrides that value. The layout’s existing spacing between panels still applies.
+
 Open a section under **Sections**. In **Typography**, use **Use global default** where offered to inherit the site-wide setting. An explicit value applies to the selected section. Use **Mobile heading size**, **Mobile text size**, or **Mobile button text size** where available. **Same as desktop** keeps the existing responsive typography. Media uses the available width on small screens.
 
 For a navigation button, enter its label and choose a published page, site path, anchor, or HTTPS URL in the link field. Choose **Primary**, **Secondary**, or **Link** for the style. **Link** displays the label as underlined text. Contact form and Email signup buttons also support the style and submit their forms when clicked.
@@ -107,8 +109,6 @@ Open **Homepage → Template → Hero** to edit the heading and text under **Con
 Set **Hero → Layout → Frame** to **Inset panel** for the homepage’s rounded banner with page gutters. Choose **Default** for the full-bleed Hero. Use **Section width** to set the inset panel’s width and **Appearance** to choose its colors.
 
 Use **Hero → Typography → Italic heading font** to choose the typeface for words formatted as italic in **Content → Heading**. **Default for this Hero** uses the frame’s font treatment, including Instrument Serif on the homepage. **Use heading font** applies the site’s heading typeface to the italic words.
-
-Open the Hero’s **Margin** panel below **Padding** to set the space above and below the banner. Set **Desktop top**, **Desktop bottom**, **Mobile top**, and **Mobile bottom** in pixels from 0 to 100. Blank desktop values use 0 px. Blank mobile values follow desktop. Enter 0 to remove the margin on mobile.
 
 Hero images appear behind the text by default. Use **Layout → Media position** to choose **Below text** or a split layout. For a banner, set **Alignment**, **Position**, and **Height**. Choose **Adapt to image** to size the banner from the selected desktop or mobile image without cropping. The banner can grow if the text needs more room. With an image selected, use **Appearance → Media overlay** for a solid tint or gradient. The first section’s **Full screen** height includes the space used by the header and announcement bar. A Banner with no image displays as a text Hero.
 

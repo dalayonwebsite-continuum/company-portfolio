@@ -7,61 +7,70 @@
   },
   "sections": [
     {
-      "_template": "hero",
       "eyebrow": "Sitemap\n",
       "heading": "Find a page\n",
       "body": "Browse DALAYON’s services, work, and ways to get in touch.\n",
+      "supportingText": "",
       "layout": {
+        "frame": "inset",
+        "alignment": "left",
         "sectionWidth": "wide",
         "headingSize": "large",
         "mobileHeadingSize": "medium",
         "topSpacing": "default",
         "bottomSpacing": "default",
-        "frame": "inset",
-        "alignment": "left",
         "marginTop": 80,
         "mobileMarginTop": 40
       },
       "colors": {
         "background": "brand",
         "text": "onBrand"
-      }
+      },
+      "_template": "hero"
     },
     {
-      "_template": "multicolumn",
-      "heading": "Explore DALAYON\n",
       "columns": [
         {
           "heading": "Services\n",
-          "body": "- [All services](/services/)\n- [Shopify Builds & Rebuilds](/shopify-builds/)\n- [Ongoing Shopify Management](/shopify-management/)\n- [Shopify CRO & Storefront Performance](/shopify-cro/)\n- [Custom Shopify Features & Integrations](/shopify-features/)\n"
+          "body": "* [All services](/services/)\n* [Shopify Builds & Rebuilds](/shopify-builds/)\n* [Ongoing Shopify Management](/shopify-management/)\n* [Shopify CRO & Storefront Performance](/shopify-cro/)\n* [Custom Shopify Features & Integrations](/shopify-features/)\n",
+          "eyebrow": ""
         },
         {
           "heading": "Company\n",
-          "body": "- [Home](/)\n- [Our Work](/work/)\n- [Process](/process/)\n- [About](/about/)\n"
+          "body": "* [Home](/)\n* [Our Work](/work/)\n* [Process](/process/)\n* [About](/about/)\n",
+          "eyebrow": ""
         },
         {
           "heading": "Contact and help\n",
-          "body": "- [Contact](/contact/)\n- [Book a Discovery Call](/book/)\n- [FAQs](/faq/)\n"
+          "body": "* [Contact](/contact/)\n* [Book a Discovery Call](/book/)\n* [FAQs](/faq/)\n",
+          "eyebrow": ""
         }
       ],
+      "heading": "Explore DALAYON\n",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
       "layout": {
-        "topSpacing": "custom",
-        "bottomSpacing": "custom",
+        "frame": "panel",
         "desktopColumns": "3",
         "mobileColumns": "1",
         "columnAlignment": "left",
         "columnVerticalAlignment": "stretch",
-        "columnAppearance": "service",
         "columnGap": 16,
         "columnRowGap": 16,
-        "frame": "panel",
+        "columnAppearance": "service",
         "sectionWidth": "wide",
         "textSize": "small",
+        "buttonTextSize": "small",
         "contentGap": "regular",
+        "topSpacing": "custom",
         "topSpacingPixels": 24,
+        "bottomSpacing": "custom",
         "bottomSpacingPixels": 24,
-        "buttonTextSize": "small"
-      }
+        "marginBottom": 80,
+        "mobileMarginBottom": 40
+      },
+      "_template": "multicolumn"
     }
   ]
 }

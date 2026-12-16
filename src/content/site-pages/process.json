@@ -120,7 +120,9 @@
         "headingSize": "small",
         "textSize": "small",
         "buttonTextSize": "small",
-        "contentGap": "compact"
+        "contentGap": "compact",
+        "marginBottom": 80,
+        "mobileMarginBottom": 40
       },
       "colors": {
         "background": "brand",

@@ -3,7 +3,7 @@ import { copyText } from '../src/lib/rich-copy';
 import { isInquiryEmail } from '../src/lib/site-links';
 import { getSocialProfileLabel, getSocialProfileUrl, isSocialProfilePlaceholder } from '../src/lib/social-profiles';
 import { LinkDestination, validateLinkDestination } from './link-destination';
-import { hiddenField, layoutField } from './page-sections';
+import { hiddenField, layoutField, withSectionMargins } from './page-sections';
 import { copyDefault, richCopyField } from './rich-copy';
 import { colorField, paletteOptions } from './site-settings';
 import { SocialProfileUrlField } from './social-profile-url';
@@ -103,7 +103,7 @@ export const headerCollection = {
       name: 'sections',
       label: 'Sections',
       list: true,
-      templates: [
+      templates: ([
         {
           name: 'header',
           label: 'Main header',
@@ -162,7 +162,7 @@ export const headerCollection = {
             hiddenField,
           ],
         },
-      ],
+      ] satisfies Template[]).map((template) => withSectionMargins(template)),
     },
   ],
 } satisfies Collection;
@@ -231,7 +231,7 @@ export const footerCollection = {
       name: 'sections',
       label: 'Sections',
       list: true,
-      templates: [
+      templates: ([
         {
           name: 'footer',
           label: 'Main footer',
@@ -265,7 +265,7 @@ export const footerCollection = {
             hiddenField,
           ],
         },
-      ],
+      ] satisfies Template[]).map((template) => withSectionMargins(template, template.name === 'text' ? 'layout' : 'spacing')),
     },
   ],
 } satisfies Collection;

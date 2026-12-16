@@ -593,8 +593,12 @@ function editorSettingsGroup(panelPath: string, name: string, label: string, lea
   return { name: panelPath + '._' + name, label, type: 'object', component: 'group', fields: [], leadingFields, defaultOpen } satisfies AnyField;
 }
 
+function sectionSpacingSource(template: string) {
+  return template === 'footer' || template === 'utilities' ? 'spacing' : 'layout';
+}
+
 function sectionPaddingFields(fields: AnyField[], sectionPath: string, template: string) {
-  const paddingSource = template === 'footer' || template === 'utilities' ? 'spacing' : 'layout';
+  const paddingSource = sectionSpacingSource(template);
   const source = fields.find((field) => field.name === sectionPath + '.' + paddingSource);
   if (!source || !isSettingsGroup(source)) return fields;
 
@@ -612,7 +616,7 @@ function sectionPaddingFields(fields: AnyField[], sectionPath: string, template:
 function slideshowSettingsFields(fields: AnyField[], sectionPath: string) {
   const layout = fields.find((field) => field.name === sectionPath + '.layout');
   const navigation = fields.find((field) => field.name === sectionPath + '.playback');
-  const padding = fields.find((field) => field.name === sectionPath + '._padding');
+  const spacing = fields.filter((field) => field.name === sectionPath + '._padding' || field.name === sectionPath + '._margin');
   if (!layout || !navigation || !isSettingsGroup(layout) || !isSettingsGroup(navigation)) return fields;
 
   const typography = (field: AnyField) => sectionTypographyNames.includes(field.name);
@@ -621,8 +625,8 @@ function slideshowSettingsFields(fields: AnyField[], sectionPath: string) {
     { ...navigation, defaultOpen: true, fields: navigation.fields.map((field) => field.name === 'navigation'
       ? { ...field, component: SlideshowNavigation } : field) },
     { ...layout, fields: layout.fields.filter(typography) },
-    ...(padding ? [padding] : []),
-    ...fields.filter((field) => field !== layout && field !== navigation && field !== padding),
+    ...spacing,
+    ...fields.filter((field) => field !== layout && field !== navigation && !spacing.includes(field)),
   ];
 }
 
@@ -661,22 +665,23 @@ function appearanceSettings(fields: AnyField[], panelPath: string, announcement:
     editorSettingsGroup(panelPath, 'appearance', 'Appearance', appearance)];
 }
 
+const spacingSettingsOrder = ['_padding', '_margin'];
 const sectionSettingsOrder: Record<string, string[]> = {
-  hero: ['media', '_mobileMedia', '_content', 'buttons', 'layout', '_typography', 'colors', '_padding', '_margin'],
-  jumplinks: ['layout', '_typography', 'colors', '_padding', '_margin'],
+  hero: ['media', '_mobileMedia', '_content', 'buttons', 'layout', '_typography', 'colors', ...spacingSettingsOrder],
+  jumplinks: ['layout', '_typography', 'colors', ...spacingSettingsOrder],
   slide: ['_image', '_content', '_button', '_buttonColors', 'position', 'typography', 'colors', 'overlay'],
-  header: ['logo', 'menu', 'layout', '_typography', 'colors', '_padding'],
-  announcement: ['rotation', '_appearance', '_typography', '_padding'],
-  footer: ['_content', '_links', 'sectionWidth', 'contentGap', '_appearance', '_typography', '_padding'],
-  contact: ['_content', 'form', '_links', 'layout', '_typography', '_padding'],
-  newsletter: ['_content', 'signup', '_button', 'layout', '_typography', 'colors', '_padding'],
-  posts: ['blogCategoryFilter', '_content', 'layout', 'blogCard', '_typography', 'colors', '_padding'],
-  video: ['video', 'videoCaption', '_content', 'layout', '_typography', 'colors', '_padding'],
-  multicolumn: ['_content', 'eyebrowStyle', 'reviewContent', '_button', '_links', 'layout', 'cardAppearance', '_typography', 'colors', '_padding'],
-  work: ['projectCategoryFilter', '_content', 'layout', '_typography', '_padding'],
-  listing: ['projectCategoryFilter', '_content', 'layout', '_typography', '_padding'],
+  header: ['logo', 'menu', 'layout', '_typography', 'colors', ...spacingSettingsOrder],
+  announcement: ['rotation', '_appearance', '_typography', ...spacingSettingsOrder],
+  footer: ['_content', '_links', 'sectionWidth', 'contentGap', '_appearance', '_typography', ...spacingSettingsOrder],
+  contact: ['_content', 'form', '_links', 'layout', '_typography', ...spacingSettingsOrder],
+  newsletter: ['_content', 'signup', '_button', 'layout', '_typography', 'colors', ...spacingSettingsOrder],
+  posts: ['blogCategoryFilter', '_content', 'layout', 'blogCard', '_typography', 'colors', ...spacingSettingsOrder],
+  video: ['video', 'videoCaption', '_content', 'layout', '_typography', 'colors', ...spacingSettingsOrder],
+  multicolumn: ['_content', 'eyebrowStyle', 'reviewContent', '_button', '_links', 'layout', 'cardAppearance', '_typography', 'colors', ...spacingSettingsOrder],
+  work: ['projectCategoryFilter', '_content', 'layout', '_typography', ...spacingSettingsOrder],
+  listing: ['projectCategoryFilter', '_content', 'layout', '_typography', ...spacingSettingsOrder],
 };
-const defaultSettingsOrder = ['_image', 'video', '_content', 'eyebrowStyle', '_button', '_links', 'layout', '_typography', 'colors', '_padding'];
+const defaultSettingsOrder = ['_image', 'video', '_content', 'eyebrowStyle', '_button', '_links', 'layout', '_typography', 'colors', ...spacingSettingsOrder];
 
 function organizeEditorFields(fields: AnyField[], panelPath: string, template?: string) {
   const typographyNames = template === 'hero' ? [...sectionTypographyNames, 'italicHeadingFont'] : sectionTypographyNames;
@@ -686,12 +691,6 @@ function organizeEditorFields(fields: AnyField[], panelPath: string, template?: 
   }
   if (template === 'hero') {
     fields = splitSettingsGroup(fields, panelPath, 'media', 'mobileMedia', 'Mobile media', ['mobileImage']);
-  }
-  if (template === 'hero' || template === 'jumplinks') {
-    fields = splitSettingsGroup(fields, panelPath, 'layout', 'margin', 'Margin', sectionMarginNames, {
-      description: `Use 0 to ${sectionMarginMax} px. Blank desktop fields use 0 px. Blank mobile fields use the matching desktop value.`,
-      component: MarginInput,
-    });
   }
   if (template === 'slide') {
     fields = splitSettingsGroup(fields, panelPath, 'colors', 'buttonColors', 'Button colors',
@@ -856,6 +855,10 @@ export function withPageControls(form: Form) {
       if (section && sectionRoot && panelPath === sectionRoot) {
         fields = fields.filter(({ name, type, list }) => showSectionField(section, name.slice(sectionRoot.length + 1)) &&
           !(visualEditor && type === 'object' && list));
+        fields = splitSettingsGroup(fields, sectionRoot, sectionSpacingSource(section._template), 'margin', 'Margin', sectionMarginNames, {
+          description: `Use 0 to ${sectionMarginMax} px. Blank desktop fields use 0 px. Blank mobile fields use the matching desktop value.`,
+          component: MarginInput,
+        });
         fields = sectionPaddingFields(fields, sectionRoot, section._template);
         if (section._template === 'slideshow') fields = slideshowSettingsFields(fields, sectionRoot);
       }

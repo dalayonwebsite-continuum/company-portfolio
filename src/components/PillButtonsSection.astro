@@ -46,7 +46,6 @@ const styles = {
     --section-padding-top: 1.25rem;
     --section-padding-bottom: 0px;
     width: min(100% - 3rem, var(--section-width, 100%));
-    margin-block: var(--section-margin-top, 0px) var(--section-margin-bottom, 0px);
     color: var(--pill-section-text);
     background: var(--pill-section-background);
   }
@@ -55,11 +54,6 @@ const styles = {
   .section-jumps[data-alignment="right"] { --pill-alignment: end; }
 
   @media (max-width: 39.999rem) {
-    .section-jumps {
-      margin-block: var(--section-margin-top-mobile, var(--section-margin-top, 0px))
-        var(--section-margin-bottom-mobile, var(--section-margin-bottom, 0px));
-    }
-
     .section-jumps[data-mobile-alignment="left"] { --pill-alignment: start; }
     .section-jumps[data-mobile-alignment="center"] { --pill-alignment: center; }
     .section-jumps[data-mobile-alignment="right"] { --pill-alignment: end; }
