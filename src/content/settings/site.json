@@ -9,6 +9,10 @@
     "defaultMode": "light",
     "showToggle": true
   },
+  "breadcrumbs": {
+    "show": true,
+    "position": "aboveBanner"
+  },
   "colors": {
     "background": "#f8faf7",
     "text": "#10372e",

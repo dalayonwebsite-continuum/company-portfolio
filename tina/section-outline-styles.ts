@@ -146,6 +146,7 @@ div:has(> .dalayon-outline-slot) { opacity: 1 !important; transition: none !impo
 }
 .dalayon-editor-form :is(.py-5.px-4, .dalayon-settings-panel, .dalayon-panel-group-fields) > div > div > input:is([type="text"], [type="number"], [type="url"], [type="email"]),
 .dalayon-editor-form :is(.py-5.px-4, .dalayon-settings-panel, .dalayon-panel-group-fields) > div > div > div > select,
+.dalayon-editor-form .dalayon-margin-value > input,
 .dalayon-editor-form .dalayon-setting-row--stacked :is(select, input[type="text"]) {
   min-block-size: 32px;
   border-radius: 7px;
@@ -282,8 +283,17 @@ div:has(> .dalayon-outline-slot) { opacity: 1 !important; transition: none !impo
 .dalayon-padding-value { position: relative; }
 .dalayon-padding-value input { height: 32px; padding-inline: 7px 20px; font-size: 12px; }
 .dalayon-padding-value input::-webkit-inner-spin-button { appearance: none; }
-.dalayon-padding-value span { position: absolute; inset-inline-end: 7px; inset-block-start: 50%; translate: 0 -50%; font-size: .6875rem; pointer-events: none; }
+.dalayon-padding-value > span { position: absolute; inset-inline-end: 7px; inset-block-start: 50%; translate: 0 -50%; }
+:is(.dalayon-padding-value, .dalayon-margin-value) > span { font-size: .6875rem; pointer-events: none; }
 .dalayon-editor-form .dalayon-padding-field { margin: 0; padding-inline: 0; }
+
+.dalayon-margin-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  color: var(--settings-muted, #555e70);
+}
 
 .dalayon-setting-row { display: grid; gap: 5px; }
 .dalayon-setting-row--stacked { grid-template-columns: minmax(0, 1fr); }
@@ -324,6 +334,7 @@ div:has(> .dalayon-outline-slot) { opacity: 1 !important; transition: none !impo
   /* Tina's compact fields place their widget immediately after the label. */
   :where(div:has(> [data-section-settings-header]), .dalayon-section-settings-fields > div) > div:not(:has(> label > span)):has(
     > label[for] + input:is([type="text"], [type="number"], [type="url"], [type="email"]),
+    > label[for] + .dalayon-margin-value,
     > label[for] + div > select,
     > label[for] + div > div > [role="switch"],
     > label[for] + div > button > .swatch-inner

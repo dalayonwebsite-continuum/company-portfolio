@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { FieldMeta, FieldsBuilder, Input, Select, useCMS, type AnyField, type FieldRenderProps, type Form, type TinaCMS } from 'tinacms';
 import { contentPath, footerDocument, headerDocument, homeDocument, settingsDocument, templatePreviewPath } from '../src/lib/editor-pages';
 import { getHeroImagePosition } from '../src/lib/page-sections';
-import { normalizeSectionPadding, sectionPaddingMax, sectionPaddingNames, sectionTypographyNames } from '../src/lib/section-layout';
+import { normalizeSectionPadding, sectionMarginMax, sectionMarginNames, sectionPaddingMax, sectionPaddingNames, sectionTypographyNames } from '../src/lib/section-layout';
 import { sectionImagePath } from '../src/lib/section-media';
 import { editorTemplateUrl, navigateEditorPage, useEditorPages } from './editor-pages';
 import { getMobileEditorView, showMobileEditorView, watchMobileEditorView } from './mobile-editor-views';
@@ -22,7 +22,7 @@ const pageGroupIslands = {
   Footer: ['footer-group'],
 };
 const globalSettingsIcons: Partial<Record<string, OutlineIconName>> = {
-  brand: 'image', seo: 'document', removedArticleCategories: 'article', colors: 'icon',
+  brand: 'image', seo: 'document', removedArticleCategories: 'article', breadcrumbs: 'link', colors: 'icon',
   typography: 'text', layout: 'rows', buttons: 'button', navigation: 'mail',
 };
 
@@ -421,7 +421,7 @@ function isWithin(path: string | null | undefined, parent: string) {
 }
 
 function sectionPanelPath(path?: string | null) {
-  return path?.match(/^sections\.\d+(?:\.[^.]+\.\d+)*(?=\.|$)/)?.[0] ?? null;
+  return path?.match(/^sections\.\d+(?:\.reviewContent(?=\.columns\.\d+))?(?:\.[^.]+\.\d+)*(?=\.|$)/)?.[0] ?? null;
 }
 
 function editorFieldPath(form: Form, path: string | null = null) {
@@ -460,7 +460,8 @@ function EditorBreadcrumbs({ form, fieldName, pageName, select }: {
     if (category) trail.push({ path: category.name, label: typeof category.label === 'string' ? category.label : category.name });
   } else if (itemPath) {
     const parts = itemPath.split('.');
-    for (let depth = 2; depth <= parts.length; depth += 2) {
+    for (let depth = 2; depth <= parts.length; depth++) {
+      if (!/^\d+$/.test(parts[depth - 1])) continue;
       const path = parts.slice(0, depth).join('.');
       const label = outlineItemLabel(form, path);
       if (label) trail.push({ path, label });
@@ -633,13 +634,17 @@ function orderSettings(fields: AnyField[], order: string[]) {
   return [...fields].sort((a, b) => rank(a) - rank(b));
 }
 
-function splitSettingsGroup(fields: AnyField[], panelPath: string, source: string, name: string, label: string, names: string[]) {
+function splitSettingsGroup(fields: AnyField[], panelPath: string, source: string, name: string, label: string,
+  names: readonly string[], options?: { description: string; component: AnyField['component'] }) {
   return fields.flatMap((field) => {
     if (field.name !== panelPath + '.' + source || !isSettingsGroup(field)) return [field];
     const moved = field.fields.filter((child) => names.includes(child.name));
     if (!moved.length) return [field];
     const remaining = field.fields.filter((child) => !moved.includes(child));
-    const group = editorSettingsGroup(panelPath, name, label, moved.map((child) => ({ ...child, name: field.name + '.' + child.name })));
+    const controls = moved.map((child) => ({
+      ...child, name: field.name + '.' + child.name, component: options?.component ?? child.component,
+    }));
+    const group = { ...editorSettingsGroup(panelPath, name, label, controls), description: options?.description };
     return [...(remaining.length ? [{ ...field, fields: remaining }] : []), group];
   });
 }
@@ -657,7 +662,8 @@ function appearanceSettings(fields: AnyField[], panelPath: string, announcement:
 }
 
 const sectionSettingsOrder: Record<string, string[]> = {
-  hero: ['media', '_mobileMedia', '_content', 'buttons', 'layout', '_typography', 'colors', '_padding'],
+  hero: ['media', '_mobileMedia', '_content', 'buttons', 'layout', '_typography', 'colors', '_padding', '_margin'],
+  jumplinks: ['layout', '_typography', 'colors', '_padding', '_margin'],
   slide: ['_image', '_content', '_button', '_buttonColors', 'position', 'typography', 'colors', 'overlay'],
   header: ['logo', 'menu', 'layout', '_typography', 'colors', '_padding'],
   announcement: ['rotation', '_appearance', '_typography', '_padding'],
@@ -666,18 +672,26 @@ const sectionSettingsOrder: Record<string, string[]> = {
   newsletter: ['_content', 'signup', '_button', 'layout', '_typography', 'colors', '_padding'],
   posts: ['blogCategoryFilter', '_content', 'layout', 'blogCard', '_typography', 'colors', '_padding'],
   video: ['video', 'videoCaption', '_content', 'layout', '_typography', 'colors', '_padding'],
+  multicolumn: ['_content', 'eyebrowStyle', 'reviewContent', '_button', '_links', 'layout', 'cardAppearance', '_typography', 'colors', '_padding'],
   work: ['projectCategoryFilter', '_content', 'layout', '_typography', '_padding'],
   listing: ['projectCategoryFilter', '_content', 'layout', '_typography', '_padding'],
 };
-const defaultSettingsOrder = ['_image', 'video', '_content', '_button', '_links', 'layout', '_typography', 'colors', '_padding'];
+const defaultSettingsOrder = ['_image', 'video', '_content', 'eyebrowStyle', '_button', '_links', 'layout', '_typography', 'colors', '_padding'];
 
 function organizeEditorFields(fields: AnyField[], panelPath: string, template?: string) {
-  fields = splitSettingsGroup(fields, panelPath, 'layout', 'typography', 'Typography', sectionTypographyNames);
+  const typographyNames = template === 'hero' ? [...sectionTypographyNames, 'italicHeadingFont'] : sectionTypographyNames;
+  fields = splitSettingsGroup(fields, panelPath, 'layout', 'typography', 'Typography', typographyNames);
   if (template === 'video') {
     fields = fields.map((field) => field.name === panelPath + '.video' ? { ...field, defaultOpen: true } : field);
   }
   if (template === 'hero') {
     fields = splitSettingsGroup(fields, panelPath, 'media', 'mobileMedia', 'Mobile media', ['mobileImage']);
+  }
+  if (template === 'hero' || template === 'jumplinks') {
+    fields = splitSettingsGroup(fields, panelPath, 'layout', 'margin', 'Margin', sectionMarginNames, {
+      description: `Use 0 to ${sectionMarginMax} px. Blank desktop fields use 0 px. Blank mobile fields use the matching desktop value.`,
+      component: MarginInput,
+    });
   }
   if (template === 'slide') {
     fields = splitSettingsGroup(fields, panelPath, 'colors', 'buttonColors', 'Button colors',
@@ -696,7 +710,7 @@ function organizeEditorFields(fields: AnyField[], panelPath: string, template?: 
         'mobileRowAlignment', 'rowVerticalAlignment', 'rowGap', 'rowMediaGap',
         'newsletterLayout', 'newsletterAlignment', 'mobileNewsletterAlignment', 'newsletterGap',
         'marqueeDirection', 'marqueeSpeed', 'marqueeGap', 'showMarqueeHeading', 'openFirstQuestion', 'showQuestionBorders',
-        'imagePosition', 'mobileImagePosition', 'direction', 'alignment', 'mobileAlignment', 'imageRatio', 'columnContentGap', 'horizontalPosition',
+        'imagePosition', 'mobileImagePosition', 'direction', 'fullWidthButtonsMobile', 'alignment', 'mobileAlignment', 'imageRatio', 'columnContentGap', 'horizontalPosition',
         'verticalPosition', 'mediaWidth', 'contentGap', 'sectionWidth', 'minimumHeight']) } : field);
 
   const priorityLists = ['slides', 'messages', 'photos', 'blocks', 'marqueeBlocks', 'questions', 'columns', 'rows'];
@@ -721,6 +735,20 @@ function organizeEditorFields(fields: AnyField[], panelPath: string, template?: 
   const settings = [...grouped, ...remaining.filter((field) => field !== visibility)];
   const order = sectionSettingsOrder[template === 'utilities' ? 'footer' : template ?? ''] ?? defaultSettingsOrder;
   return [...lists, ...(template === 'slideshow' ? settings : orderSettings(settings, order)), ...(visibility ? [visibility] : [])];
+}
+
+function MarginInput({ field, input, meta, tinaForm }: FieldRenderProps<number | undefined, HTMLInputElement> & {
+  field: AnyField; tinaForm: Form;
+}) {
+  return (
+    <FieldMeta name={input.name} label={field.label} field={field} error={meta.error} tinaForm={tinaForm}>
+      <div className="dalayon-margin-value">
+        <Input {...input} id={input.name} type="number" value={input.value ?? ''} min={0} max={sectionMarginMax} step={1}
+          onChange={({ currentTarget }) => input.onChange(currentTarget.value === '' ? undefined : currentTarget.valueAsNumber)} />
+        <span aria-hidden="true">px</span>
+      </div>
+    </FieldMeta>
+  );
 }
 
 function PaddingRange({ field, input }: FieldRenderProps<number, HTMLInputElement> & { field: AnyField }) {
@@ -1152,8 +1180,9 @@ function SettingsHeader({ tinaForm, field }: { tinaForm: Form; field: AnyField }
     <div ref={header} data-section-settings-header="" className="dalayon-settings-header">
       <OutlineIcon name={icon} />
       <h2 id={titleId} title={name}>{name}</h2>
-      {visualEditor && panelPath && <button type="button" data-dalayon-settings-actions="" aria-label="Settings actions" title="Settings actions"
-        onClick={(event) => toggleSelectedOutlineActions(event.currentTarget)}>⋯</button>}
+      {visualEditor && panelPath && !panelPath.includes('.reviewContent.columns.') &&
+        <button type="button" data-dalayon-settings-actions="" aria-label="Settings actions" title="Settings actions"
+          onClick={(event) => toggleSelectedOutlineActions(event.currentTarget)}>⋯</button>}
       <button type="button" aria-label="Close settings" title="Close settings" onClick={() => {
         const selected = document.querySelector<HTMLButtonElement>('.dalayon-outline-edit[aria-current="true"]');
         cms.dispatch({ type: 'forms:set-active-field-name', value: { formId: tinaForm.id, fieldName: '' } });

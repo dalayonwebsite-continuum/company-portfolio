@@ -1,4 +1,4 @@
-import type { SectionLayout } from './section-layout';
+import type { EyebrowStyle, SectionLayout } from './section-layout';
 import type { SectionPhotoData } from './section-media';
 import type { SectionVideo } from './video-media';
 import { copyText, type RichCopy } from './rich-copy';
@@ -42,6 +42,7 @@ export type SlideshowSlide = SectionPhotoData & {
 export type RichTextBlock = SectionType & {
   heading?: RichCopy;
   text?: RichCopy;
+  eyebrowStyle?: EyebrowStyle | null;
   label?: string | null;
   href?: string | null;
   buttonStyle?: string | null;
@@ -57,12 +58,24 @@ export type ContentCard = SectionPhotoData & {
 };
 
 export type MulticolumnCard = ContentCard & {
+  eyebrow?: RichCopy;
   layout?: (SectionLayout & {
     alignment?: string | null;
     mobileAlignment?: string | null;
     imageRatio?: string | null;
     columnContentGap?: number | null;
   }) | null;
+};
+
+export const multicolumnCardAppearanceMax = 100;
+
+export type MulticolumnCardAppearance = {
+  padding?: number | null;
+  cornerRadius?: number | null;
+  background?: string | null;
+  customBackground?: string | null;
+  border?: string | null;
+  customBorder?: string | null;
 };
 
 export type MultirowCard = ContentCard & {
@@ -97,6 +110,13 @@ export type PageSection = SectionType & SectionPhotoData & {
   marqueeItems?: ReadonlyArray<(SectionPhotoData & { text?: RichCopy }) | null> | null;
   questions?: ReadonlyArray<{ question?: string | null; answer?: RichCopy; hidden?: boolean | null } | null> | null;
   columns?: ReadonlyArray<MulticolumnCard | null> | null;
+  reviewContent?: {
+    enabled?: boolean | null;
+    heading?: RichCopy;
+    body?: RichCopy;
+    columns?: ReadonlyArray<MulticolumnCard | null> | null;
+  } | null;
+  cardAppearance?: MulticolumnCardAppearance | null;
   rows?: ReadonlyArray<MultirowCard | null> | null;
   video?: SectionVideo | null;
   videoCaption?: { text?: RichCopy; buttonLabel?: string | null; primaryHref?: string | null; buttonStyle?: string | null } | null;
@@ -128,11 +148,15 @@ export type PageSection = SectionType & SectionPhotoData & {
   heading?: RichCopy;
   body?: RichCopy;
   eyebrow?: RichCopy;
+  eyebrowStyle?: EyebrowStyle | null;
   supportingText?: RichCopy;
   layout?: (SectionLayout & {
+    italicHeadingFont?: string | null;
+    frame?: string | null;
     imagePosition?: string | null;
     mobileImagePosition?: string | null;
     direction?: string | null;
+    fullWidthButtonsMobile?: boolean | null;
     alignment?: string | null;
     mobileAlignment?: string | null;
     minimumHeight?: string | null;
@@ -196,6 +220,10 @@ export type PageSection = SectionType & SectionPhotoData & {
     text?: string | null;
     customBackground?: string | null;
     customText?: string | null;
+    pillBackground?: string | null;
+    customPillBackground?: string | null;
+    pillBorder?: string | null;
+    customPillBorder?: string | null;
     overlay?: MediaOverlay | null;
   } | null;
   photos?: ReadonlyArray<SectionPhotoData | null> | null;

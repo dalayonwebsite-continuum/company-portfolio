@@ -3,31 +3,36 @@
     {
       "messages": [
         {
-          "text": "Announcement text 1"
-        },
-        {
-          "text": "Announcement text 2"
-        },
-        {
-          "text": "Announcement text 3"
+          "text": "INTERNAL DESIGN PROTOTYPE · For Maria, JM & Bryan · Not approved for public release"
         }
       ],
       "layout": {
-        "headerWidth": "full"
+        "headerWidth": "full",
+        "topSpacing": "custom",
+        "topSpacingPixels": 10,
+        "bottomSpacing": "custom",
+        "bottomSpacingPixels": 10
+      },
+      "colors": {
+        "customBackground": "#b5e781",
+        "customText": "#10372e"
       },
       "rotation": {
         "display": "slider",
-        "columns": "3",
-        "autoRotate": true,
         "hideArrows": true
       },
-      "hidden": true,
+      "previewOnly": true,
       "_template": "announcement"
     },
     {
       "layout": {
         "headerWidth": "full",
         "height": "standard",
+        "textSize": "small",
+        "topSpacing": "custom",
+        "topSpacingPixels": 14,
+        "bottomSpacing": "custom",
+        "bottomSpacingPixels": 14,
         "sticky": true,
         "border": "line"
       },

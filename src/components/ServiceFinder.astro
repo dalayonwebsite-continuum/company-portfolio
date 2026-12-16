@@ -1,6 +1,7 @@
 ---
 import { getSectionType, type PageTemplate } from '../lib/page-sections';
 import { copyText } from '../lib/rich-copy';
+import { getSectionStyles } from '../lib/section-layout';
 import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
 
 interface Props {
@@ -33,7 +34,8 @@ const first = options[0];
 ---
 
 {first && options.length > 1 && (
-  <section class="section page-section finder-section" id="find-your-solution" tabindex="-1" aria-labelledby="finder-heading">
+  <section class="section page-section section--panel finder-section" style={getSectionStyles({ sectionWidth: 'wide' })}
+    id="find-your-solution" tabindex="-1" aria-labelledby="finder-heading">
     <dalayon-service-finder class="finder">
       <h2 id="finder-heading">Find your solution</h2>
       <label for="service-need">What would you like help with?</label>
@@ -73,11 +75,8 @@ const first = options[0];
   .finder {
     display: grid;
     gap: 0.75rem;
-    padding: clamp(1.25rem, 4vw, 2rem);
-    border: 1px solid var(--site-color-border);
-    border-radius: 1rem;
-    background: var(--site-dark-panel-background, var(--site-color-surface));
   }
+  .finder h2 { font-size: calc(clamp(1.5rem, 4vw, 2rem) * var(--site-heading-scale)); }
   .finder h2,
   .finder__result { margin: 0; }
   .finder label { font-weight: 600; }

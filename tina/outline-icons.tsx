@@ -24,7 +24,7 @@ export type OutlineIconName = keyof typeof shapes;
 
 const sectionIcons = new Map<string, OutlineIconName>([
   ['posts', 'article'], ['story', 'article'], ['text', 'document'],
-  ['contact', 'mail'], ['newsletter', 'mail'],
+  ['contact', 'mail'], ['newsletter', 'mail'], ['jumplinks', 'link'],
 ]);
 
 const blockIcons = new Map<string, OutlineIconName>([

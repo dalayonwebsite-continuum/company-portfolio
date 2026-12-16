@@ -17,9 +17,13 @@
       "layout": {
         "headingSize": "large",
         "mobileHeadingSize": "medium",
-        "topSpacing": "roomy",
-        "bottomSpacing": "roomy",
-        "sectionWidth": "full"
+        "topSpacing": "default",
+        "bottomSpacing": "default",
+        "sectionWidth": "wide",
+        "frame": "inset",
+        "alignment": "left",
+        "marginTop": 80,
+        "mobileMarginTop": 40
       },
       "buttonLabel": "Discuss your project",
       "primaryHref": "/contact/",
@@ -30,13 +34,23 @@
       }
     },
     {
+      "_template": "jumplinks",
+      "layout": {
+        "sectionWidth": "wide"
+      }
+    },
+    {
       "_template": "text",
       "layout": {
-        "topSpacing": "roomy",
-        "bottomSpacing": "roomy"
-      },
-      "colors": {
-        "background": "surface"
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "frame": "panel",
+        "sectionWidth": "wide",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
       },
       "blocks": [
         {
@@ -59,7 +73,18 @@
     },
     {
       "_template": "listing",
-      "heading": "Case studies"
+      "heading": "Case studies",
+      "layout": {
+        "frame": "panel",
+        "sectionWidth": "wide",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
     },
     {
       "_template": "multicolumn",
@@ -68,7 +93,18 @@
         "desktopColumns": "3",
         "mobileColumns": "1",
         "columnAlignment": "left",
-        "columnAppearance": "bordered"
+        "columnAppearance": "service",
+        "frame": "panel",
+        "sectionWidth": "wide",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24,
+        "buttonTextSize": "small",
+        "columnGap": 16,
+        "columnRowGap": 16
       },
       "columns": [
         {
@@ -92,7 +128,18 @@
         "desktopColumns": "4",
         "mobileColumns": "1",
         "columnAlignment": "left",
-        "columnAppearance": "bordered"
+        "columnAppearance": "service",
+        "frame": "panel",
+        "sectionWidth": "wide",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24,
+        "buttonTextSize": "small",
+        "columnGap": 16,
+        "columnRowGap": 16
       },
       "columns": [
         {
@@ -152,6 +199,17 @@
       "colors": {
         "background": "brand",
         "text": "onBrand"
+      },
+      "layout": {
+        "frame": "inset",
+        "direction": "buttonRow",
+        "fullWidthButtonsMobile": true,
+        "alignment": "center",
+        "sectionWidth": "wide",
+        "headingSize": "small",
+        "textSize": "small",
+        "buttonTextSize": "small",
+        "contentGap": "compact"
       }
     }
   ]

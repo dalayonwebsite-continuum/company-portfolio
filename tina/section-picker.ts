@@ -4,6 +4,7 @@ import { copyDefault } from './rich-copy';
 const sections = {
   hero: ['Banners', 'Introduce the page with a heading, image, and link.'],
   slideshow: ['Banners', 'Show several image banners with separate mobile images.'],
+  jumplinks: ['Navigation', 'Automatically link to visible section headings on this page.'],
   marquee: ['Text', 'Scroll text, icons, or logos across the page.'],
   text: ['Text', 'Combine headings, rich text, and buttons.'],
   faq: ['Text', 'Show expandable questions and answers.'],

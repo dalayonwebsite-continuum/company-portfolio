@@ -17,7 +17,7 @@ const preview = Astro.url.searchParams.has('standalone') ? undefined : await get
 {preview ? (
   <PagePreview page={preview.data.page} chrome={preview.data} settings={preview.settings} scope={scope}>
     <TinaIsland name="home" wrapper={islands.home.wrapper} params={scope} primary={group === 'template'}>
-      <HomeSections data={preview.data.page} settings={preview.settings} preview />
+      <HomeSections data={preview.data.page} settings={preview.settings} breadcrumbLabel="Homepage" preview />
     </TinaIsland>
   </PagePreview>
 ) : <StandalonePreview kind="home" />}

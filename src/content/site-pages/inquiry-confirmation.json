@@ -15,11 +15,15 @@
       "primaryHref": "/",
       "buttonStyle": "primary",
       "layout": {
-        "sectionWidth": "full",
+        "sectionWidth": "wide",
         "headingSize": "large",
         "mobileHeadingSize": "medium",
-        "topSpacing": "roomy",
-        "bottomSpacing": "roomy"
+        "topSpacing": "default",
+        "bottomSpacing": "default",
+        "frame": "inset",
+        "alignment": "left",
+        "marginTop": 80,
+        "mobileMarginTop": 40
       },
       "colors": {
         "background": "brand",
@@ -45,10 +49,19 @@
         }
       ],
       "layout": {
-        "headingSize": "medium",
-        "topSpacing": "roomy",
-        "bottomSpacing": "roomy",
-        "contentGap": "regular"
+        "frame": "inset",
+        "direction": "buttonRow",
+        "fullWidthButtonsMobile": true,
+        "alignment": "center",
+        "sectionWidth": "wide",
+        "headingSize": "small",
+        "textSize": "small",
+        "buttonTextSize": "small",
+        "contentGap": "compact"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
       }
     }
   ]

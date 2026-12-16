@@ -7,11 +7,38 @@
   },
   "sections": [
     {
+      "_template": "hero",
+      "heading": "Book a Meeting",
+      "layout": {
+        "frame": "inset",
+        "alignment": "left",
+        "sectionWidth": "wide",
+        "topSpacing": "default",
+        "marginTop": 80,
+        "mobileMarginTop": 40,
+        "headingSize": "large"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
       "_template": "booking",
       "heading": "Discovery Call",
       "body": "Choose an available time for a 30-minute discovery call. We’ll review your request and email you a Google Meet invitation once we confirm it.\n",
       "bookingUrl": "https://cal.com/dalayon-website-ajhz1u/30min",
-      "layout": { "topSpacing": "none" }
+      "layout": {
+        "topSpacing": "custom",
+        "frame": "panel",
+        "sectionWidth": "wide",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
     }
   ]
 }

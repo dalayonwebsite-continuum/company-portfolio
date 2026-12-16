@@ -3,6 +3,8 @@ import { glob } from 'astro/loaders';
 import { z } from 'astro/zod';
 import { buttonStyles } from './lib/button-style';
 import { galleryImageRatios, galleryLayouts } from './lib/gallery-layout';
+import { multicolumnCardAppearanceMax } from './lib/page-sections';
+import { eyebrowFontSizeRange } from './lib/section-layout';
 import { isSitePageSlug } from './lib/site-page-slug';
 
 const buttonStyle = z.enum(buttonStyles).nullish();
@@ -19,6 +21,14 @@ const mediaOverlay = z.object({
   color: z.string().nullish(),
   opacity: z.number().nullish(),
   direction: z.enum(['up', 'down']).nullish(),
+});
+
+const sectionColors = z.object({
+  background: z.string().nullish(),
+  text: z.string().nullish(),
+  customBackground: z.string().nullish(),
+  customText: z.string().nullish(),
+  overlay: mediaOverlay.nullish(),
 });
 
 const horizontalAlignment = z.enum(['default', 'left', 'center', 'right']).nullish();
@@ -44,8 +54,14 @@ const sectionLayout = sectionTypography.extend({
   mobileBottomSpacing: z.string().nullish(),
   mobileTopSpacingPixels: z.number().nullish(),
   mobileBottomSpacingPixels: z.number().nullish(),
+  marginTop: z.number().nullish(),
+  marginBottom: z.number().nullish(),
+  mobileMarginTop: z.number().nullish(),
+  mobileMarginBottom: z.number().nullish(),
   contentGap: z.string().nullish(),
   mediaWidth: z.string().nullish(),
+  italicHeadingFont: z.string().nullish(),
+  frame: z.enum(['default', 'inset', 'panel']).nullish(),
   imagePosition: z.enum(['stacked', 'left', 'right', 'banner']).nullish(),
   alignment: z.enum(['left', 'center']).nullish(),
   minimumHeight: z.enum(['auto', 'adapt', 'short', 'medium', 'tall', 'full']).nullish(),
@@ -89,7 +105,7 @@ const sectionLayout = sectionTypography.extend({
   openFirstQuestion: z.boolean().nullish(),
   showQuestionBorders: z.boolean().nullish(),
   showColumnHeading: z.boolean().nullish(),
-  columnAppearance: z.enum(['plain', 'bordered']).nullish(),
+  columnAppearance: z.enum(['plain', 'bordered', 'service']).nullish(),
   columnAlignment: horizontalAlignment,
   mobileColumnAlignment: horizontalAlignment,
   columnVerticalAlignment: z.enum(['top', 'center', 'bottom', 'stretch']).nullish(),
@@ -107,6 +123,7 @@ const contentCard = photo.extend({
 });
 
 const multicolumnCard = contentCard.extend({
+  eyebrow: z.string().nullish(),
   layout: sectionTypography.extend({
     alignment: horizontalAlignment,
     mobileAlignment: horizontalAlignment,
@@ -130,8 +147,14 @@ const multirowCard = contentCard.extend({
   }).nullish(),
 });
 
+const eyebrowStyle = z.object({
+  fontSize: z.number().int().min(eyebrowFontSizeRange.min).max(eyebrowFontSizeRange.max).nullish(),
+  color: z.string().nullish(),
+  customColor: z.string().nullish(),
+}).nullish();
+
 const pageSection = z.object({
-  _template: z.enum(['hero', 'gallery', 'marquee', 'newsletter', 'posts', 'video', 'faq', 'multicolumn', 'multirow']),
+  _template: z.enum(['hero', 'gallery', 'marquee', 'newsletter', 'posts', 'video', 'faq', 'multirow']),
   heading: z.string().nullish(),
   body: z.string().nullish(),
   eyebrow: z.string().nullish(),
@@ -163,13 +186,7 @@ const pageSection = z.object({
     alt: z.string().nullish(),
     ratio: z.enum(['landscape', 'wide', 'square', 'portrait']).nullish(),
   }).nullish(),
-  colors: z.object({
-    background: z.string().nullish(),
-    text: z.string().nullish(),
-    customBackground: z.string().nullish(),
-    customText: z.string().nullish(),
-    overlay: mediaOverlay.nullish(),
-  }).nullish(),
+  colors: sectionColors.nullish(),
   email: z.string().nullish(),
   primaryHref: z.string().nullish(),
   ...photo.shape,
@@ -217,6 +234,26 @@ const pageSection = z.object({
   }).nullish(),
 });
 
+const cardAppearancePixels = z.number().int().min(0).max(multicolumnCardAppearanceMax).nullish();
+const multicolumnSection = pageSection.extend({
+  _template: z.literal('multicolumn'),
+  eyebrowStyle,
+  reviewContent: z.object({
+    enabled: z.boolean().nullish(),
+    heading: z.string().nullish(),
+    body: z.string().nullish(),
+    columns: z.array(multicolumnCard.nullable()).nullish(),
+  }).nullish(),
+  cardAppearance: z.object({
+    padding: cardAppearancePixels,
+    cornerRadius: cardAppearancePixels,
+    background: z.string().nullish(),
+    customBackground: z.string().nullish(),
+    border: z.string().nullish(),
+    customBorder: z.string().nullish(),
+  }).nullish(),
+});
+
 const imageWithTextSection = pageSection.extend({
   _template: z.literal('image'),
   mobileImage: z.string().nullish(),
@@ -252,6 +289,7 @@ const richTextBlock = z.object({
   _template: z.enum(['eyebrow', 'heading', 'text', 'button']),
   heading: z.string().nullish(),
   text: z.string().nullish(),
+  eyebrowStyle,
   label: z.string().nullish(),
   href: z.string().nullish(),
   buttonStyle,
@@ -264,7 +302,8 @@ const richTextSection = pageSection.extend({
   heading: z.string().nullish(),
   blocks: z.array(richTextBlock.nullable()).nullish(),
   layout: sectionLayout.extend({
-    direction: z.enum(['vertical', 'horizontal']).nullish(),
+    direction: z.enum(['vertical', 'horizontal', 'buttonRow']).nullish(),
+    fullWidthButtonsMobile: z.boolean().nullish(),
     alignment: z.enum(['left', 'center', 'right']).nullish(),
   }).nullish(),
 });
@@ -313,13 +352,28 @@ const slideshowSection = z.object({
   }).nullish(),
 });
 
+const jumpLinksSection = z.object({
+  _template: z.literal('jumplinks'),
+  hidden: z.boolean().nullish(),
+  layout: sectionLayout.extend({
+    alignment: z.enum(['left', 'center', 'right']).nullish(),
+    mobileAlignment: horizontalAlignment,
+  }).nullish(),
+  colors: sectionColors.extend({
+    pillBackground: z.string().nullish(),
+    customPillBackground: z.string().nullish(),
+    pillBorder: z.string().nullish(),
+    customPillBorder: z.string().nullish(),
+  }).nullish(),
+});
+
 const sitePageSection = z.union([
-  pageSection, imageWithTextSection, contactSection, bookingSection, featuredWorkSection, richTextSection, slideshowSection,
+  pageSection, multicolumnSection, imageWithTextSection, contactSection, bookingSection, featuredWorkSection, richTextSection, slideshowSection, jumpLinksSection,
   pageSection.extend({ _template: z.literal('listing') }),
 ]);
 
 const storySection = z.union([
-  pageSection, imageWithTextSection, contactSection, featuredWorkSection, richTextSection, slideshowSection,
+  pageSection, multicolumnSection, imageWithTextSection, contactSection, featuredWorkSection, richTextSection, slideshowSection, jumpLinksSection,
   z.object({
     _template: z.literal('story'),
     layout: sectionLayout.extend({

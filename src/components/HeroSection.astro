@@ -1,6 +1,8 @@
 ---
+import '@fontsource/instrument-serif/400-italic.css';
 import { tinaField } from '@tinacms/astro/tina-field';
 import { buttonStyleClass } from '../lib/button-style';
+import Breadcrumbs from './Breadcrumbs.astro';
 import RichCopy from './RichCopy.astro';
 import SectionPlaceholder from './SectionPlaceholder.astro';
 import screenHeightScript from '../scripts/hero-screen-height.js?url&no-inline';
@@ -11,7 +13,7 @@ import { sectionImagePath } from '../lib/section-media';
 import { uploadAspectRatio } from '../lib/upload-image-metadata';
 import { isInternalSiteLink } from '../lib/site-links';
 import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
-import { isHexColor, resolvePaletteColor } from '../lib/site-theme';
+import { heroItalicFonts, isHexColor, resolvePaletteColor } from '../lib/site-theme';
 
 interface Props {
   section: PageSection;
@@ -19,9 +21,10 @@ interface Props {
   hideHeading?: boolean;
   pageTitle?: string;
   first?: boolean;
+  breadcrumbLabel?: string;
 }
 
-const { section, heading: Heading, hideHeading = false, pageTitle, first = false } = Astro.props;
+const { section, heading: Heading, hideHeading = false, pageTitle, first = false, breadcrumbLabel } = Astro.props;
 const { layout, media, colors, buttons } = section;
 const desktopImage = sectionImagePath(media?.image);
 const mobileImage = sectionImagePath(media?.mobileImage);
@@ -30,8 +33,11 @@ const sectionField = tinaField(section) || undefined;
 const mediaField = tinaField(media, desktopImage ? 'image' : 'mobileImage') || undefined;
 const ratios: Record<string, string> = { landscape: '4 / 3', wide: '16 / 9', square: '1 / 1', portrait: '4 / 5' };
 const position = image && getHeroImagePosition(layout?.imagePosition);
+const inset = layout?.frame === 'inset';
 const brandHero = !image && colors?.background === 'brand' && colors.text === 'onBrand' &&
   !colors.customBackground && !colors.customText;
+const italicHeadingFont = layout?.italicHeadingFont ?? '';
+const defaultItalicFont = brandHero ? heroItalicFonts[inset ? 'instrument-serif' : 'source-serif-4'].css : undefined;
 const banner = position === 'banner';
 const bannerHeight = banner ? layout?.minimumHeight : undefined;
 const screenHeight = first && bannerHeight === 'full';
@@ -52,6 +58,9 @@ const styles = {
   ...getSectionStyles(layout),
   '--hero-background': resolvePaletteColor(colors?.customBackground, colors?.background, 'background'),
   '--hero-text': resolvePaletteColor(colors?.customText, colors?.text, 'text'),
+  '--hero-emphasis-font': Object.hasOwn(heroItalicFonts, italicHeadingFont)
+    ? heroItalicFonts[italicHeadingFont].css
+    : defaultItalicFont,
   '--hero-image-ratio': ratios[media?.ratio ?? 'landscape'] ?? ratios.landscape,
   ...(bannerRatio && {
     '--hero-banner-desktop-ratio': bannerRatio,
@@ -78,61 +87,116 @@ const hasCopy = Boolean((hasHeading && !hideHeading) || copyText(section.eyebrow
   copyText(section.supportingText) || primaryLink || secondaryLink);
 ---
 
-<section class:list={['hero', 'page-section', {
-  'hero--image-left': position === 'left',
-  'hero--image-right': position === 'right',
-  'hero--centered': (banner ? layout?.horizontalPosition : layout?.alignment) === 'center',
-  'hero--banner': banner,
-  'hero--brand': brandHero,
-}]} style={styles} data-tina-field={sectionField}
-  data-hero-height={bannerHeight}
-  data-image-fit={needsImageDimensions ? '' : undefined}
-  data-hero-horizontal={banner ? layout?.horizontalPosition : undefined}
-  data-hero-vertical={banner ? layout?.verticalPosition : undefined}
-  data-hero-overlay={overlayMode}
-  data-hero-screen-height={screenHeight ? '' : undefined}>
-  {brandHero && <span class="hero__arrow" aria-hidden="true">↗</span>}
-  <div class="section hero__inner">
-    <div class="hero__content">
-      {copyText(section.eyebrow) && (
-        <p class="section-eyebrow" data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>
-      )}
-      {(hasHeading || Heading === 'h1') && (
-        <Heading class:list={['hero__heading', { 'visually-hidden': hideHeading || !hasHeading }]} data-tina-field={tinaField(section, 'heading') || undefined}>
-          {hasHeading ? <RichCopy value={section.heading} inline /> : pageTitle || 'DALAYON'}
-        </Heading>
-      )}
-      {sectionField && !hasCopy && !image && <SectionPlaceholder media message="Add a hero image or text." />}
-      {copyText(section.body) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
-      {copyText(section.supportingText) && (
-        <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>
-      )}
-      {(primaryLink || secondaryLink) && (
-        <div class="hero__buttons">
-          {primaryLink && (
-            <a class:list={['button', buttonStyleClass(section.buttonStyle)]}
-              href={primaryLink.href} data-tina-field={tinaField(section, 'buttonLabel') || undefined}
-            >{primaryLink.label}</a>
-          )}
-          {secondaryLink && (
-            <a class:list={['button', buttonStyleClass(buttons?.secondaryStyle ?? 'secondary')]} href={secondaryLink.href}
-              data-tina-field={tinaField(buttons, 'secondaryLabel') || undefined}>{secondaryLink.label}</a>
-          )}
-        </div>
+<div class:list={['hero-container', {
+  'hero-container--inset': inset,
+  'hero-container--with-breadcrumb': breadcrumbLabel,
+}]} style={styles}>
+  {breadcrumbLabel && <Breadcrumbs label={breadcrumbLabel} aboveHero />}
+  <section class:list={['hero', 'page-section', {
+    'hero--inset': inset,
+    'hero--image-left': position === 'left',
+    'hero--image-right': position === 'right',
+    'hero--centered': (banner ? layout?.horizontalPosition : layout?.alignment) === 'center',
+    'hero--banner': banner,
+    'hero--brand': brandHero,
+  }]} data-tina-field={sectionField}
+    data-hero-height={bannerHeight}
+    data-image-fit={needsImageDimensions ? '' : undefined}
+    data-hero-horizontal={banner ? layout?.horizontalPosition : undefined}
+    data-hero-vertical={banner ? layout?.verticalPosition : undefined}
+    data-hero-overlay={overlayMode}
+    data-hero-screen-height={screenHeight ? '' : undefined}>
+    {brandHero && !inset && <span class="hero__arrow" aria-hidden="true">↗</span>}
+    <div class="section hero__inner">
+      <div class="hero__content">
+        {copyText(section.eyebrow) && (
+          <p class="section-eyebrow" data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>
+        )}
+        {(hasHeading || Heading === 'h1') && (
+          <Heading class:list={['hero__heading', { 'visually-hidden': hideHeading || !hasHeading }]} data-tina-field={tinaField(section, 'heading') || undefined}>
+            {hasHeading ? <RichCopy value={section.heading} inline /> : pageTitle || 'DALAYON'}
+          </Heading>
+        )}
+        {sectionField && !hasCopy && !image && <SectionPlaceholder media message="Add a hero image or text." />}
+        {copyText(section.body) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
+        {copyText(section.supportingText) && (
+          <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>
+        )}
+        {(primaryLink || secondaryLink) && (
+          <div class="hero__buttons">
+            {primaryLink && (
+              <a class:list={['button', buttonStyleClass(section.buttonStyle)]}
+                href={primaryLink.href} data-tina-field={tinaField(section, 'buttonLabel') || undefined}
+              >{primaryLink.label}{inset && <span aria-hidden="true"> ↗</span>}</a>
+            )}
+            {secondaryLink && (
+              <a class:list={['button', buttonStyleClass(buttons?.secondaryStyle ?? 'secondary')]} href={secondaryLink.href}
+                data-tina-field={tinaField(buttons, 'secondaryLabel') || undefined}>{secondaryLink.label}</a>
+            )}
+          </div>
+        )}
+      </div>
+      {image && (
+        <picture class="hero__image" data-tina-field={mediaField}>
+          {desktopImage && mobileImage && <source media="(max-width: 39.999rem)" srcset={mobileImage} />}
+          <img src={image} alt={media?.alt?.trim() ?? ''} data-fit-image={needsImageDimensions ? '' : undefined}
+            loading={first ? 'eager' : 'lazy'} fetchpriority={first ? 'high' : 'auto'} />
+        </picture>
       )}
     </div>
-    {image && (
-      <picture class="hero__image" data-tina-field={mediaField}>
-        {desktopImage && mobileImage && <source media="(max-width: 39.999rem)" srcset={mobileImage} />}
-        <img src={image} alt={media?.alt?.trim() ?? ''} data-fit-image={needsImageDimensions ? '' : undefined}
-          loading={first ? 'eager' : 'lazy'} fetchpriority={first ? 'high' : 'auto'} />
-      </picture>
-    )}
-  </div>
-</section>
+  </section>
+</div>
 {screenHeight && !sectionField && <script is:inline type="module" src={screenHeightScript}></script>}
 
 <style>
+  .hero-container {
+    display: flow-root;
+    --hero-margin-top: var(--section-margin-top, 0px);
+    --hero-margin-bottom: var(--section-margin-bottom, 0px);
+  }
+  @media (max-width: 39.999rem) {
+    .hero-container {
+      --hero-margin-top: var(--section-margin-top-mobile, var(--section-margin-top, 0px));
+      --hero-margin-bottom: var(--section-margin-bottom-mobile, var(--section-margin-bottom, 0px));
+    }
+  }
+  .hero { margin-block: var(--hero-margin-top) var(--hero-margin-bottom); }
+  .hero-container--with-breadcrumb { padding-block-start: var(--hero-margin-top); }
+  .hero-container--with-breadcrumb .hero { margin-block-start: 0; }
+  .hero-container--inset {
+    --hero-panel-gutter: clamp(0.875rem, 2vw, 1.5rem);
+    --hero-panel-width: min(100% - 2 * var(--hero-panel-gutter), var(--section-width, var(--site-content-width)));
+  }
+  .hero--inset {
+    --hero-heading-size: clamp(1.875rem, 7vw, 5.125rem);
+    width: var(--hero-panel-width);
+    margin-inline: auto;
+    border-radius: clamp(0.875rem, 2vw, 1.5rem);
+    overflow: hidden;
+    font-size: var(--section-text-size, 0.875rem);
+  }
+  .hero--inset .hero__inner {
+    --section-padding: clamp(2rem, 7.1vw, 5.25rem);
+    width: 100%;
+    padding-inline: clamp(1.25rem, 7.1vw, 5.25rem);
+  }
+  .hero--inset .hero__content {
+    gap: var(--section-gap, clamp(0.875rem, 1.85vw, 1.375rem));
+  }
+  .hero--inset .hero__heading { line-height: 0.99; }
+  .hero__heading :global(em) { font-family: var(--hero-emphasis-font, inherit); }
+  .hero--inset .hero__heading :global(em) { letter-spacing: -0.045em; }
+  .hero--inset .section-eyebrow {
+    margin: 0;
+    font-size: 0.75rem;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+  }
+  .hero--inset .hero__buttons {
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .hero--inset .button:not(.button-link) { padding: 0.75rem 1.125rem; }
   .hero--brand {
     position: relative;
     isolation: isolate;
@@ -142,7 +206,6 @@ const hasCopy = Boolean((hasHeading && !hideHeading) || copyText(section.eyebrow
   .hero--brand .hero__inner { position: relative; }
   .hero--brand .hero__heading :global(em) {
     color: var(--site-dark-hero-emphasis, var(--site-button-primary-background));
-    font-family: "Source Serif 4 Variable", Georgia, serif;
     font-weight: 400;
   }
   .hero--brand .button-secondary {

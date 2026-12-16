@@ -1,4 +1,27 @@
-import { siteStyleOptions } from './site-theme';
+import { isHexColor, resolvePaletteColor, sitePalette, siteStyleOptions } from './site-theme';
+
+export const eyebrowFontSizeRange = { min: 8, max: 48 } as const;
+
+export type EyebrowStyle = {
+  fontSize?: number | null;
+  color?: string | null;
+  customColor?: string | null;
+};
+
+export function getEyebrowStyles(style?: EyebrowStyle | null) {
+  if (!style) return undefined;
+
+  const { fontSize, color, customColor } = style;
+  const { min, max } = eyebrowFontSizeRange;
+  const styles: Record<string, string> = {};
+  if (typeof fontSize === 'number' && Number.isInteger(fontSize) && fontSize >= min && fontSize <= max) {
+    styles['font-size'] = fontSize + 'px';
+  }
+  if (isHexColor(customColor) || (typeof color === 'string' && Object.hasOwn(sitePalette, color))) {
+    styles.color = resolvePaletteColor(customColor, color, 'text');
+  }
+  return styles;
+}
 
 export const sectionPaddingPresets = [
   ['none', 'None', '0'],
@@ -22,6 +45,16 @@ export const sectionPaddingControls = {
 } as const;
 type PaddingControl = keyof typeof sectionPaddingControls;
 export const sectionPaddingNames = Object.keys(sectionPaddingControls) as PaddingControl[];
+
+export const sectionMarginMax = 100;
+export const sectionMarginControls = {
+  marginTop: { label: 'Desktop top', property: '--section-margin-top' },
+  marginBottom: { label: 'Desktop bottom', property: '--section-margin-bottom' },
+  mobileMarginTop: { label: 'Mobile top', property: '--section-margin-top-mobile' },
+  mobileMarginBottom: { label: 'Mobile bottom', property: '--section-margin-bottom-mobile' },
+} as const;
+type MarginControl = keyof typeof sectionMarginControls;
+export const sectionMarginNames = Object.keys(sectionMarginControls) as MarginControl[];
 
 export const sectionLayoutControls = {
   sectionWidth: {
@@ -126,7 +159,7 @@ export const sectionTypographyNames = Object.entries(sectionLayoutControls).flat
   'mobile' in control && !('layoutOnly' in control) ? [name, control.mobile] : []);
 
 export type SectionLayout = Partial<Record<ControlName | ResponsiveControl['mobile'] | PaddingControl, string | null>> &
-  Partial<Record<`${PaddingControl}Pixels`, number | null>>;
+  Partial<Record<`${PaddingControl}Pixels` | MarginControl, number | null>>;
 
 export function getSectionStyles(layout?: SectionLayout | null) {
   const styles: Record<string, string> = {};
@@ -152,6 +185,14 @@ export function getSectionStyles(layout?: SectionLayout | null) {
     } else {
       const preset = sectionPaddingPresets.find(([value]) => value === layout[name]);
       if (preset) styles[property] = preset[2];
+    }
+  }
+
+  for (const name of sectionMarginNames) {
+    const value = layout[name];
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      const { property } = sectionMarginControls[name];
+      styles[property] = Math.min(sectionMarginMax, Math.max(0, Math.round(value))) + 'px';
     }
   }
 

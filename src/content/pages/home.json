@@ -5,10 +5,10 @@
   },
   "sections": [
     {
-      "_template": "hero",
-      "eyebrow": "Shopify development and optimization\n",
-      "heading": "Easier to buy from.  \n*Easier to manage.*\n",
-      "body": "We build and improve Shopify stores, then help your team run campaigns, make updates, and keep improving after launch.\n",
+      "eyebrow": "Homepage / Dalayon\n",
+      "heading": "Easier to buy from.\\\n*Easier to manage.*\n",
+      "body": "Shopify development, storefront optimization and ongoing support for growing ecommerce teams.\n",
+      "supportingText": "",
       "buttonLabel": "Discuss your project",
       "primaryHref": "/contact/",
       "buttons": {
@@ -17,167 +17,361 @@
         "secondaryStyle": "secondary"
       },
       "layout": {
+        "frame": "inset",
         "alignment": "left",
-        "headingSize": "extraLarge",
-        "mobileHeadingSize": "large",
-        "contentGap": "regular",
-        "sectionWidth": "full"
+        "sectionWidth": "wide",
+        "topSpacing": "default",
+        "marginTop": 80,
+        "mobileMarginTop": 40
       },
       "colors": {
         "background": "brand",
         "text": "onBrand"
-      }
+      },
+      "_template": "hero"
     },
     {
-      "_template": "multicolumn",
-      "heading": "Four core services\n",
+      "layout": {
+        "sectionWidth": "wide"
+      },
+      "_template": "jumplinks"
+    },
+    {
       "columns": [
         {
           "heading": "Shopify Builds & Rebuilds\n",
-          "body": "Mobile-first themes, custom sections, landing pages, and scoped migrations.\n",
-          "buttonLabel": "Explore builds and rebuilds",
+          "body": "Mobile-first themes, custom sections and templates, landing pages, scoped migrations, buying-path QA and merchant training.\n",
+          "buttonLabel": "Explore page",
           "primaryHref": "/shopify-builds/",
-          "buttonStyle": "link"
+          "buttonStyle": "link",
+          "eyebrow": "Service\n"
         },
         {
           "heading": "Ongoing Shopify Management\n",
-          "body": "Theme updates, campaign launches, app coordination, and troubleshooting.\n",
-          "buttonLabel": "Explore ongoing management",
+          "body": "Theme updates, campaign launches and wrap-ups, app coordination, maintenance, troubleshooting and agreed release checks.\n",
+          "buttonLabel": "Explore page",
           "primaryHref": "/shopify-management/",
-          "buttonStyle": "link"
+          "buttonStyle": "link",
+          "eyebrow": "Service\n"
         },
         {
           "heading": "Shopify CRO & Storefront Performance\n",
-          "body": "Improve the buying journey with funnel research, speed diagnostics, and testing where there’s enough data.\n",
-          "buttonLabel": "Explore storefront optimization",
+          "body": "Funnel research, product and collection improvements, speed diagnostics, technical SEO and testing where sufficient data exists.\n",
+          "buttonLabel": "Explore page",
           "primaryHref": "/shopify-cro/",
-          "buttonStyle": "link"
+          "buttonStyle": "link",
+          "eyebrow": "Service\n"
         },
         {
           "heading": "Custom Shopify Features & Integrations\n",
-          "body": "Build the features your store needs, from product bundles and swatches to cart flows and scoped integrations.\n",
-          "buttonLabel": "Explore features and integrations",
+          "body": "Bundles, swatches, customization, cart flows, app evaluations and scoped integrations.\n",
+          "buttonLabel": "Explore page",
           "primaryHref": "/shopify-features/",
-          "buttonStyle": "link"
+          "buttonStyle": "link",
+          "eyebrow": "Service\n"
         }
       ],
+      "heading": "Four ways we can help.\n",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
       "layout": {
         "desktopColumns": "4",
         "mobileColumns": "1",
         "columnAlignment": "left",
         "columnVerticalAlignment": "stretch",
-        "columnAppearance": "bordered",
+        "columnAppearance": "service",
+        "sectionWidth": "wide",
+        "textSize": "small",
+        "buttonTextSize": "small",
         "contentGap": "regular",
+        "topSpacing": "compact",
         "bottomSpacing": "compact"
-      }
+      },
+      "_template": "multicolumn"
     },
     {
-      "_template": "text",
       "blocks": [
         {
-          "_template": "heading",
-          "heading": "Who we help\n"
+          "text": "01 / PROPOSED SECTION\n",
+          "_template": "eyebrow"
         },
         {
-          "_template": "text",
-          "text": "We work best with brands that have steady orders, meaningful mobile traffic, and a team that runs campaigns or updates the store regularly. We can help with a focused storefront problem, a theme rebuild, or ongoing improvements.\n"
+          "heading": "Start with discovery\n",
+          "_template": "heading"
+        },
+        {
+          "text": "In a 30-minute discovery call, we’ll talk through your Shopify store, your goals, and where shoppers get stuck. From there, we can scope a focused project or discuss ongoing support.\n",
+          "_template": "text"
         }
       ],
       "layout": {
-        "bottomSpacing": "roomy",
-        "topSpacing": "compact",
-        "contentGap": "compact"
-      }
+        "frame": "panel",
+        "alignment": "left",
+        "sectionWidth": "wide",
+        "textSize": "small",
+        "contentGap": "regular"
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     },
     {
-      "_template": "multicolumn",
-      "heading": "Our approach\n",
+      "blocks": [
+        {
+          "text": "02 / PROPOSED SECTION\n",
+          "_template": "eyebrow"
+        },
+        {
+          "heading": "Four core services\n",
+          "_template": "heading"
+        },
+        {
+          "text": "Choose a Shopify build or rebuild, ongoing store management, storefront optimization, or a scoped custom feature. Start with the work you need now and add support as your store grows.\n",
+          "_template": "text"
+        }
+      ],
+      "layout": {
+        "frame": "panel",
+        "alignment": "left",
+        "sectionWidth": "wide",
+        "textSize": "small",
+        "contentGap": "regular"
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
+    },
+    {
+      "blocks": [
+        {
+          "text": "03 / PROPOSED SECTION\n",
+          "_template": "eyebrow"
+        },
+        {
+          "heading": "Who we help\n",
+          "_template": "heading"
+        },
+        {
+          "text": "We work best with brands that have steady orders, meaningful mobile traffic, and a team that runs campaigns or updates the store regularly. We can help with a focused storefront problem, a theme rebuild, or ongoing improvements.\n",
+          "_template": "text"
+        }
+      ],
+      "layout": {
+        "frame": "panel",
+        "alignment": "left",
+        "sectionWidth": "wide",
+        "textSize": "small",
+        "contentGap": "regular"
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
+    },
+    {
       "columns": [
         {
           "heading": "Agree on the scope\n",
-          "body": "Start with a discovery call to understand your goals and the buying journey. Agree on what to change and how we’ll judge the result.\n"
+          "body": "Start with a discovery call to understand your goals and the buying journey. Agree on what to change and how we’ll judge the result.\n",
+          "eyebrow": ""
         },
         {
           "heading": "Build and check\n",
-          "body": "Review changes in a preview and check affected product options, cart flows, and checkout entry on mobile and desktop.\n"
+          "body": "Review changes in a preview and check affected product options, cart flows, and checkout entry on mobile and desktop.\n",
+          "eyebrow": ""
         },
         {
           "heading": "Release and hand over\n",
-          "body": "Get approval before launch, recheck the live buying journey, and share guides your team can use to make updates.\n"
+          "body": "Get approval before launch, recheck the live buying journey, and share guides your team can use to make updates.\n",
+          "eyebrow": ""
         }
       ],
+      "heading": "Our approach\n",
+      "body": "",
+      "eyebrow": "04 / PROPOSED SECTION\n",
+      "supportingText": "[See how a project runs from discovery to handover](/process/).\n",
       "layout": {
+        "frame": "panel",
         "desktopColumns": "3",
         "mobileColumns": "1",
         "columnAlignment": "left",
         "columnGap": 24,
         "columnRowGap": 24,
+        "sectionWidth": "wide",
+        "textSize": "small",
         "contentGap": "regular"
       },
-      "colors": {
-        "background": "surface"
-      },
-      "supportingText": "[See how a project runs from discovery to handover](/process/).\n"
+      "_template": "multicolumn"
     },
     {
-      "_template": "text",
+      "columns": [
+        {
+          "heading": "Storefront rebuilds\n",
+          "body": "We build mobile-first themes with editable sections and check the buying path before release.\n",
+          "buttonLabel": "See how we release",
+          "primaryHref": "/work/#section-a-shopify-rebuild-from-preview-to-launch",
+          "buttonStyle": "link",
+          "eyebrow": ""
+        },
+        {
+          "heading": "Campaign support\n",
+          "body": "We coordinate app and theme changes, run agreed release checks, and plan campaign wrap-up.\n",
+          "buttonLabel": "Explore ongoing management",
+          "primaryHref": "/shopify-management/",
+          "buttonStyle": "link",
+          "eyebrow": ""
+        },
+        {
+          "heading": "Storefront experiments\n",
+          "body": "When there’s enough traffic and reliable tracking, we define what to measure and document whether the evidence supports a change.\n",
+          "buttonLabel": "See evidence standards",
+          "primaryHref": "/work/#section-evidence-standards",
+          "buttonStyle": "link",
+          "eyebrow": ""
+        }
+      ],
+      "reviewContent": {
+        "enabled": true,
+        "heading": "Selected work (approval required)\n",
+        "body": "The proposed Selected work section features three case study drafts. The team will review the final copy and supporting assets before approving them for publication.\n",
+        "columns": [
+          {
+            "heading": "Castor Spell\n",
+            "body": "Internal shortlist. Recorded launch and a sampled post-launch mobile audit. Conversion uplift is unverified.\n",
+            "buttonLabel": "Explore page",
+            "primaryHref": "/work/castor-spell/",
+            "buttonStyle": "link",
+            "eyebrow": "Explore\n"
+          },
+          {
+            "heading": "Sundae N Co\n",
+            "body": "Internal shortlist. Campaign preparation, QA captures, written guides and six training videos. Final theme switch verification is pending.\n",
+            "buttonLabel": "Explore page",
+            "primaryHref": "/work/sundae-n-co/",
+            "buttonStyle": "link",
+            "eyebrow": "Explore\n"
+          },
+          {
+            "heading": "Hard Hat\n",
+            "body": "Internal record shows 11 completed experiments, five rollout decisions and six original experiences retained.\n",
+            "buttonLabel": "Explore page",
+            "primaryHref": "/work/hard-hat/",
+            "buttonStyle": "link",
+            "eyebrow": "Explore\n"
+          }
+        ]
+      },
+      "heading": "Selected work\n",
+      "body": "We document Shopify rebuilds, campaign updates, and experiments through release and handover. See how we check the work and decide what to ship.\n",
+      "eyebrow": "05 / PROPOSED SECTION\n",
+      "supportingText": "[Explore our work](/work/)\n",
+      "layout": {
+        "frame": "panel",
+        "desktopColumns": "3",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "service",
+        "sectionWidth": "wide",
+        "textSize": "small",
+        "buttonTextSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacing": "custom",
+        "bottomSpacingPixels": 24
+      },
+      "_template": "multicolumn"
+    },
+    {
       "blocks": [
         {
-          "_template": "heading",
-          "heading": "Selected work\n"
+          "text": "06 / PROPOSED SECTION\n",
+          "_template": "eyebrow"
         },
         {
-          "_template": "text",
-          "text": "We document Shopify rebuilds, campaign updates, and experiments through release and handover. See how we check the work and decide what to ship.\n"
+          "heading": "Final discovery CTA\n",
+          "_template": "heading"
         },
         {
-          "_template": "button",
-          "label": "Explore our work",
-          "href": "/work/",
-          "buttonStyle": "link"
+          "text": "Planning direction: Final discovery CTA. Final section copy and supporting assets to be reviewed with the team.\n",
+          "_template": "text"
         }
       ],
       "layout": {
-        "contentGap": "regular"
-      }
+        "frame": "panel",
+        "alignment": "left",
+        "sectionWidth": "wide",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacing": "custom",
+        "bottomSpacingPixels": 38
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     },
     {
-      "_template": "text",
       "blocks": [
         {
-          "_template": "heading",
-          "heading": "Ready for your next step?\n"
+          "heading": "Ready for your next step?\n",
+          "_template": "heading"
         },
         {
-          "_template": "text",
-          "text": "Choose a time for a 30-minute discovery call.\n"
+          "text": "Choose a time for a 30-minute discovery call.\n",
+          "_template": "text"
         },
         {
-          "_template": "button",
           "label": "Book a Discovery Call",
           "href": "/book/",
-          "buttonStyle": "primary"
+          "buttonStyle": "primary",
+          "_template": "button"
         },
         {
-          "_template": "button",
           "label": "View all pages",
           "href": "/sitemap/",
-          "buttonStyle": "secondary"
+          "buttonStyle": "secondary",
+          "_template": "button"
         }
       ],
+      "layout": {
+        "frame": "inset",
+        "direction": "buttonRow",
+        "fullWidthButtonsMobile": true,
+        "alignment": "center",
+        "sectionWidth": "wide",
+        "headingSize": "small",
+        "textSize": "small",
+        "buttonTextSize": "small",
+        "contentGap": "compact"
+      },
       "colors": {
         "background": "brand",
         "text": "onBrand"
       },
-      "layout": {
-        "alignment": "center",
-        "contentGap": "regular"
-      }
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     },
     {
-      "_template": "contact",
       "heading": "Send a project inquiry\n",
-      "body": "Share your Shopify store URL and tell us what you’d like to improve.\n"
+      "body": "Share your Shopify store URL and tell us what you’d like to improve.\n",
+      "eyebrow": "",
+      "supportingText": "",
+      "hidden": true,
+      "_template": "contact"
     },
     {
       "signup": {
@@ -194,9 +388,9 @@
       "layout": {
         "newsletterGap": 16,
         "topSpacing": "custom",
-        "topSpacingPixels": 40,
+        "topSpacingPixels": 80,
         "bottomSpacing": "custom",
-        "bottomSpacingPixels": 40
+        "bottomSpacingPixels": 80
       },
       "_template": "newsletter"
     }

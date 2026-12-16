@@ -104,17 +104,37 @@ For a navigation button, enter its label and choose a published page, site path,
 
 Open **Homepage → Template → Hero** to edit the heading and text under **Content**. Use **Buttons** to set a primary link and an optional second button. The primary button defaults to Work when its link is blank. Use **Media 1** for the main image and **Mobile media** for an optional mobile image. **Layout** controls media position, alignment, gap, width, and height. With **Banner (behind text)** selected, set **Height → Adapt to image** to size the banner from the desktop or mobile image in use. Use **Appearance** for background and text colors.
 
+Set **Hero → Layout → Frame** to **Inset panel** for the homepage’s rounded banner with page gutters. Choose **Default** for the full-bleed Hero. Use **Section width** to set the inset panel’s width and **Appearance** to choose its colors.
+
+Use **Hero → Typography → Italic heading font** to choose the typeface for words formatted as italic in **Content → Heading**. **Default for this Hero** uses the frame’s font treatment, including Instrument Serif on the homepage. **Use heading font** applies the site’s heading typeface to the italic words.
+
+Open the Hero’s **Margin** panel below **Padding** to set the space above and below the banner. Set **Desktop top**, **Desktop bottom**, **Mobile top**, and **Mobile bottom** in pixels from 0 to 100. Blank desktop values use 0 px. Blank mobile values follow desktop. Enter 0 to remove the margin on mobile.
+
 Hero images appear behind the text by default. Use **Layout → Media position** to choose **Below text** or a split layout. For a banner, set **Alignment**, **Position**, and **Height**. Choose **Adapt to image** to size the banner from the selected desktop or mobile image without cropping. The banner can grow if the text needs more room. With an image selected, use **Appearance → Media overlay** for a solid tint or gradient. The first section’s **Full screen** height includes the space used by the header and announcement bar. A Banner with no image displays as a text Hero.
 
 ## Add a new section type
 
 Use **Add section** in the **Template** group to insert an existing section. For **Image with text** and **Gallery**, choose your images in the media picker and provide alt text for meaningful images.
 
+Choose **Template → Add section → Navigation → Pill buttons** to add a row of links to sections on the current page. The pill labels come from visible section headings. Move the row in the outline to change where it appears, or use the eye button to hide it. Edit the linked section’s heading to change its pill label.
+
+Open **Pill buttons → Layout** to set the width, desktop and mobile alignment, and gap between pills. **Typography** controls the desktop and mobile button text size. **Appearance** controls the section background and the pills’ text, background, and border colors. Clear a custom pill color to use its selected palette color. **Padding** adds space inside the section, and **Margin** adds space around it. Both have separate desktop and mobile top and bottom values. The default places 20 px above the pills and uses full width with page gutters.
+
 In **Add section**, expand or collapse categories and browse sections alphabetically. Search by name, category, or purpose. Hover or focus an option for a layout preview, then select it to insert the section. Start an empty page with **Use Services layout**, or add **Use Case study layout** when a case study contains only its story. Fill in the starting sections and save the Template group.
 
 Choose **Image with text** to pair an image with a heading, formatted copy, and an optional button. Use **Image** for desktop and mobile images, aspect ratio, and caption. Use **Layout** for placement, width, and text alignment. The chosen image-first or text-first order also applies when the layout stacks on mobile.
 
 Choose **Rich text** for a section with reorderable **Heading**, **Text**, and **Button** blocks. Use **Layout** to set direction, alignment, gap, and width. Horizontal blocks stack on mobile. **Appearance** sets section colors, and **Padding** has separate desktop and mobile controls. Existing Text sections open as Rich text with their saved copy in blocks.
+
+Set **Layout → Direction → Buttons side by side** to keep consecutive Button blocks in a row beneath the copy. The buttons wrap when they run out of room. Turn on **Layout → Full-width buttons on mobile** to stack them and fill the width inside the section padding on mobile.
+
+Use **Layout → Frame → Bordered panel** to match the homepage’s stacked panels. The same frame is available for Rich text, Multicolumn, Multirow, FAQ, Blog posts, Featured work, Project listing, Contact form, and Booking. The frame follows the site theme and works with the section’s existing content, appearance, and padding settings.
+
+Choose **Inset panel** in Rich text for the discovery call section’s deeper padding, rounded corners, and outlined Secondary button. Set **Appearance → Background** to **Brand** and **Text** to **On brand** to use the same palette as the homepage banner.
+
+Edit the numbered label above a Rich text panel’s heading in its **Eyebrow** block. In a Multicolumn panel, edit **Content → Text above heading**. Each label is stored as text, so you can change its number and wording.
+
+Use **Label style** in the Rich text **Eyebrow** block or in the Multicolumn section for label size and color. Enter a whole number from 8 to 48 px or leave the size blank to use the default. Choose a palette color or enter a custom hex color. Clearing the custom color restores the selected palette color.
 
 Choose **Slideshow** to add slides to the current page. Under **Slides**, add and reorder slides, then open a slide to edit its image, text, and button. In **Button**, turn on **Make slide clickable** to apply its **Link** to the whole banner. Leave **Label** blank to link the banner without showing a button. Open **Button colors** to customize the selected style. The **Link** style uses the text and hover text colors.
 
@@ -132,6 +152,10 @@ To extend the page Template menu, add a section template in `tina/page-sections.
 
 In **Template → Add section**, choose **Marquee**, **Email signup**, **Blog posts**, **Video**, **FAQ**, **Multicolumn**, or **Multirow**. Their Layout, Typography, Appearance, and Padding panels include mobile controls. Empty sections show placeholders in Tina’s preview, and you can click a placeholder with the preview inspector to open its settings. Add and reorder marquee blocks, questions, columns, and rows from the outline.
 
+In **Multicolumn → Layout → Column style**, choose **Service cards** for the homepage’s rounded card design. Open a column to edit **Text above heading**, the title, description, and button. The section’s column count and typography controls apply to the cards.
+
+In **Multicolumn → Card appearance**, set the padding, corner radius, background color, and border color for Bordered and Service cards. Blank controls use the selected column style. **Review content** supplies alternate headings, text, and cards in TinaCMS and saved previews when enabled. For a review card that points to a draft case study, enter its regular Work path in **Link**. The preview opens the draft page, and the visitor site uses the public Content and Columns fields.
+
 In **Gallery → Layout**, choose **Grid** for an even set of images, **Slideshow** for one image at a time, **Carousel** for a horizontal strip, or **Editorial** for a layout with larger featured images. Set the Carousel **Aspect ratio** to **Auto (first image)** to use the first visible image’s proportions, including images from TinaCloud. Empty galleries use thumbnail placeholders in the editor preview.
 
 - **Marquee** repeats Text, Icon, Logo, and Divider blocks. Layout sets the direction, speed, block spacing, width, and optional heading. Marquee uses edge-to-edge **Full width** by default. Add a custom logo or use the logo from Global Settings. Visitors who prefer reduced motion see a static strip.
@@ -148,6 +172,10 @@ Open **Global Settings** in TinaCMS. **Brand** contains the site name, logo, and
 
 In **Global Settings → Theme**, choose the default appearance and control whether visitors see the light/dark switch. Use the header switch to try either appearance in the current Tina preview. Choose **Save settings** to store the default and visibility choices. Visitors who have used the switch keep their preference while it is enabled.
 
+In **Global Settings → Breadcrumbs**, use **Show breadcrumbs** to show or hide the Home link and current page name below the header. The setting is on by default. Check the change in the homepage preview, then choose **Save settings** to apply it across the site.
+
+Set **Position** to **Above banner** to place the trail directly above the first Hero. It follows the Hero’s top margin and aligns with the edge of an inset banner. On a page without a leading Hero, it appears at the top of the content. Choose **Below header** to place the trail directly after the header.
+
 After saving Global Settings online, open a page, case study, or blog post preview to see the latest saved settings. The public site picks up the changes when the project owner publishes the corresponding Netlify build.
 
 Under **Buttons**, open **Primary** or **Secondary** to set background, text, and border colors. Use the palette or set a custom color with the picker or a hex code. Clear the custom color to use the palette selection again.
@@ -163,6 +191,8 @@ To connect DALAYON’s accounts, expand **Footer → Policies and links → Soci
 The **Main header** panel groups logo position, menu layout and links, appearance, and color overrides. Upload the logo and set its desktop and mobile heights in **Global Settings → Brand**. Select **Bottom row** in the Menu panel to access bottom-row colors and the divider between rows.
 
 In **Header → Announcement bar**, add and reorder messages and give them optional destinations. Open **Display** and choose **Slider** or **Grid**. With Slider, enable automatic rotation, set the interval, or hide the arrows. Using an arrow restarts the timer when autoplay is on. Hiding the arrows with autoplay off shows every message. Selecting an individual announcement in the editor holds it in view while you edit. Grid shows up to three columns and stacks on small screens.
+
+Enable **Preview only** for internal notices that should appear in local development and TinaCMS previews. For a public announcement, add approved copy and turn off **Preview only** before saving the header.
 
 The header lists your links first, followed by published pages opted into **Show in main navigation**. The outline marks those pages **Automatic**. Choose **Add to list** to edit the link or reorder it, then save the Header group. To remove an automatic link, turn off **Show in main navigation** for that page. Links to draft or missing site pages stay hidden. Set the default inquiry email under **Global Settings → Contact**. The Contact form section can show a direct email link beneath the form. Its own email takes precedence over the global inquiry email.
 

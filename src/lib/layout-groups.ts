@@ -30,6 +30,7 @@ export type LayoutSection = SectionType & {
   links?: ReadonlyArray<SiteLinkInput | null> | null;
   socialLinks?: ReadonlyArray<SiteLinkInput | null> | null;
   messages?: ReadonlyArray<AnnouncementMessage | null> | null;
+  previewOnly?: boolean | null;
   blocks?: ReadonlyArray<FooterBlock | null> | null;
   spacing?: SectionLayout | null;
   rotation?: {

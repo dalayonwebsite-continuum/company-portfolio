@@ -1,24 +1,29 @@
 ---
+import Breadcrumbs from './Breadcrumbs.astro';
 import SiteHeader from './SiteHeader.astro';
 import SiteFooter from './SiteFooter.astro';
 import { footerGroup, headerGroup, type LayoutGroup } from '../lib/layout-groups';
-import { getThemeSettings, type SiteSettings } from '../lib/site-settings';
+import { getBreadcrumbPosition, getThemeSettings, type SiteSettings } from '../lib/site-settings';
 import { getSiteStyles } from '../lib/site-theme';
 
 interface Props {
   settings: SiteSettings;
+  breadcrumbLabel: string;
   preview?: boolean;
+  savedPreview?: boolean;
   header?: LayoutGroup;
   footer?: LayoutGroup;
 }
 
-const { settings, preview, header = headerGroup, footer = footerGroup } = Astro.props;
+const { settings, breadcrumbLabel, preview, savedPreview, header = headerGroup, footer = footerGroup } = Astro.props;
 const theme = getThemeSettings(settings);
 ---
 
 <div class="site" style={getSiteStyles(settings)} data-theme-default={theme.defaultMode} data-theme-switch={String(theme.showToggle)}>
   {!preview && <a class="site-skip-link" href="#site-main">Skip to content</a>}
-  <slot name="header"><SiteHeader group={header} settings={settings} preview={preview} /></slot>
+  <slot name="header"><SiteHeader group={header} settings={settings} preview={preview} savedPreview={savedPreview} /></slot>
+  {settings.breadcrumbs?.show !== false && getBreadcrumbPosition(settings) === 'belowHeader' &&
+    <Breadcrumbs label={breadcrumbLabel} />}
   <slot />
   <slot name="footer"><SiteFooter group={footer} settings={settings} preview={preview} /></slot>
 </div>

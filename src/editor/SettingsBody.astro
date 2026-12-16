@@ -11,8 +11,8 @@ interface Props {
 const { settings } = Astro.props;
 ---
 
-<SiteChrome settings={settings} preview>
+<SiteChrome settings={settings} breadcrumbLabel="Homepage" preview>
   <main>
-    <HomeSections data={home} preview settings={settings} />
+    <HomeSections data={home} preview settings={settings} breadcrumbLabel="Homepage" />
   </main>
 </SiteChrome>

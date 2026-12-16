@@ -156,6 +156,8 @@ export const headerCollection = {
               { type: 'boolean', name: 'hideArrows', label: 'Hide navigation arrows',
                 description: 'With automatic rotation off, all messages are shown when the arrows are hidden.' },
             ] },
+            { type: 'boolean', name: 'previewOnly', label: 'Preview only',
+              description: 'Show this bar only on the local site and in TinaCMS previews.' },
             { type: 'string', name: 'text', label: 'Legacy announcement', ui: { component: 'hidden' } },
             hiddenField,
           ],

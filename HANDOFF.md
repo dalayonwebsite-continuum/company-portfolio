@@ -108,6 +108,120 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-16 — Apply the full homepage layout across pages
+
+- Applied the homepage’s inset Hero, wide pill navigation, Service cards, bordered content panels, and closing CTA treatment across 20 standalone page templates where those sections exist. Moved the existing Blog heading into its Hero and used Book’s existing page title for its Hero above the calendar. Existing copy, links, section order, forms, and visibility stayed intact. The custom 404 keeps its existing content and HTTP status.
+- Reused **Layout → Frame → Bordered panel** for FAQ, Multirow, Blog posts, Featured work, Project listing, Contact form, and Booking. The Services finder uses the same frame in its original location.
+- Applied the same inset introduction to Blog and Case Study details that start with Story. The reading column, article metadata, body, and Work return link use their existing content. Verified the five saved article drafts at 390 and 1,200 px, plus Blog and Case Study examples in the live TinaCMS editor and both color modes.
+- Compared headings, links, anchors, forms, and accordions on all 36 visitor and saved page routes. Checked their 390 px Light and Dark layouts and exercised the finder, FAQ, Process jump links, and booking calendar mount. Checked regular page headings at 320 px and the desktop Service cards at 1,200 px. Verified six specialized Frame controls in TinaCMS. The booking page’s existing fallback **Send an inquiry** link still points to the hidden homepage form. The current visible inquiry form is on Contact.
+- Astro diagnostics and the 15-page production build passed. The changes are local and unpublished.
+
+### 2026-12-16 — Apply the closing CTA layout across pages
+
+- Applied the homepage’s Rich text **Inset panel** frame to 15 existing closing sections, including the service and company pages, Contact, the 404 template, and four draft pages. Matched the Brand and On brand palette, compact spacing, desktop button row, and full-width mobile controls. Each page kept its own copy, button labels, destinations, and button styles. Pages without a closing action received no new section. Home retains its separate numbered panel.
+- Compared the full source documents before and after, apart from the updated closing sections’ Layout and Appearance values. Chrome checks passed on all 12 visitor routes and their saved previews at 390 and 1,200 px in Light and Dark. The Services finder stays above its CTA and still changes its destination. Verified draft actions in saved previews and the Services and Contact settings in TinaCMS at 390 px. Astro diagnostics and the 15-page production build passed. The changes are local and unpublished.
+
+### 2026-12-16 — Separate panel 06 from the homepage discovery call
+
+- Set **06 / PROPOSED SECTION** to **Final discovery CTA** using the first reference’s planning copy and the existing Bordered panel. Placed the **Ready for your next step?** Rich text section immediately below it with the original booking intro and both links. Its rounded green background uses **Layout → Frame → Inset panel** and the Brand and On brand appearance settings. On mobile the buttons still fill the content width.
+- Verified the separate sections, both pill jump links, both button destinations, and the existing Light and Dark palettes. Checked the visitor homepage and saved preview at 320, 390, and 1,200 px. In the TinaCMS live preview, verified the panel order, the single numbered label, the Frame option, and the full-width mobile buttons. Astro diagnostics and the 15-page production build passed. The changes are local and unpublished.
+
+### 2026-12-16 — Add full-width mobile discovery buttons
+
+- Added **Rich text → Layout → Full-width buttons on mobile** and enabled it for **Ready for your next step?**. On mobile each Button block has its own row and fills the width inside the section padding. The desktop layout follows the existing Direction setting.
+- Verified the visitor homepage and saved preview in Chrome. Both buttons fill the panel content width at 320, 390, 430, and 639 px. At 640 and 1,200 px they display side by side at their natural widths. The booking and sitemap links were verified, and About retains its existing button widths. Switching the setting off and on in TinaCMS updated the 390 px live preview. Astro diagnostics and the 15-page production build passed. The changes are local and unpublished.
+
+### 2026-12-16 — Place the homepage discovery buttons side by side
+
+- Added **Buttons side by side** to the existing Rich text **Layout → Direction** setting and selected it for **Ready for your next step?**. Adjacent Button blocks share a row beneath the copy and wrap when space is limited. Each button keeps its own label, link, and style controls.
+- Verified the homepage and saved preview in Chrome. **Book a Discovery Call** and **View all pages** sit side by side at 430 and 1,200 px and stack at 320 and 390 px. Their destinations are `/book/` and `/sitemap/`. The About panel still uses its stacked layout. In TinaCMS, switching Direction updated the live preview, and clicking the Discovery button opened its own settings. Astro diagnostics and the 15-page production build passed. The changes are local and unpublished.
+
+### 2026-12-16 — Match the Selected work review panel
+
+- Matched the homepage wireframe using a bordered Multicolumn panel, an editable **05 / PROPOSED SECTION** label, and three responsive Service cards. **Review content** in TinaCMS controls the approval heading, introduction, and draft card list. **Card appearance** controls padding, corner radius, background, and border for Service and Bordered cards. Layout retains its existing column and gap settings.
+- Added the existing Castor Spell, Sundae N Co, and Hard Hat articles as local draft records. Review cards open their saved draft previews. Visitor pages use the neutral cards and public destinations. Client names, final copy, and assets remain pending approval.
+- Verified local TinaCMS live editing and draft navigation in Chrome. At 1,200 px, the panel is 1,152 by 427 px with 16 px gaps, matching the reference. At 390 px, the cards stack without overflow in Light and Dark. Visitor routes served the neutral cards and returned 404 for the three draft URLs. Astro diagnostics and the 15-page production build passed. The draft names are absent from the static output. The changes are local and unpublished.
+
+### 2026-12-16 — Control the homepage panel label styles
+
+- Added **Label style** to Rich text **Eyebrow** blocks and Multicolumn sections. Each label has a font size from 8 to 48 px, a site palette color, and a custom hex override. Blank size and default color use the existing section styling.
+- Compared all six homepage label defaults in Chrome at 390 and 1,200 px in Light and Dark. In TinaCMS, verified size and palette changes on both panel types, wrapping at 48 px on mobile, custom hex overrides, and invalid-size feedback. Astro diagnostics and the 15-page production build passed. The changes are local and unpublished.
+
+### 2026-12-16 — Add editable labels to the six homepage panels
+
+- Added **01 / PROPOSED SECTION** through **06 / PROPOSED SECTION** above the six headings. The Rich text panels use their existing **Eyebrow** blocks. The Multicolumn panels use **Content → Text above heading**. The bordered panel style gives each label the small uppercase treatment from the reference.
+- Checked all six rendered labels and their jump links at 320, 390, and 1,200 px in Light and Dark. In TinaCMS, edited and restored one Rich text label and one Multicolumn label in the live preview. Astro diagnostics and the 15-page production build passed. The changes are local and unpublished.
+
+### 2026-12-16 — Build the stacked homepage panels
+
+- Added **Layout → Frame → Bordered panel** to Rich text and Multicolumn. Used it for six homepage panels after the service grid, covering discovery, the four services, who DALAYON helps, its approach, selected work, and booking a call.
+- Selected work contains three editable placeholders with links to existing public examples or service details. The named client case studies are in private review drafts pending approval.
+- Checked panel layout and pill navigation at 320–1,440 px, both themes, the Selected work destinations, and the existing forms. In TinaCMS, switching between **Default** and **Bordered panel** updated Rich text and Multicolumn live. The saved preview shows 35 px between the panels at 1,200 px. Astro diagnostics and the 15-page production build passed. The changes are local and unpublished.
+
+### 2026-12-16 — Make the Hero italic font editable
+
+- Added **Hero → Typography → Italic heading font** with **Default for this Hero**, **Use heading font**, and the site’s font choices. The control targets italic words in **Content → Heading**. The homepage default uses Instrument Serif, and the standard brand Hero default uses Source Serif 4.
+- Verified font selection and default restoration in TinaCMS. Checked desktop and mobile font rendering, theme colors, and the plain heading font on Home, Services, and Contact.
+- Astro diagnostics and the 15-page production build passed. The changes are local and unpublished. Hosted verification is pending a deployment.
+
+### 2026-12-16 — Build the homepage’s four service cards
+
+- Updated the homepage Multicolumn section to **Four ways we can help.** It uses the new **Service cards** choice in **Layout → Column style**. Each column uses **Text above heading** for its Service label, the reference’s checklist-supported description, and its existing service destination. The Pill buttons row picks up the new section heading.
+- Verified the style and editable labels in the live TinaCMS preview. Chrome checks passed for four columns on desktop, two on tablet, one on mobile, all four links, and Light and Dark. At 1,200 px, the cards measured 276 by 291 px with 16 px gaps. Astro diagnostics and the 15-page production build passed.
+- Confirmed the inset Hero’s italic typeface is Instrument Serif from CSS. Its wording and italic formatting come from the TinaCMS Heading field. The service-card changes are local and unpublished.
+
+### 2026-12-16 — Add pill background and border colors
+
+- Added **Pill background color** and **Pill border color** under **Template → Pill buttons → Appearance**. Each has site palette choices and a custom hex override. The default pill fill is transparent, and the default border follows the site palette.
+- Verified live palette changes, hover, transparent borders, custom hex overrides in both themes, and palette restoration after clearing the overrides in TinaCMS. Checked the default colors on Home and Services in Light and Dark at 390 and 1,440 px. Astro diagnostics and the 15-page production build passed.
+- The changes are local and unpublished. Hosted verification is pending a deployment.
+
+### 2026-12-16 — Add settings to the Pill buttons section
+
+- Added **Layout**, **Typography**, **Appearance**, **Padding**, and **Margin** to **Template → Pill buttons**. Editors can set width, desktop and mobile alignment, gap, button text size, section background, pill text color, and responsive top and bottom spacing.
+- Verified the controls in the local TinaCMS preview, including independent mobile values and margin inheritance. Compared the default pill positions, colors, wrapping, and destinations on Home and Services at 390 and 1,440 px in Light and Dark.
+- Astro diagnostics and the 15-page production build passed. The changes are local and unpublished. Hosted verification is pending a deployment.
+
+### 2026-12-16 — Name the jump-links section Pill buttons
+
+- Renamed the TinaCMS section to **Pill buttons** in the outline and in **Add section → Navigation**. The visitor navigation uses **On this page** as its accessible label and each pill uses its target section’s heading.
+- Regenerated the Tina schema lock. Verified the name in the local outline, settings, picker, and preview inspector. Checked public jump destinations and keyboard focus. The 15-page production build passed. The changes are local and unpublished.
+
+### 2026-12-16 — Make the jump links an editable section
+
+- Added **Template → Add section → Navigation → On this page**. The section uses the existing pill design and builds links from visible section headings. Editors can move, hide, or remove the row in the outline. Section anchors remain available independently of the row.
+- Inserted the new section after the Hero on the homepage and the 15 other pages or drafts that previously displayed the automatic row. Compared 82 pill labels and destinations against the previous output across 24 visitor and draft routes. Verified mobile wrapping in both themes, native anchor focus, and add, move, hide, show, and the empty state in the local TinaCMS editor. Astro diagnostics and the 15-page production build passed.
+- The changes are local and unpublished. Hosted verification is pending a deployment.
+
+### 2026-12-16 — Position breadcrumbs above the banner
+
+- Added **Global Settings → Breadcrumbs → Position** with **Below header** and **Above banner**. DALAYON uses **Above banner**. The trail sits directly above a leading Hero and follows the inset panel’s edge. The Hero’s configured top margin sits before the trail. Pages without a leading Hero show the trail at the top of the content.
+- Verified both positions and visibility in the local TinaCMS editor. Saved each position and checked Home and Services across visitor, visual, and saved views before restoring **Above banner**. Chrome matched the homepage trail to the panel edge from 320 to 1,920 px. Astro diagnostics and the 15-page production build passed. The changes are local and unpublished.
+
+### 2026-12-16 — Label Hero margin units and add global breadcrumbs
+
+- Added a visible **px** suffix beside each of the four Hero Margin inputs. Verified the suffixes, keyboard stepping, range validation, explicit zero, and blank mobile inheritance in the local TinaCMS preview.
+- Added **Global Settings → Breadcrumbs → Show breadcrumbs**, enabled by default. The Home link and current page name appear below the header. Verified live and saved on/off behavior on Home and Services across visitor pages, the visual editor, and saved previews. The 390 px preview passed in Light and Dark. Restored the enabled setting after the local save test.
+- Astro diagnostics and the 15-page production build passed. The changes are local and unpublished. Hosted verification is pending a deployment.
+
+### 2026-12-16 — Add responsive Hero margins
+
+- Added **Hero → Margin** directly below **Padding**, with separate desktop and mobile top and bottom values from 0 to 100 px. Desktop defaults to 0 px. Blank mobile values follow desktop, and an explicit 0 removes the corresponding mobile margin.
+- The controls apply to both Hero frames. In the local TinaCMS preview, verified desktop edits, independent mobile values, explicit mobile zero, and inheritance after clearing a mobile value. No test edits were saved. Chrome checks confirmed that the margins change the exterior gap without changing the Hero’s width or internal padding. The bottom margin adds to the spacing before the jump links.
+- Astro diagnostics and the 15-page production build passed. The changes are local and unpublished. Hosted verification is pending a deployment.
+
+### 2026-12-16 — Add the homepage’s inset banner
+
+- Added **Homepage → Template → Hero → Layout → Frame** with **Inset panel** and **Default**. The homepage uses the rounded panel with the reference’s copy, lime italic emphasis, and two buttons. Its existing section width, colors, typography, media and links remain editable. Existing Hero sections use the default frame when the new field is blank.
+- Checked the local homepage at 320, 390, 768, 1,194, and 1,440 px. Both themes, both CTA destinations, the saved TinaCMS preview, and the full-width Heroes on Services and Contact passed. The TinaCMS visual editor switched from **Inset panel** to **Default** and back without saving. Astro diagnostics and the 15-page static build passed. The static build uses the inset frame only on the homepage.
+- The changes are local and unpublished. Hosted verification is pending a deployment.
+
+### 2026-12-16 — Match the reference announcement bar and header
+
+- Added the screenshot’s lime internal notice to the editable TinaCMS Announcement bar and set it to **Preview only**. Local development, the visual editor, and saved previews show the notice. The static visitor build excludes it.
+- Matched the white header, lowercase DALAYON wordmark, 5% desktop gutters, left-aligned navigation, mint theme switch, dark-green booking button, and full-width divider. The mobile header keeps the collapsible menu and both actions.
+- Verified the local layout at 320, 390, 768, 1,440, and 2,503 px in Chrome, including dark mode, the booking destination, and the TinaCMS visual and saved previews. Astro diagnostics and the static build passed. All 15 production pages exclude the internal notice. The changes are local and unpublished.
+
 ### 2026-12-15 — Make the global theme controllable in TinaCMS
 
 - Added **Global Settings → Theme** with **Default appearance** and **Show theme toggle**. The site defaults to Light with the switch visible. Visitor preferences apply while the switch is enabled. The header switch in the visual and saved previews applies a temporary preview choice.

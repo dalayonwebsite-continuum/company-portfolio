@@ -55,7 +55,7 @@ export async function getPagePreview<T extends TemplateDocument>({ document, rel
       const { data } = await client.request<PagePreviewData<T>>({ query, variables }, {});
       return { data, query, variables };
     }
-    // Fetch the saved theme alongside the three editable documents. Keep settings
+    // Fetch saved site settings alongside the three editable documents. Keep settings
     // out of the Tina form query so this screen still registers only those forms.
     const previewQuery = queryStart + ' siteSettings(relativePath: "site.json") { ...SiteSettingsParts } }' +
       fragmentsSource + `\n${SiteSettingsPartsFragmentDoc}`;

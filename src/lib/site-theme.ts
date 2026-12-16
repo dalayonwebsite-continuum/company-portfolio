@@ -23,6 +23,12 @@ const fonts = {
   'work-sans': { label: 'Work Sans', css: '"Work Sans Variable", system-ui, sans-serif' },
 };
 
+export const heroItalicFonts: Record<string, { label: string; css: string }> = {
+  heading: { label: 'Use heading font', css: 'var(--site-heading-font)' },
+  'instrument-serif': { label: 'Instrument Serif', css: '"Instrument Serif", Georgia, serif' },
+  ...fonts,
+};
+
 export const siteStyleOptions = {
   contentWidth,
   bodyFont: fonts,

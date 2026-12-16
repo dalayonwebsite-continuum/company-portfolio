@@ -22,6 +22,7 @@ if (site) {
   };
 
   watch();
+  window.addEventListener('resize', update);
   if (site.querySelector('[data-tina-island]')) {
     // Tina replaces the Hero or header island after an edit.
     new MutationObserver(watch).observe(site, { childList: true, subtree: true });

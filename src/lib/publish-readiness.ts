@@ -92,10 +92,12 @@ export function getIncompleteSectionMessage(value: unknown, page?: unknown): str
 
 export function hasTemplateContent(value: unknown) {
   const document = record(value);
-  return visibleItems(document.sections).some((section) => !getIncompleteSectionMessage(section, document));
+  return visibleItems(document.sections).some((section) =>
+    getSectionType(section as SectionType) !== 'jumplinks' && !getIncompleteSectionMessage(section, document));
 }
 
 const copyFields = ['title', 'heading', 'eyebrow', 'supportingText', 'text', 'caption', 'body', 'summary', 'label', 'buttonLabel', 'secondaryLabel', 'question', 'answer'];
+// Review content is only rendered in the editor and saved preview, so scan public section lists directly.
 const sectionLists = ['sections', 'slides', 'blocks', 'rows', 'columns', 'photos', 'questions', 'messages', 'links', 'socialLinks', 'marqueeBlocks', 'marqueeItems'];
 const sampleCopy = /^(?:asdas(?:da)?|dsadsa|asdf+|lorem ipsum\b.*|announcement text \d+|example (?:blog post|case study)|add (?:your text|the approved company introduction) here\.?)$|\ba draft (?:for trying|you can use to try)\b|\breplace this draft with your post\b/i;
 

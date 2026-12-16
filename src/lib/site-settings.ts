@@ -15,6 +15,7 @@ export type SiteSettings = SiteAppearance & {
   brand?: SiteBrand | null;
   seo?: SeoDefaults | null;
   theme?: { defaultMode?: string | null; showToggle?: boolean | null } | null;
+  breadcrumbs?: { show?: boolean | null; position?: string | null } | null;
   navigation?: { inquiryEmail?: string | null } | null;
   removedArticleCategories?: RemovedArticleCategories | null;
 };
@@ -30,4 +31,8 @@ export function getThemeSettings(settings: SiteSettings): { defaultMode: 'light'
     defaultMode: settings.theme?.defaultMode === 'dark' ? 'dark' : 'light',
     showToggle: settings.theme?.showToggle !== false,
   };
+}
+
+export function getBreadcrumbPosition(settings: SiteSettings): 'belowHeader' | 'aboveBanner' {
+  return settings.breadcrumbs?.position === 'aboveBanner' ? 'aboveBanner' : 'belowHeader';
 }

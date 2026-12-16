@@ -1,11 +1,13 @@
 import type { Collection, Template, TinaField } from 'tinacms';
 import { buttonStyles, type ButtonStyle } from '../src/lib/button-style';
 import { galleryImageRatios, galleryLayouts } from '../src/lib/gallery-layout';
-import { getHeroImagePosition, isFeaturedProjectLimit } from '../src/lib/page-sections';
+import { getHeroImagePosition, isFeaturedProjectLimit, multicolumnCardAppearanceMax } from '../src/lib/page-sections';
 import { copyText } from '../src/lib/rich-copy';
-import { sectionLayoutControls, sectionPaddingControls, sectionPaddingNames, sectionPaddingPresets, sectionTypographyNames } from '../src/lib/section-layout';
+import { eyebrowFontSizeRange, sectionLayoutControls, sectionMarginControls, sectionMarginMax, sectionMarginNames, sectionPaddingControls,
+  sectionPaddingNames, sectionPaddingPresets, sectionTypographyNames } from '../src/lib/section-layout';
 import { getVideoSource, videoAspectRatios, videoCaptionPath } from '../src/lib/video-media';
 import { marqueeDefaultWidth, marqueeIcons } from '../src/lib/marquee';
+import { heroItalicFonts } from '../src/lib/site-theme';
 import { articleCategoryField } from './article-category';
 import { LinkDestination, validateLinkDestination } from './link-destination';
 import { copyDefault, richCopyField } from './rich-copy';
@@ -119,6 +121,14 @@ const mediaGradientDirection: TinaField = {
   ui: { format: (value) => value || 'up' },
 };
 
+const marginFields = sectionMarginNames.map((name) =>
+  numberInRange(name, sectionMarginControls[name].label, 0, sectionMarginMax, undefined, true));
+
+const heroItalicFontOptions = {
+  default: 'Default for this Hero',
+  ...Object.fromEntries(Object.entries(heroItalicFonts).map(([font, { label }]) => [font, label])),
+};
+
 const heroLayout = layoutField((name) => name !== 'mediaWidth');
 const hero: Template = {
   name: 'hero',
@@ -161,6 +171,16 @@ const hero: Template = {
       ...heroLayout,
       fields: [
         {
+          type: 'string', name: 'italicHeadingFont', label: 'Italic heading font',
+          description: 'Applies to italic text in the Hero heading.',
+          options: Object.entries(heroItalicFontOptions).map(([value, label]) => ({ value, label })),
+          ui: { format: (value: unknown) => typeof value === 'string' && Object.hasOwn(heroItalicFontOptions, value) ? value : 'default' },
+        },
+        {
+          ...displayChoice('frame', 'Frame', { default: 'Default', inset: 'Inset panel' }, 'default'),
+          description: 'Inset panel places the Hero background inside the page gutters.',
+        },
+        {
           type: 'string', name: 'imagePosition', label: 'Media position',
           description: 'Banner uses the image behind the text. Add an image to preview the banner.',
           options: [
@@ -200,6 +220,7 @@ const hero: Template = {
           ui: { format: (value) => value || 'center' },
         },
         ...heroLayout.fields,
+        ...marginFields,
       ],
     },
     {
@@ -380,6 +401,22 @@ const slideshow: Template = {
   ],
 };
 
+const panelFrame = displayChoice('frame', 'Frame', { default: 'Default', panel: 'Bordered panel' }, 'default');
+
+const eyebrowStyle: TinaField = {
+  type: 'object', name: 'eyebrowStyle', label: 'Label style',
+  fields: [
+    numberInRange('fontSize', 'Font size (px)', eyebrowFontSizeRange.min, eyebrowFontSizeRange.max,
+      'Leave blank to use the default label size.', true),
+    {
+      type: 'string', name: 'color', label: 'Color',
+      options: [{ value: 'default', label: 'Use section text color' }, ...paletteOptions],
+      ui: { format: (value) => value || 'default' },
+    },
+    colorField('customColor', 'Custom color'),
+  ],
+};
+
 const richTextLayout = layoutField((name) =>
   sectionTypographyNames.includes(name) || ['sectionWidth', 'contentGap', 'topSpacing', 'bottomSpacing'].includes(name));
 
@@ -419,18 +456,27 @@ const richText: Template = {
         },
         {
           name: 'eyebrow', label: 'Eyebrow',
-          fields: [richCopyField('text', 'Text', 'heading'), hiddenField],
+          fields: [richCopyField('text', 'Text', 'heading'), eyebrowStyle, hiddenField],
         },
       ],
     },
     {
       ...richTextLayout,
       fields: [
+        displayChoice('frame', 'Frame', { default: 'Default', panel: 'Bordered panel', inset: 'Inset panel' }, 'default'),
         {
           type: 'string', name: 'direction', label: 'Direction',
-          description: 'Horizontal blocks stack on mobile.',
-          options: [{ value: 'vertical', label: 'Vertical' }, { value: 'horizontal', label: 'Horizontal' }],
+          description: 'Buttons side by side groups adjacent Button blocks and wraps them when space is limited. Horizontal blocks stack on mobile.',
+          options: [
+            { value: 'vertical', label: 'Vertical' },
+            { value: 'horizontal', label: 'Horizontal' },
+            { value: 'buttonRow', label: 'Buttons side by side' },
+          ],
           ui: { format: (value) => value || 'vertical' },
+        },
+        {
+          type: 'boolean', name: 'fullWidthButtonsMobile', label: 'Full-width buttons on mobile',
+          description: 'Stack the buttons and fill the section width inside its padding on mobile.',
         },
         {
           type: 'string', name: 'alignment', label: 'Alignment',
@@ -580,7 +626,7 @@ const cardFields: TinaField[] = [
   hiddenField,
 ];
 
-const appearance: TinaField = {
+const appearance = {
   type: 'object', name: 'colors', label: 'Appearance',
   fields: [
     { type: 'string', name: 'background', label: 'Background color', options: [{ value: 'default', label: 'Use global default' }, ...paletteOptions] },
@@ -588,7 +634,7 @@ const appearance: TinaField = {
     { type: 'string', name: 'text', label: 'Text color', options: [{ value: 'default', label: 'Use global default' }, ...paletteOptions] },
     colorField('customText', 'Custom text color'),
   ],
-};
+} satisfies TinaField;
 
 const responsiveColumns = featuredWorkLayoutFields.filter(({ name }) => name === 'desktopColumns' || name === 'mobileColumns');
 const columnAlignments = { left: 'Left', center: 'Center', right: 'Right' };
@@ -622,7 +668,7 @@ function numberInRange(name: string, label: string, min: number, max: number, de
 }
 
 const columnLayout = layoutField((name) => sectionTypographyNames.includes(name));
-const columnFields: TinaField[] = [...cardFields, {
+const columnFields: TinaField[] = [...cardFields, eyebrowField, {
   ...columnLayout,
   fields: [
     displayChoice('alignment', 'Desktop content alignment', { default: 'Use section setting', ...columnAlignments }, 'default'),
@@ -632,6 +678,38 @@ const columnFields: TinaField[] = [...cardFields, {
     ...columnLayout.fields,
   ],
 }];
+
+const reviewContent: TinaField = {
+  type: 'object', name: 'reviewContent', label: 'Review content',
+  description: 'Edit alternate content for the live editor and saved preview.',
+  fields: [
+    { type: 'boolean', name: 'enabled', label: 'Show review content in preview' },
+    sectionHeading,
+    richCopyField('body', 'Intro'),
+    {
+      type: 'object', name: 'columns', label: 'Review cards', list: true, fields: columnFields,
+      ui: { itemProps: (item) => ({ label: copyText(item?.heading) || 'Review card' }) },
+    },
+  ],
+};
+
+const cardColorOptions = [
+  { value: 'default', label: 'Use column style' },
+  ...paletteOptions,
+  { value: 'transparent', label: 'Transparent' },
+];
+
+const cardAppearance: TinaField = {
+  type: 'object', name: 'cardAppearance', label: 'Card appearance',
+  fields: [
+    numberInRange('padding', 'Padding (px)', 0, multicolumnCardAppearanceMax, 'Leave blank to use the column style.', true),
+    numberInRange('cornerRadius', 'Corner radius (px)', 0, multicolumnCardAppearanceMax, 'Leave blank to use the column style.', true),
+    { type: 'string', name: 'background', label: 'Background color', options: cardColorOptions, ui: { format: (value) => value || 'default' } },
+    colorField('customBackground', 'Custom background color'),
+    { type: 'string', name: 'border', label: 'Border color', options: cardColorOptions, ui: { format: (value) => value || 'default' } },
+    colorField('customBorder', 'Custom border color'),
+  ],
+};
 
 const rowMobileOrders = { imageFirst: 'Image first', textFirst: 'Text first' };
 const rowImageWidths = { third: 'One third', half: 'Half', threeQuarters: 'Three quarters', full: 'Full width (stacked)' };
@@ -771,6 +849,7 @@ const additionalSections: Template[] = [
       ],
     },
   ], [
+    panelFrame,
     displayChoice('blogLayout', 'Cards layout', { grid: 'Grid', carousel: 'Carousel', editorial: 'Editorial' }, 'grid'),
     { type: 'boolean', name: 'blogMobileCarousel', label: 'Carousel on mobile', description: 'Use a swipeable carousel on mobile with Grid or Editorial.' },
     ...responsiveColumns.map((field) => ({ ...field, description: field.name === 'mobileColumns' ? 'Applies to the mobile grid.' : 'Applies to Grid and Carousel.' })),
@@ -828,12 +907,17 @@ const additionalSections: Template[] = [
       fields: [{ type: 'string', name: 'question', label: 'Question' }, richCopyField('answer', 'Answer'), hiddenField],
     },
   ], [
+    panelFrame,
     { type: 'boolean', name: 'openFirstQuestion', label: 'Open first question by default' },
     { type: 'boolean', name: 'showQuestionBorders', label: 'Show question borders' },
   ], { heading: 'Frequently asked questions' }),
   extraSection('multicolumn', 'Multicolumn', [
     { type: 'object', name: 'columns', label: 'Columns', list: true, fields: columnFields },
+    eyebrowStyle,
+    reviewContent,
+    cardAppearance,
   ], [
+    panelFrame,
     ...responsiveColumns,
     { type: 'boolean', name: 'showColumnHeading', label: 'Show section heading', ui: { format: (value) => value !== false } },
     displayChoice('columnAlignment', 'Desktop column content alignment', { default: 'Default (center)', ...columnAlignments }, 'default'),
@@ -841,12 +925,13 @@ const additionalSections: Template[] = [
     displayChoice('columnVerticalAlignment', 'Vertical column alignment', { top: 'Top', center: 'Center', bottom: 'Bottom', stretch: 'Stretch' }, 'top'),
     numberInRange('columnGap', 'Horizontal gap (px)', 0, 100),
     numberInRange('columnRowGap', 'Vertical gap (px)', 0, 100),
-    displayChoice('columnAppearance', 'Column style', { plain: 'Plain', bordered: 'Bordered' }, 'plain'),
+    displayChoice('columnAppearance', 'Column style', { plain: 'Plain', bordered: 'Bordered', service: 'Service cards' }, 'plain'),
   ], { buttons: true, initial: { columns: [{}, {}, {}], layout: { desktopColumns: '3', mobileColumns: '1', showColumnHeading: false,
     topSpacing: 'custom', topSpacingPixels: 48, bottomSpacing: 'custom', bottomSpacingPixels: 48 } } }),
   extraSection('multirow', 'Multirow', [
     { type: 'object', name: 'rows', label: 'Rows', list: true, fields: rowFields },
   ], [
+    panelFrame,
     { type: 'boolean', name: 'showRowHeading', label: 'Show section heading', ui: { format: (value) => value !== false } },
     displayChoice('rowOrder', 'Desktop image placement', {
       alternate: 'Alternate, starting with image left', alternateRight: 'Alternate, starting with image right',
@@ -866,12 +951,54 @@ const additionalSections: Template[] = [
   } } }),
 ];
 
+const jumpLinksLayout = layoutField((name) =>
+  ['contentGap', 'buttonTextSize', 'topSpacing', 'bottomSpacing'].includes(name));
+
+const jumpLinks: Template = {
+  name: 'jumplinks',
+  label: 'Pill buttons',
+  fields: [
+    {
+      ...jumpLinksLayout,
+      fields: [
+        displayChoice('sectionWidth', 'Width', {
+          default: 'Page',
+          ...Object.fromEntries(sectionLayoutControls.sectionWidth.choices.map(([value, label]) => [value, label])),
+        }, 'full'),
+        ...jumpLinksLayout.fields,
+        displayChoice('alignment', 'Desktop alignment', columnAlignments, 'left'),
+        displayChoice('mobileAlignment', 'Mobile alignment', { default: 'Same as desktop', ...columnAlignments }, 'default'),
+        ...marginFields,
+      ],
+    },
+    {
+      ...appearance,
+      fields: [
+        ...appearance.fields,
+        {
+          type: 'string', name: 'pillBackground', label: 'Pill background color',
+          options: [{ value: 'transparent', label: 'Transparent' }, ...paletteOptions],
+          ui: { format: (value) => value || 'transparent' },
+        },
+        colorField('customPillBackground', 'Custom pill background color'),
+        {
+          type: 'string', name: 'pillBorder', label: 'Pill border color',
+          options: [{ value: 'default', label: 'Use global default' }, { value: 'transparent', label: 'Transparent' }, ...paletteOptions],
+          ui: { format: (value) => value || 'default' },
+        },
+        colorField('customPillBorder', 'Custom pill border color'),
+      ],
+    },
+    hiddenField,
+  ],
+};
+
 export const sectionsField = {
   type: 'object',
   name: 'sections',
   label: 'Sections',
   list: true,
-  templates: [hero, slideshow, richText, imageWithText, ...additionalSections, ...([
+  templates: [hero, slideshow, jumpLinks, richText, imageWithText, ...additionalSections, ...([
     {
       name: 'work',
       label: 'Featured work',
@@ -947,6 +1074,7 @@ export const sectionsField = {
         {
           ...layout,
           fields: [
+            ...(['work', 'contact'].includes(template.name) ? [panelFrame] : []),
             ...(template.name === 'work' ? featuredWorkLayoutFields : []),
             ...(template.name === 'gallery' ? [
               displayChoice('galleryLayout', 'Layout', galleryLayouts, 'grid'),
@@ -966,6 +1094,9 @@ export const sectionsField = {
   })],
 } satisfies NonNullable<Collection['fields']>[number];
 
+const standaloneLayout = layoutField((name) => name !== 'mediaWidth' && name !== 'buttonTextSize');
+const standalonePanelLayout = { ...standaloneLayout, fields: [panelFrame, ...standaloneLayout.fields] };
+
 function listingSection(name: string, label: string, heading: string): Template {
   return {
     name,
@@ -975,7 +1106,7 @@ function listingSection(name: string, label: string, heading: string): Template 
       projectCategoryFilter,
       sectionHeading,
       richCopyField('body', 'Text'),
-      layoutField((name) => name !== 'mediaWidth' && name !== 'buttonTextSize'),
+      standalonePanelLayout,
       hiddenField,
     ],
   };
@@ -992,7 +1123,7 @@ export const sitePageSectionsField = {
         sectionHeading,
         richCopyField('body', 'Introduction'),
         { type: 'string', name: 'bookingUrl', label: 'Cal.com booking link', description: 'Paste the public link for a specific meeting from Cal.com.' },
-        layoutField((name) => name !== 'mediaWidth' && name !== 'buttonTextSize'),
+        standalonePanelLayout,
         hiddenField,
       ],
     },

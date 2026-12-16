@@ -40,7 +40,8 @@ const savedConfirmation = projectInquiry && !preview ? await getEntry('sitePages
 const confirmation: PageSection | undefined = savedConfirmation?.data.sections.find((item) => item._template === 'hero');
 ---
 
-<section id={primary ? 'contact' : undefined} tabindex={primary ? -1 : undefined} class="section page-section contact-section"
+<section id={primary ? 'contact' : undefined} tabindex={primary ? -1 : undefined}
+  class:list={['section', 'page-section', 'contact-section', { 'section--panel': section.layout?.frame === 'panel' }]}
   style={getSectionStyles(section.layout)} data-tina-field={field}>
   {copyText(section.eyebrow) && <p class="section-eyebrow" data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>}
   {hasHeading && <h2 id={fieldPrefix + '-heading'} data-tina-field={tinaField(section, 'heading') || undefined}><RichCopy value={section.heading} inline /></h2>}

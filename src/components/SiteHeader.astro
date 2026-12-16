@@ -9,11 +9,17 @@ interface Props {
   group: LayoutGroup;
   settings: SiteSettings;
   preview?: boolean;
+  savedPreview?: boolean;
 }
 
-const { group, settings, preview = false } = Astro.props;
-const sections = (group.sections ?? []).flatMap((section, index) =>
-  section && !section.hidden ? [{ section, index, type: getSectionType(section) }] : []);
+const { group, settings, preview = false, savedPreview = false } = Astro.props;
+const includePreviewAnnouncements = preview || savedPreview || import.meta.env.DEV;
+const sections = (group.sections ?? []).flatMap((section, index) => {
+  if (!section || section.hidden) return [];
+  const type = getSectionType(section);
+  if (type === 'announcement' && section.previewOnly === true && !includePreviewAnnouncements) return [];
+  return [{ section, index, type }];
+});
 ---
 
 <div class="header-group">

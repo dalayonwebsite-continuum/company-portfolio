@@ -3,8 +3,35 @@
   "draft": false,
   "sections": [
     {
+      "_template": "hero",
+      "heading": "Blog",
+      "layout": {
+        "frame": "inset",
+        "alignment": "left",
+        "sectionWidth": "wide",
+        "topSpacing": "default",
+        "marginTop": 80,
+        "mobileMarginTop": 40,
+        "headingSize": "large"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
+      }
+    },
+    {
       "_template": "posts",
-      "heading": "Blog"
+      "layout": {
+        "frame": "panel",
+        "sectionWidth": "wide",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
     }
   ]
 }

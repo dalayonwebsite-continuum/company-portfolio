@@ -22,6 +22,7 @@ const logoPosition = positions.find((position) => position === section.logo?.pos
 const menuPosition = positions.find((position) => position === menu?.position) ?? 'right';
 const logo = sectionImagePath(settings.brand?.logo);
 const siteName = getSiteName(settings);
+const wordmark = siteName.toLowerCase() === 'dalayon' ? 'dalayon' : siteName;
 const { defaultMode, showToggle } = getThemeSettings(settings);
 const visibleLinks = await getHeaderLinks(section.links);
 const booking = visibleLinks.find(link => internalLinkPath(link.href.trim()) === '/book/');
@@ -67,7 +68,7 @@ for (const [device, size] of [['desktop', settings.brand?.logoHeightDesktop], ['
                 {logo ? <img src={logo} alt={siteName} data-tina-field={tinaField(settings.brand, 'logo') || undefined} /> : (
                   <>
                     <img class="wordmark__mark" src="/uploads/dalayon-wireframe-mark.png" alt="" width="203" height="160" />
-                    <span class="wordmark__name">{siteName}<small>CONTINUUM OPC</small></span>
+                    <span class="wordmark__name">{wordmark}<small>CONTINUUM OPC</small></span>
                   </>
                 )}
               </a>
@@ -96,7 +97,13 @@ for (const [device, size] of [['desktop', settings.brand?.logoHeightDesktop], ['
               <span aria-hidden="true">◐</span>
             </button>
           )}
-          {booking && <SiteLinks links={[booking]} class="button site-header__booking" />}
+          {booking && (
+            <a class="button site-header__booking" href={booking.href.trim()}
+              data-tina-field={tinaField(booking, 'label') || undefined}
+              data-dalayon-editor-target={tinaField(booking) || undefined}>
+              {booking.label}<span aria-hidden="true">↗</span>
+            </a>
+          )}
         </div>
       )}
     </div>
@@ -117,10 +124,13 @@ for (const [device, size] of [['desktop', settings.brand?.logoHeightDesktop], ['
 </header>
 
 <style>
-  .wordmark--fallback {
+  .site-header .wordmark--fallback {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.5625rem;
+    font-size: 1.4375rem;
+    font-weight: 700;
+    letter-spacing: 0;
   }
 
   .wordmark img.wordmark__mark {
@@ -139,22 +149,27 @@ for (const [device, size] of [['desktop', settings.brand?.logoHeightDesktop], ['
   .wordmark__name {
     display: grid;
     gap: 0.25rem;
-    line-height: 1.05;
+    line-height: 1;
     overflow-wrap: anywhere;
   }
 
   .wordmark__name small {
-    font-size: 0.6rem;
-    letter-spacing: 0.09em;
+    font-size: 0.5625rem;
+    letter-spacing: 0.0625rem;
   }
 
   .site-header__links { align-items: center; }
   .site-header__mobile .site-header__links { align-items: flex-start; }
 
   .site-header__actions {
+    --header-control-height: 2.8125rem;
+    --header-control-radius: 0.4375rem;
     display: none;
     align-items: center;
-    gap: 0.625rem;
+    gap: 1.5rem;
+    flex-shrink: 0;
+    min-inline-size: 0;
+    max-inline-size: 100%;
     margin-inline-start: auto;
     grid-column: -1;
     grid-row: 1;
@@ -163,26 +178,42 @@ for (const [device, size] of [['desktop', settings.brand?.logoHeightDesktop], ['
   .site-header__actions[data-has-booking],
   :global(html[data-theme-ready][data-theme-switch='true']) .site-header__actions { display: flex; }
 
-  .site-header__actions :global(.site-header__booking) {
-    min-block-size: 2.75rem;
-    padding: 0.45rem 0.8rem;
-    align-content: center;
-    font-weight: 700;
+  .site-header__actions .site-header__booking {
+    --button-background: var(--site-color-brand);
+    --button-text: var(--site-color-onBrand);
+    --button-border-width: 1px;
+    --button-border: transparent;
+    --button-radius: var(--header-control-radius);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25em;
+    min-block-size: var(--header-control-height);
+    padding: 0.5rem 1.0625rem;
+    overflow-wrap: anywhere;
   }
 
   .site-header__theme {
     display: none;
     flex: none;
     place-items: center;
-    inline-size: 2.75rem;
-    block-size: 2.75rem;
+    inline-size: 3rem;
+    block-size: var(--header-control-height);
     padding: 0;
-    border: 1px solid var(--site-color-border);
-    border-radius: var(--site-button-secondary-radius);
-    background: var(--site-color-surface);
+    border: 1px solid transparent;
+    border-radius: var(--header-control-radius);
+    background: #d9efdf;
     color: var(--site-color-text);
     font: inherit;
-    font-size: 1.15rem;
+  }
+
+  :global(html[data-site-theme='dark']) .site-header__theme {
+    background: var(--site-color-surface);
+    border-color: var(--site-color-muted);
+  }
+
+  :global(html[data-site-theme='dark']) .site-header__actions .site-header__booking {
+    --button-border: color-mix(in srgb, var(--site-color-onBrand) 40%, var(--site-color-brand));
   }
 
   :global(html[data-theme-ready][data-theme-switch='true']) .site-header__theme { display: inline-grid; }
@@ -192,6 +223,7 @@ for (const [device, size] of [['desktop', settings.brand?.logoHeightDesktop], ['
 
   @media (max-width: 56rem) {
     :global(.site:has(.site-header--sticky .site-header__actions[data-has-booking])) { --site-sticky-offset: 9rem; }
+    .site-header__actions { gap: 0.625rem; }
   }
 
   @media (max-width: 39.999rem) {

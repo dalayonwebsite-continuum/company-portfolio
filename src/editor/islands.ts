@@ -28,7 +28,7 @@ export const islands = {
     fetch: getScopedPage,
     component: HomeSections,
     wrapper: { tag: 'main' },
-    propsFromData: (result) => ({ data: pageData(result).page, settings: pageSettings(result), preview: true }),
+    propsFromData: (result) => ({ data: pageData(result).page, settings: pageSettings(result), breadcrumbLabel: 'Homepage', preview: true }),
   },
   'header-group': {
     fetch: getScopedPage,

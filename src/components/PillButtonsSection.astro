@@ -1,0 +1,91 @@
+---
+import { tinaField } from '@tinacms/astro/tina-field';
+import type { PageSection } from '../lib/page-sections';
+import { getSectionStyles } from '../lib/section-layout';
+import { resolvePaletteColor } from '../lib/site-theme';
+import SectionPlaceholder from './SectionPlaceholder.astro';
+
+interface Props {
+  section: PageSection;
+  links: ReadonlyArray<{ id: string; label: string }>;
+}
+
+const { section, links } = Astro.props;
+const { layout, colors } = section;
+const field = tinaField(section) || undefined;
+const background = resolvePaletteColor(colors?.customBackground, colors?.background, 'transparent', true);
+const text = resolvePaletteColor(colors?.customText, colors?.text, 'text');
+const pillBackground = resolvePaletteColor(colors?.customPillBackground, colors?.pillBackground, 'transparent', true);
+const pillBorder = resolvePaletteColor(colors?.customPillBorder, colors?.pillBorder, 'border', true);
+const styles = {
+  ...getSectionStyles(layout),
+  ...(layout?.sectionWidth === 'default' && { '--section-width': 'var(--site-content-width)' }),
+  '--pill-section-background': background,
+  '--pill-section-text': text,
+  '--pill-background': pillBackground,
+  '--pill-border': pillBorder,
+  '--pill-hover-background': pillBackground !== 'transparent' || background !== 'transparent' || text !== 'var(--site-color-text)'
+    ? 'color-mix(in srgb, var(--pill-background), var(--pill-section-text) 12%)'
+    : 'var(--site-color-surface)',
+};
+---
+
+{(field || links.length > 0) && (
+  <nav class="section-jumps section page-section" aria-label="On this page" data-tina-field={field} style={styles}
+    data-alignment={layout?.alignment} data-mobile-alignment={layout?.mobileAlignment}>
+    {links.length ? (
+      <ul role="list">
+        {links.map(({ id, label }) => <li><a href={'#' + id}>{label}</a></li>)}
+      </ul>
+    ) : <SectionPlaceholder message="Add a heading to a section to create a jump link." />}
+  </nav>
+)}
+
+<style>
+  .section-jumps {
+    --section-padding-top: 1.25rem;
+    --section-padding-bottom: 0px;
+    width: min(100% - 3rem, var(--section-width, 100%));
+    margin-block: var(--section-margin-top, 0px) var(--section-margin-bottom, 0px);
+    color: var(--pill-section-text);
+    background: var(--pill-section-background);
+  }
+
+  .section-jumps[data-alignment="center"] { --pill-alignment: center; }
+  .section-jumps[data-alignment="right"] { --pill-alignment: end; }
+
+  @media (max-width: 39.999rem) {
+    .section-jumps {
+      margin-block: var(--section-margin-top-mobile, var(--section-margin-top, 0px))
+        var(--section-margin-bottom-mobile, var(--section-margin-bottom, 0px));
+    }
+
+    .section-jumps[data-mobile-alignment="left"] { --pill-alignment: start; }
+    .section-jumps[data-mobile-alignment="center"] { --pill-alignment: center; }
+    .section-jumps[data-mobile-alignment="right"] { --pill-alignment: end; }
+  }
+
+  .section-jumps ul {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: var(--pill-alignment, start);
+    gap: var(--section-gap, 0.5rem);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .section-jumps a {
+    display: block;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid var(--pill-border);
+    border-radius: 999px;
+    color: inherit;
+    background: var(--pill-background);
+    font-size: var(--section-button-text-size, 0.875rem);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .section-jumps a:hover { background: var(--pill-hover-background); }
+</style>

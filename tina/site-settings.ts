@@ -89,6 +89,28 @@ export const settingsCollection: Collection = {
     },
     {
       type: 'object',
+      name: 'breadcrumbs',
+      label: 'Breadcrumbs',
+      fields: [
+        {
+          type: 'boolean',
+          name: 'show',
+          label: 'Show breadcrumbs',
+          description: 'Show the Home link and current page name across the site.',
+          ui: { format: (value) => value !== false },
+        },
+        {
+          type: 'string',
+          name: 'position',
+          label: 'Position',
+          description: 'Above banner places breadcrumbs just above a leading Hero, or at the top of the page content on other pages.',
+          options: [{ value: 'belowHeader', label: 'Below header' }, { value: 'aboveBanner', label: 'Above banner' }],
+          ui: { format: (value) => value === 'aboveBanner' ? 'aboveBanner' : 'belowHeader' },
+        },
+      ],
+    },
+    {
+      type: 'object',
       name: 'colors',
       label: 'Colors',
       description: 'Set the site palette. Buttons can use these same colors.',

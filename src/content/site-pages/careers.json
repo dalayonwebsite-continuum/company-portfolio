@@ -14,13 +14,23 @@
       "layout": {
         "headingSize": "large",
         "mobileHeadingSize": "large",
-        "topSpacing": "roomy",
-        "bottomSpacing": "roomy",
-        "sectionWidth": "full"
+        "topSpacing": "default",
+        "bottomSpacing": "default",
+        "sectionWidth": "wide",
+        "frame": "inset",
+        "alignment": "left",
+        "marginTop": 80,
+        "mobileMarginTop": 40
       },
       "colors": {
         "background": "brand",
         "text": "onBrand"
+      }
+    },
+    {
+      "_template": "jumplinks",
+      "layout": {
+        "sectionWidth": "wide"
       }
     },
     {
@@ -42,9 +52,15 @@
         }
       ],
       "layout": {
-        "headingSize": "medium",
-        "topSpacing": "roomy",
-        "bottomSpacing": "roomy"
+        "headingSize": "small",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "frame": "panel",
+        "sectionWidth": "wide",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
       }
     },
     {
@@ -65,18 +81,22 @@
         }
       ],
       "layout": {
-        "topSpacing": "roomy",
-        "bottomSpacing": "roomy",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
         "desktopColumns": "3",
         "mobileColumns": "1",
         "columnAlignment": "left",
         "columnVerticalAlignment": "stretch",
-        "columnAppearance": "bordered",
-        "columnGap": 20,
-        "columnRowGap": 20
-      },
-      "colors": {
-        "background": "surface"
+        "columnAppearance": "service",
+        "columnGap": 16,
+        "columnRowGap": 16,
+        "frame": "panel",
+        "sectionWidth": "wide",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24,
+        "buttonTextSize": "small"
       }
     }
   ]

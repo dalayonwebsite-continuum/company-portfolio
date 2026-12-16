@@ -1,12 +1,14 @@
 ---
 import { getCollection, getEntry, render } from 'astro:content';
 import ArticleStory from '../components/ArticleStory.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
 import HomeSections from '../components/HomeSections.astro';
 import ServiceFinder from '../components/ServiceFinder.astro';
 import home from '../content/pages/home.json';
 import Layout from '../layouts/Layout.astro';
 import { articleDirectories, contentPath } from '../lib/editor-pages';
 import { defaultStorySections } from '../lib/page-sections';
+import { getBreadcrumbPosition, siteSettings } from '../lib/site-settings';
 import { getPagePreview, getSavedArticle } from './data';
 import EditorArticle from './EditorArticle.astro';
 
@@ -35,35 +37,44 @@ const cloudPage = hosted && documentPath ? await getPagePreview({ document, rela
   }) : undefined;
 const savedArticle = collection && relativePath ? (hosted ? cloudPage?.data[collection]
   : !article ? await getSavedArticle(collection, relativePath) : undefined) : undefined;
-const cloudSettings = cloudPage?.settings;
+const settings = cloudPage?.settings ?? siteSettings;
 const cloudData = cloudPage?.data[document];
 const data = cloudData ?? article?.data ?? savedArticle ?? sitePage?.data ?? home;
 const Content = article && (await render(article)).Content;
 const index = collection === 'project' ? { href: '/work/', label: 'All work' } : undefined;
 const missing = kind !== 'home' && !cloudData && !sitePage && !article && !savedArticle;
+const missingTitle = 'Page not found';
 if (missing) Astro.response.status = 404;
 Astro.response.headers.set('Cache-Control', 'no-store');
 ---
 
-<Layout page={missing ? { title: 'Page not found' } : data} includeSiteName={kind !== 'home'} savedPreview
-  settings={cloudSettings} header={cloudPage?.data.headerGroup} footer={cloudPage?.data.footerGroup}>
+<Layout page={missing ? { title: missingTitle } : data} includeSiteName={kind !== 'home'} savedPreview
+  breadcrumbLabel={kind === 'home' ? 'Homepage' : undefined}
+  settings={settings} header={cloudPage?.data.headerGroup} footer={cloudPage?.data.footerGroup}>
   <main id="site-main" tabindex="-1" data-standalone-preview>
-    {missing && <div class="section"><h1>Page not found</h1></div>}
+    {missing && (
+      <>
+        {settings.breadcrumbs?.show !== false && getBreadcrumbPosition(settings) === 'aboveBanner' &&
+          <Breadcrumbs label={missingTitle} />}
+        <div class="section"><h1>{missingTitle}</h1></div>
+      </>
+    )}
     {article && collection && Content && (
-      <HomeSections data={{ ...article.data, sections: article.data.sections ?? defaultStorySections }} showTitle>
+      <HomeSections data={{ ...article.data, sections: article.data.sections ?? defaultStorySections }} showTitle savedPreview settings={settings}>
         <ArticleStory entry={article.data} collection={collection} index={index} slot="story">
           <Content />
         </ArticleStory>
       </HomeSections>
     )}
-    {savedArticle && collection && <EditorArticle entry={savedArticle} kind={collection} preview={false} settings={cloudSettings} />}
+    {savedArticle && collection && <EditorArticle entry={savedArticle} kind={collection} preview={false} savedPreview settings={settings} />}
     {!missing && kind === 'page' && slug === 'services' && (
-      <HomeSections data={data} showTitle={kind === 'page'} settings={cloudSettings}>
+      <HomeSections data={data} showTitle={kind === 'page'} savedPreview settings={settings}>
         <ServiceFinder page={data} slot="before-last" />
       </HomeSections>
     )}
     {!missing && !collection && !(kind === 'page' && slug === 'services') && (
-      <HomeSections data={data} showTitle={kind === 'page'} settings={cloudSettings} />
+      <HomeSections data={data} showTitle={kind === 'page'} savedPreview settings={settings}
+        breadcrumbLabel={kind === 'home' ? 'Homepage' : undefined} />
     )}
   </main>
 </Layout>

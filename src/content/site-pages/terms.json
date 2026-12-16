@@ -12,15 +12,25 @@
       "heading": "Clear expectations.  \n*Responsible use.*\n",
       "body": "This draft outlines the subjects DALAYON will review for its website terms.\n",
       "layout": {
-        "sectionWidth": "full",
+        "sectionWidth": "wide",
         "headingSize": "large",
         "mobileHeadingSize": "medium",
-        "topSpacing": "roomy",
-        "bottomSpacing": "roomy"
+        "topSpacing": "default",
+        "bottomSpacing": "default",
+        "frame": "inset",
+        "alignment": "left",
+        "marginTop": 80,
+        "mobileMarginTop": 40
       },
       "colors": {
         "background": "brand",
         "text": "onBrand"
+      }
+    },
+    {
+      "_template": "jumplinks",
+      "layout": {
+        "sectionWidth": "wide"
       }
     },
     {
@@ -41,15 +51,22 @@
         }
       ],
       "layout": {
-        "topSpacing": "roomy",
-        "bottomSpacing": "roomy",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
         "desktopColumns": "3",
         "mobileColumns": "1",
         "columnAlignment": "left",
         "columnVerticalAlignment": "stretch",
-        "columnAppearance": "bordered",
-        "columnGap": 20,
-        "columnRowGap": 20
+        "columnAppearance": "service",
+        "columnGap": 16,
+        "columnRowGap": 16,
+        "frame": "panel",
+        "sectionWidth": "wide",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24,
+        "buttonTextSize": "small"
       }
     },
     {
@@ -71,10 +88,19 @@
         }
       ],
       "layout": {
-        "headingSize": "medium",
-        "topSpacing": "roomy",
-        "bottomSpacing": "roomy",
-        "contentGap": "regular"
+        "frame": "inset",
+        "direction": "buttonRow",
+        "fullWidthButtonsMobile": true,
+        "alignment": "center",
+        "sectionWidth": "wide",
+        "headingSize": "small",
+        "textSize": "small",
+        "buttonTextSize": "small",
+        "contentGap": "compact"
+      },
+      "colors": {
+        "background": "brand",
+        "text": "onBrand"
       }
     }
   ]

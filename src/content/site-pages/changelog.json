@@ -12,15 +12,25 @@
       "heading": "Continuous work.  \n*Visible progress.*\n",
       "body": "This draft shows where approved updates about the DALAYON website can appear.\n",
       "layout": {
-        "sectionWidth": "full",
+        "sectionWidth": "wide",
         "headingSize": "large",
         "mobileHeadingSize": "medium",
-        "topSpacing": "roomy",
-        "bottomSpacing": "roomy"
+        "topSpacing": "default",
+        "bottomSpacing": "default",
+        "frame": "inset",
+        "alignment": "left",
+        "marginTop": 80,
+        "mobileMarginTop": 40
       },
       "colors": {
         "background": "brand",
         "text": "onBrand"
+      }
+    },
+    {
+      "_template": "jumplinks",
+      "layout": {
+        "sectionWidth": "wide"
       }
     },
     {
@@ -36,10 +46,15 @@
         }
       ],
       "layout": {
-        "headingSize": "medium",
-        "topSpacing": "roomy",
-        "bottomSpacing": "roomy",
-        "contentGap": "regular"
+        "headingSize": "small",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "contentGap": "regular",
+        "frame": "panel",
+        "sectionWidth": "wide",
+        "textSize": "small",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
       }
     },
     {
@@ -55,13 +70,15 @@
         }
       ],
       "layout": {
-        "headingSize": "medium",
-        "topSpacing": "roomy",
-        "bottomSpacing": "roomy",
-        "contentGap": "regular"
-      },
-      "colors": {
-        "background": "surface"
+        "headingSize": "small",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "contentGap": "regular",
+        "frame": "panel",
+        "sectionWidth": "wide",
+        "textSize": "small",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
       }
     }
   ]

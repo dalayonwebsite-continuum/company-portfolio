@@ -22,7 +22,7 @@ const { page, includeSiteName, scope, chrome, settings } = Astro.props;
 ---
 
 <Layout page={page} includeSiteName={includeSiteName} settings={settings} showSiteChrome={false} preview>
-  <SiteChrome settings={settings}>
+  <SiteChrome settings={settings} breadcrumbLabel={scope.document === 'page' ? 'Homepage' : page.title}>
     <TinaIsland slot="header" name="header-group" wrapper={islands['header-group'].wrapper} params={scope} primary={scope.group === 'header'}>
       <SiteHeader group={chrome.headerGroup ?? headerGroup} settings={settings} preview />
     </TinaIsland>

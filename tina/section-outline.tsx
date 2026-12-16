@@ -90,17 +90,25 @@ export function outlineItem(form: Form, path: string) {
   let fields = form.fields;
   let parent = form.values;
   let result: { label: string; icon: OutlineIconName } | undefined;
-  for (let offset = 0; offset < parts.length; offset += 2) {
+  for (let offset = 0; offset < parts.length;) {
     const field = fields.find(({ name }) => name === parts[offset]);
+    if (!field) return undefined;
+    if (!field.list && field.fields) {
+      fields = field.fields;
+      parent = parent?.[field.name];
+      offset++;
+      continue;
+    }
     const index = Number(parts[offset + 1]);
-    const item = field && items(parent?.[field.name])[index];
-    if (!field || !item) return undefined;
+    const item = items(parent?.[field.name])[index];
+    if (!item) return undefined;
     const template = field.templates?.[item._template ?? ''];
     result = offset === 0
       ? { label: template?.label ?? 'Section ' + (index + 1), icon: sectionIcon(item._template) }
       : { label: blockLabel(field, index, item, parent), icon: blockIcon(item._template ?? field.name) };
     fields = template?.fields ?? field.fields ?? [];
     parent = item;
+    offset += 2;
   }
   return result;
 }

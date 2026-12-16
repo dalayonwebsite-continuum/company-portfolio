@@ -3,19 +3,27 @@ import { tinaField } from '@tinacms/astro/tina-field';
 import { buttonStyleClass } from '../lib/button-style';
 import RichCopy from './RichCopy.astro';
 import SectionPhoto from './SectionPhoto.astro';
+import { contentPath, templatePreviewPath } from '../lib/editor-pages';
+import { parseCopy } from '../lib/markdown-copy';
 import type { PageSection } from '../lib/page-sections';
+import { getProjects, projectPath } from '../lib/projects';
 import { copyText } from '../lib/rich-copy';
 import { getSectionStyles } from '../lib/section-layout';
 import { sectionImagePath } from '../lib/section-media';
-import { isInternalSiteLink } from '../lib/site-links';
+import { internalLinkPath, isInternalSiteLink } from '../lib/site-links';
 import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
+import { isHexColor, resolvePaletteColor, sitePalette } from '../lib/site-theme';
 
 interface Props {
   section: PageSection;
+  review?: PageSection['reviewContent'];
 }
 
-const { section } = Astro.props;
-const { columns, layout } = section;
+const { section, review } = Astro.props;
+const { cardAppearance, layout } = section;
+const reviewColumns = review?.columns;
+const columns = reviewColumns ?? section.columns;
+const serviceCards = layout?.columnAppearance === 'service';
 const editorPreview = Boolean(tinaField(section));
 const desktopColumns = ['1', '2', '3', '4'].find((value) => value === layout?.desktopColumns) ?? '3';
 const mobileColumns = layout?.mobileColumns === '2' ? '2' : '1';
@@ -27,13 +35,30 @@ const listStyles = {
   '--multicolumn-row-gap': pixels(layout?.columnRowGap),
   '--multicolumn-alignment-desktop': desktopAlignment,
   '--multicolumn-alignment-mobile': alignment(layout?.mobileColumnAlignment) ?? desktopAlignment,
+  '--multicolumn-card-padding': pixels(cardAppearance?.padding),
+  '--multicolumn-card-radius': pixels(cardAppearance?.cornerRadius),
+  '--multicolumn-card-background': cardColor(cardAppearance?.customBackground, cardAppearance?.background),
+  '--multicolumn-card-border': cardColor(cardAppearance?.customBorder, cardAppearance?.border),
 };
 const candidates = (columns ?? []).flatMap((card, index) => card && !card.hidden ? [{ card, index }] : []);
-const paths = candidates.some(({ card }) => card.buttonLabel?.trim() && isInternalSiteLink(card.primaryHref?.trim() ?? ''))
-  ? (await getPublishedNavigation()).publishedPaths : undefined;
+const hasInternalLinks = candidates.some(({ card }) => card.buttonLabel?.trim() && isInternalSiteLink(card.primaryHref?.trim() ?? ''));
+const [navigation, previewProjects] = await Promise.all([
+  hasInternalLinks ? getPublishedNavigation() : undefined,
+  reviewColumns && hasInternalLinks ? getProjects(true) : [],
+]);
+const draftLinks = new Map(previewProjects.flatMap((project) => {
+  const document = project.data.draft && project.filePath ? contentPath(project.filePath) : undefined;
+  const path = document && templatePreviewPath(document);
+  return path ? [[projectPath(project), path + '?standalone']] : [];
+}));
 const entries = candidates.flatMap(({ card, index }) => {
-  const [link] = getVisibleLinks([{ href: card.primaryHref?.trim(), label: card.buttonLabel }], paths);
-  const hasContent = Boolean(copyText(card.heading) || copyText(card.body) || sectionImagePath(card.image) || sectionImagePath(card.mobileImage) || link);
+  const href = card.primaryHref?.trim() ?? '';
+  const label = card.buttonLabel?.trim();
+  const [publicLink] = getVisibleLinks([{ href, label }], navigation?.publishedPaths);
+  const previewHref = draftLinks.get(internalLinkPath(href) ?? '');
+  const link = publicLink ?? (label && previewHref ? { label, href: previewHref } : undefined);
+  const hasContent = Boolean(copyText(card.heading) || copyText(card.eyebrow) || copyText(card.body) ||
+    sectionImagePath(card.image) || sectionImagePath(card.mobileImage) || link);
   return hasContent || editorPreview ? [{ card, index, link, hasContent }] : [];
 });
 const displayColumns = editorPreview && entries.length === 0
@@ -48,6 +73,12 @@ function alignment(value?: string | null) {
 function pixels(value?: number | null) {
   return typeof value === 'number' && value >= 0 && value <= 100 ? value + 'px' : undefined;
 }
+
+function cardColor(custom?: string | null, color?: string | null) {
+  if (isHexColor(custom) || color === 'transparent' || (color && Object.hasOwn(sitePalette, color))) {
+    return resolvePaletteColor(custom, color, 'transparent', true);
+  }
+}
 ---
 
 {displayColumns.length > 0 && (
@@ -56,6 +87,7 @@ function pixels(value?: number | null) {
     {displayColumns.map((entry) => {
       const card = entry?.card;
       const columnLayout = card?.layout;
+      const heading = copyText(parseCopy(card?.heading));
       const desktop = alignment(columnLayout?.alignment);
       const styles = {
         ...getSectionStyles(columnLayout),
@@ -66,14 +98,21 @@ function pixels(value?: number | null) {
       return (
         <li class:list={['multicolumn-card', { 'section-placeholder-card': !entry?.hasContent }]}
           data-image-ratio={columnLayout?.imageRatio} style={styles}
-          data-tina-field={entry ? tinaField(section, 'columns', entry.index) || undefined : undefined}>
+          data-tina-field={entry ? tinaField(reviewColumns ? review : section, 'columns', entry.index) || undefined : undefined}>
           {card && entry?.hasContent ? (
             <>
               <SectionPhoto photo={card} loading="lazy" />
-              {copyText(card.heading) && <h3><RichCopy value={card.heading} inline /></h3>}
+              {copyText(card.eyebrow) && (
+                <p class="multicolumn-card__eyebrow" data-tina-field={tinaField(card, 'eyebrow') || undefined}>
+                  <RichCopy value={card.eyebrow} inline />
+                </p>
+              )}
+              {heading && <h3><RichCopy value={card.heading} inline /></h3>}
               {copyText(card.body) && <div class="rich-copy multicolumn-card__text"><RichCopy value={card.body} /></div>}
               {entry.link && <a class:list={['button', buttonStyleClass(card.buttonStyle)]}
-                href={entry.link.href}>{entry.link.label}</a>}
+                href={entry.link.href} aria-label={serviceCards && heading ? `${entry.link.label} for ${heading}` : undefined}>
+                {entry.link.label}{serviceCards && <span aria-hidden="true"> ↗</span>}
+              </a>}
             </>
           ) : (
             <>

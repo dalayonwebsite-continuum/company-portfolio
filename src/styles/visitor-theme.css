@@ -16,13 +16,3 @@
   --site-dark-primary-text: #10372e;
   background: var(--site-dark-color-background);
 }
-
-.visitor-wireframe-notice {
-  margin: 0;
-  padding: 0.45rem 1rem;
-  background: #b5e781;
-  color: #10372e;
-  text-align: center;
-  font-size: 0.75rem;
-  font-weight: 600;
-}

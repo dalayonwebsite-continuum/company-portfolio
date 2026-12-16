@@ -14,6 +14,7 @@ import type { LayoutGroup } from '../lib/layout-groups';
 
 interface Props {
   page: SeoPage;
+  breadcrumbLabel?: string;
   includeSiteName?: boolean;
   settings?: SiteSettings;
   showSiteChrome?: boolean;
@@ -23,7 +24,8 @@ interface Props {
   footer?: LayoutGroup;
 }
 
-const { page, includeSiteName = false, settings = siteSettings, showSiteChrome = true, preview = false,
+const { page, breadcrumbLabel = Astro.url.pathname === '/' ? 'Homepage' : page.title,
+  includeSiteName = false, settings = siteSettings, showSiteChrome = true, preview = false,
   savedPreview = false, header, footer } = Astro.props;
 const favicon = sectionImagePath(settings.brand?.favicon);
 const siteName = getSiteName(settings);
@@ -119,31 +121,12 @@ const { defaultMode, showToggle } = getThemeSettings(settings);
     </script>
   </head>
   <body>
-    {visitorView && import.meta.env.DEV && <p class="visitor-wireframe-notice">DALAYON website wireframe · Internal review</p>}
     {showSiteChrome ? (
-      <SiteChrome settings={settings} preview={preview} header={header} footer={footer}>
-        {visitorView && (
-          <nav class="site-page-trail" aria-label="Breadcrumb">
-            <a href="/">Home</a>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">{Astro.url.pathname === '/' ? 'Homepage' : page.title}</span>
-          </nav>
-        )}
+      <SiteChrome settings={settings} breadcrumbLabel={breadcrumbLabel} preview={preview} savedPreview={savedPreview}
+        header={header} footer={footer}>
         <slot />
       </SiteChrome>
     ) : <slot />}
     {preview && <span hidden data-dalayon-preview-complete></span>}
   </body>
 </html>
-
-<style>
-  .site-page-trail {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-inline: 1.5rem;
-    padding-block: 0.75rem;
-    color: var(--site-color-muted);
-    font-size: 0.8125rem;
-  }
-</style>
