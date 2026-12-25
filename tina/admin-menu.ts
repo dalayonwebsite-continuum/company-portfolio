@@ -1,5 +1,6 @@
 import { createCollectionListUpdater } from './collection-list';
 import { installCreateDocumentStyles } from './create-document-layout';
+import { installAdminContrastStyles } from './admin-contrast';
 import { navigateEditorPage } from './editor-pages';
 import { protectEditorNavigation } from './editor-navigation';
 import { installMediaAccessibility } from './media-accessibility';
@@ -279,6 +280,7 @@ export function organizeAdminMenu(cms: TinaCMS) {
   scopeCollectionSearch(root);
   installCreateDocumentStyles();
   installCollectionListStyles();
+  installAdminContrastStyles();
   menuEvents?.abort();
   menuEvents = new AbortController();
   const updateCollectionList = createCollectionListUpdater(root, cms, menuEvents.signal);

@@ -286,7 +286,7 @@ body:has([data-dalayon-preview-viewport]) :has(> a[href^="https://tina.io/docs/r
 }
 
 [data-dalayon-preview-toolbar] :is(button:enabled, [data-dalayon-preview-link]):hover { background: #eef3fa; }
-[data-dalayon-preview-toolbar] button:disabled { color: #9aa2b3; cursor: default; }
+[data-dalayon-preview-toolbar] button:disabled { opacity: 1; color: #43516a; background-color: #eef2f7; border-color: #77869d; cursor: not-allowed; }
 [data-dalayon-preview-toolbar] button[aria-pressed="true"] { background: #e4effe; color: #244f8f; }
 [data-dalayon-preview-toolbar] :is(button, [data-dalayon-preview-link]):focus-visible { outline: 2px solid #244f8f; outline-offset: 1px; }
 

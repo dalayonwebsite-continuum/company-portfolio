@@ -58,6 +58,89 @@ async function visit(page, route, expected = 200) {
   await page.locator('body').waitFor({ state: 'attached' });
 }
 
+// Use Chromium's rendered colors, including Tailwind colors and translucent layers.
+async function assertControlContrast(control, label, { boundary = false, disabled = false, minimum = 4.5, placeholder = false, icon = false } = {}) {
+  const measure = () => control.evaluate((element, options) => {
+    const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgba = color => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data];
+    };
+    const composite = (foreground, background, opacity = 1) => {
+      const alpha = foreground[3] / 255 * opacity;
+      return background.map((channel, index) => index === 3 ? 255 : foreground[index] * alpha + channel * (1 - alpha));
+    };
+    const luminance = color => color.slice(0, 3).map(channel => {
+      const value = channel / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    }).reduce((total, channel, index) => total + channel * [0.2126, 0.7152, 0.0722][index], 0);
+    const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+    const ancestors = [];
+    for (let parent = element; parent; parent = parent.parentElement) ancestors.unshift(parent);
+    let background = [255, 255, 255, 255];
+    let opacity = 1;
+    for (const ancestor of ancestors) {
+      const style = getComputedStyle(ancestor);
+      background = composite(rgba(style.backgroundColor), background);
+      opacity *= Number(style.opacity);
+    }
+    const style = getComputedStyle(element);
+    const graphic = options.icon ? element.querySelector('svg') : null;
+    if (options.icon && !graphic) throw new Error('Expected a control icon.');
+    const textStyle = options.placeholder ? getComputedStyle(element, '::placeholder') : graphic ? getComputedStyle(graphic) : style;
+    const textOpacity = opacity * (options.placeholder || graphic ? Number(textStyle.opacity) : 1);
+    return {
+      text: contrast(composite(rgba(textStyle.color), background, textOpacity), background),
+      border: contrast(composite(rgba(style.borderTopColor), background, opacity), background),
+      opacity, disabled: element.matches(':disabled'),
+    };
+  }, { placeholder, icon });
+  // Tina briefly fades controls during panel transitions. Wait for the final painted state.
+  const deadline = Date.now() + 2000;
+  let paint = await measure();
+  while (Date.now() < deadline && (paint.text < minimum || (boundary && paint.border < 3) || (disabled && paint.opacity !== 1))) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    paint = await measure();
+  }
+  assert.ok(paint.text >= minimum, `${label} contrast ${paint.text.toFixed(2)}:1 is below ${minimum}:1.`);
+  if (boundary) assert.ok(paint.border >= 3, `${label} boundary contrast ${paint.border.toFixed(2)}:1 is below 3:1 (opacity ${paint.opacity}).`);
+  if (disabled) {
+    assert.equal(paint.disabled, true, `${label} must remain disabled.`);
+    assert.equal(paint.opacity, 1, `${label} must remain readable at full opacity.`);
+  }
+}
+
+async function verifyScopedDisabledButtons(main, label, variants) {
+  // Provider-specific buttons may only be rendered after receiving actual records.
+  // Exercise their real scoped CSS in a disposable document without invoking those providers.
+  await main.evaluate((root, classes) => {
+    const sample = root.ownerDocument.createElement('div');
+    sample.dataset.qaContrastControls = '';
+    for (const className of classes) {
+      const button = root.ownerDocument.createElement('button');
+      button.type = 'button';
+      button.className = className;
+      button.disabled = true;
+      button.textContent = 'QA disabled control';
+      for (const attribute of root.attributes) {
+        if (attribute.name.startsWith('data-astro-cid-')) button.setAttribute(attribute.name, attribute.value);
+      }
+      sample.append(button);
+    }
+    root.append(sample);
+  }, variants);
+  const sample = main.locator('[data-qa-contrast-controls]');
+  try {
+    for (const [index, className] of variants.entries()) {
+      await assertControlContrast(sample.locator('button').nth(index), `${label} ${className}`, { boundary: true, disabled: true });
+    }
+  } finally {
+    await sample.evaluate(element => element.remove());
+  }
+}
+
 async function publicChecks() {
   const dist = resolve('dist');
   const routes = await outputRoutes(dist);
@@ -242,6 +325,13 @@ async function editorChecks() {
     await page.waitForFunction(() => document.querySelector('[data-dalayon-preview-viewport]')?.getAttribute('data-dalayon-preview-viewport') === 'mobile');
     assert.ok((await page.locator('#tina-iframe').boundingBox()).width <= 430, 'Mobile TinaCMS preview did not resize.');
     await page.locator('[data-dalayon-preview-modes]').getByRole('button', { name: 'Desktop', exact: true }).click();
+    const historyToolbar = page.locator('[data-dalayon-preview-history]');
+    for (const name of ['Undo', 'Redo']) {
+      const action = historyToolbar.getByRole('button', { name, exact: true });
+      await assertControlContrast(action, `Editor ${name} icon`, { minimum: 3, disabled: true, icon: true });
+    }
+    const resetButton = page.getByRole('button', { name: 'Reset', exact: true }).filter({ visible: true }).first();
+    await assertControlContrast(resetButton, 'Editor Reset', { disabled: true });
 
     const policiesHash = '#/~/_cms/policies';
     const policiesLink = page.locator(`a[href="${policiesHash}"]:visible`).first();
@@ -256,6 +346,7 @@ async function editorChecks() {
       await page.locator('nav[data-dalayon-global-tool-navigation]:visible').locator(`a[aria-current="page"][href="${policiesHash}"]`).waitFor({ state: 'visible' });
     };
     await waitForPolicies();
+    await assertControlContrast(frame.getByRole('link', { name: 'Refresh status' }), 'Policies refresh', { boundary: true });
     const privacyLink = page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Privacy & retention', exact: true });
     await privacyLink.click();
     await frame.getByRole('heading', { name: 'Privacy & retention', exact: true }).waitFor();
@@ -289,6 +380,9 @@ async function editorChecks() {
     await page.getByRole('group', { name: 'Policy information', exact: true }).waitFor({ state: 'visible' });
     await page.getByLabel('Effective date', { exact: true }).waitFor({ state: 'visible' });
     await page.getByLabel('Last reviewed date', { exact: true }).waitFor({ state: 'visible' });
+    for (const name of ['Effective date', 'Last reviewed date']) {
+      await assertControlContrast(page.getByLabel(name, { exact: true }).filter({ visible: true }).first(), `Policy ${name}`, { boundary: true });
+    }
     const testEffectiveDate = '2026-08-10';
     await page.getByLabel('Effective date', { exact: true }).fill(testEffectiveDate);
     const savePolicy = page.getByRole('button', { name: /^Save(?: page)?$/i }).first();
@@ -305,6 +399,7 @@ async function editorChecks() {
     await page.getByLabel('Registered company or legal entity name', { exact: true }).waitFor({ state: 'visible' });
     await page.getByLabel('Privacy contact email', { exact: true }).waitFor({ state: 'visible' });
     await page.getByLabel('Legal contact email', { exact: true }).waitFor({ state: 'visible' });
+    await assertControlContrast(page.getByLabel('Registered company or legal entity name', { exact: true }), 'Global Settings company name', { boundary: true });
     const testCompanyName = 'QA Legal Settings Fixture';
     await page.getByLabel('Registered company or legal entity name', { exact: true }).fill(testCompanyName);
     await Promise.all([
@@ -330,9 +425,13 @@ async function editorChecks() {
     const normalPageActions = page.getByRole('button', { name: 'Actions for QA update fixture', exact: true });
     await normalPageActions.waitFor({ state: 'visible' });
     assert.equal(await normalPageActions.isDisabled(), false, 'Normal page actions were disabled by policy protection.');
+    await assertControlContrast(normalPageActions, 'Collection row action icon', { minimum: 3, icon: true });
+    await assertControlContrast(page.locator('input[name="search"]:visible').first(), 'Collection search placeholder', { placeholder: true });
     for (const [label] of policyRoutes) {
-      assert.equal(await page.getByRole('button', { name: `Actions for ${label}`, exact: true }).isDisabled(), true,
+      const action = page.getByRole('button', { name: `Actions for ${label}`, exact: true });
+      assert.equal(await action.isDisabled(), true,
         `${label} can be renamed or deleted via generic page actions.`);
+      await assertControlContrast(action, `${label} protected action icon`, { minimum: 3, disabled: true, icon: true });
     }
     for (const [duplicate, route] of [['#/collections/duplicate/sitePage/~/privacy-policy', '/_cms/pages/privacy-policy'], ['#/collections/duplicate/sitePage/terms', '/_cms/pages/terms']]) {
       await page.evaluate(hash => { location.hash = hash; }, duplicate);
@@ -356,6 +455,9 @@ async function editorChecks() {
     // Return to an editable page to verify the main navigation placement of System Updates.
     await page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Global Settings', exact: true }).click();
     await page.getByRole('button', { name: 'Policies', exact: true }).waitFor({ state: 'visible' });
+    const categories = page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button');
+    assert.ok(await categories.count() > 4, 'Global Settings categories failed to render.');
+    for (const category of await categories.all()) await assertControlContrast(category, `Global Settings ${await category.innerText()}`);
     if (!(await initialLink.isVisible())) await page.getByRole('button', { name: 'Open navigation menu' }).click();
     await initialLink.waitFor({ state: 'visible' });
     assert.equal(await initialLink.evaluate(link => link.closest('li')?.previousElementSibling?.getAttribute('data-dalayon-menu-group')), 'system',
@@ -405,6 +507,7 @@ async function editorChecks() {
     await mobileSystem.getByRole('heading', { name: 'TinaCMS v4 readiness', exact: true }).waitFor();
     await mobileSystem.getByRole('heading', { name: 'Update All', exact: true }).waitFor();
     assert.ok(await mobileSystem.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), 'System Updates dashboard scrolls horizontally on mobile.');
+    await assertControlContrast(mobileSystem.getByRole('link', { name: 'Refresh results', exact: true }), 'System Updates refresh', { boundary: true });
 
     // Exercise both disabled styles without depending on registry or GitHub update availability.
     // Use the rendered controls' classes and Astro scope attributes for the isolated test buttons.
@@ -461,6 +564,19 @@ async function editorChecks() {
         await page.waitForFunction((target) => location.hash.split('?')[0] === target, hash);
         await page.frameLocator('#tina-iframe').getByRole('heading', { name: heading, exact: true }).first().waitFor({ state: 'visible' });
         await appNav.locator(`[aria-current="page"][href="${hash}"]`).waitFor({ state: 'visible' });
+        if (cycle === 0) {
+          const app = page.frameLocator('#tina-iframe');
+          const main = app.locator('main');
+          const variants = {
+            'website-activity': ['button refresh-button', 'button reply-button'],
+            klaviyo: ['button', 'button primary'],
+            bookings: ['button', 'button button--primary', 'button button--danger'],
+          }[path];
+          if (variants) await verifyScopedDisabledButtons(main, heading, variants);
+          const primaryLink = main.locator('a.button').first();
+          await assertControlContrast(primaryLink, `${heading} main action`);
+          if (path === 'netlify-forms') await assertControlContrast(primaryLink, 'Netlify Forms main action', { boundary: true });
+        }
         console.log(`[QA] TinaCMS Apps → ${heading} opened (cycle ${cycle + 1}).`);
       }
       await systemLink.click();
@@ -537,6 +653,8 @@ async function privacyChecks() {
       const button = document.querySelector('#new-privacy-request');
       return button instanceof HTMLButtonElement && !button.disabled;
     });
+    await verifyScopedDisabledButtons(page.locator('main'), 'Privacy & retention', ['button primary', 'button secondary']);
+    await assertControlContrast(page.locator('#privacy-refresh'), 'Privacy refresh', { boundary: true });
     const inventoryResponse = await context.request.get(origin + route + '/inventory?qa=1');
     assert.equal(inventoryResponse.status(), 200);
     assert.match(inventoryResponse.headers()['cache-control'], /no-store/);
@@ -573,9 +691,12 @@ async function privacyChecks() {
     await page.getByRole('button', { name: 'Start review', exact: true }).first().click();
     const candidateReference = await page.locator('#case-reference').inputValue();
     assert.match(candidateReference, /^QA-/);
+    await assertControlContrast(page.locator('#case-reference'), 'Privacy reference field', { boundary: true });
     assert.equal(await page.locator('#case-kind').inputValue(), 'retention-review');
     await page.locator('#create-privacy-case').click();
     await page.getByText('Case created.', { exact: true }).waitFor();
+    assert.equal(await page.locator('#edit-hold-reason').inputValue(), '');
+    await assertControlContrast(page.locator('#edit-hold-reason'), 'Privacy hold field placeholder', { boundary: true, placeholder: true });
     await page.locator('#edit-hold-reason').fill('Synthetic preservation check');
     await page.locator('#save-privacy-case').click();
     await page.getByText('Changes saved.', { exact: true }).waitFor();
@@ -602,6 +723,8 @@ async function privacyChecks() {
     await page.getByText('Case completed and recorded.', { exact: true }).waitFor();
     assert.equal(await page.locator('#case-state').innerText(), 'Completed');
     assert.equal(await page.locator('#case-actions').isVisible(), false);
+    await assertControlContrast(page.locator('#edit-hold-reason'), 'Completed privacy hold field', { boundary: true, disabled: true });
+    await assertControlContrast(page.locator('#edit-identity'), 'Completed privacy identity field', { boundary: true, disabled: true });
     for (const width of [390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2);
