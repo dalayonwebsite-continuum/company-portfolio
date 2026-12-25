@@ -294,7 +294,10 @@ async function editorChecks() {
     await page.getByLabel('Legal contact email', { exact: true }).waitFor({ state: 'visible' });
     const testCompanyName = 'QA Legal Settings Fixture';
     await page.getByLabel('Registered company or legal entity name', { exact: true }).fill(testCompanyName);
-    await page.getByRole('button', { name: /^Save(?: settings)?$/i }).first().click();
+    await Promise.all([
+      page.locator('[data-dalayon-save-status]').filter({ hasText: /^Changes saved$/ }).waitFor({ state: 'visible' }),
+      page.getByRole('button', { name: /^Save(?: settings)?$/i }).first().click(),
+    ]);
     await waitForSavedDocument(legalSettingsFile, data => data.legal?.companyName === testCompanyName);
     await page.getByRole('button', { name: 'Policies', exact: true }).click();
     await waitForPolicies();
@@ -436,7 +439,15 @@ async function privacyChecks() {
   const route = '/_cms/privacy-retention';
   const context = await isolatedContext({ width: 1440, height: 900 });
   const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(String(error)));
   try {
+    await visit(page, route + '?qa=1');
+    await page.getByRole('heading', { name: 'Privacy & retention', exact: true }).waitFor();
+    await page.waitForFunction(() => {
+      const button = document.querySelector('#new-privacy-request');
+      return button instanceof HTMLButtonElement && !button.disabled;
+    });
     const inventoryResponse = await context.request.get(origin + route + '/inventory?qa=1');
     assert.equal(inventoryResponse.status(), 200);
     assert.match(inventoryResponse.headers()['cache-control'], /no-store/);
@@ -468,8 +479,7 @@ async function privacyChecks() {
     await post({ ...update, version: closed.version, holdReason: 'Reopen attempt' }, 409);
     const persisted = await (await context.request.get(endpoint)).json();
     assert.deepEqual(persisted.records.find(record => record.id === id), closed);
-    await visit(page, route + '?qa=1');
-    await page.getByRole('heading', { name: 'Privacy & retention', exact: true }).waitFor();
+    await page.locator('#privacy-refresh').click();
     await page.getByText(create.reference, { exact: true }).first().waitFor();
     await page.getByRole('button', { name: 'Start review', exact: true }).first().click();
     const candidateReference = await page.locator('#case-reference').inputValue();
@@ -510,7 +520,12 @@ async function privacyChecks() {
     }
     console.log('[QA] Privacy inventory, synthetic case persistence, same-origin guard, legal hold, required evidence, completion and responsive dashboard verified.');
   } catch (error) {
-    console.error('[QA] Privacy dashboard diagnostic:', await page.locator('#edit-status').innerText().catch(() => ''), await page.locator('#case-state').innerText().catch(() => ''));
+    console.error('[QA] Privacy dashboard diagnostic:', {
+      errors,
+      inventory: await page.locator('#inventory-status').innerText().catch(() => ''),
+      register: await page.locator('#register-status').innerText().catch(() => ''),
+      caseStatus: await page.locator('#edit-status').innerText().catch(() => ''),
+    });
     throw error;
   } finally { await context.close(); }
 }
@@ -518,5 +533,5 @@ async function privacyChecks() {
 try {
   if (mode === 'public') await publicChecks();
   else if (mode === 'privacy') await privacyChecks();
-  else { await editorChecks(); await privacyChecks(); }
+  else { await privacyChecks(); await editorChecks(); }
 } finally { await browser.close(); }

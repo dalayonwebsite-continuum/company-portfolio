@@ -284,6 +284,27 @@ export function organizeAdminMenu(cms: TinaCMS) {
   const updateCollectionList = createCollectionListUpdater(root, cms, menuEvents.signal);
   const syncLocation = protectEditorNavigation(root, cms, menuEvents.signal);
   const updateMedia = installMediaAccessibility(root, menuEvents.signal);
+  let clearedToolState: typeof cms.state | undefined;
+  const clearSettledToolForms = () => {
+    const tool = activeEditorTool(location.hash);
+    const previewDocument = root.querySelector<HTMLIFrameElement>('#tina-iframe')?.contentDocument;
+    if (!tool || previewDocument?.readyState !== 'complete') return;
+    const url = new URL(previewDocument.URL);
+    if (url.origin !== location.origin || activeEditorTool('#/~' + url.pathname)?.id !== tool.id) return;
+
+    const state = cms.state;
+    if (!state || state === clearedToolState || (!state.forms.length && !state.formLists.length)) return;
+    if (state.forms.some(({ tinaForm }) => tinaForm.dirty || tinaForm.submitting)) return;
+
+    // Tina's pending preview queries can register a previous page's forms after its URL changes.
+    // Tool dashboards have no editable Tina forms. Wait for the destination iframe to finish loading.
+    clearedToolState = state;
+    cms.removeAllForms();
+    cms.dispatch({ type: 'form-lists:clear' });
+  };
+  root.addEventListener('load', (event) => {
+    if (event.target instanceof HTMLIFrameElement && event.target.id === 'tina-iframe') clearSettledToolForms();
+  }, { capture: true, signal: menuEvents.signal });
   root.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[data-dalayon-editor-collection]');
@@ -299,6 +320,7 @@ export function organizeAdminMenu(cms: TinaCMS) {
   menuObserver?.disconnect();
   menuObserver = new MutationObserver((changes) => {
     syncLocation();
+    clearSettledToolForms();
     updateCollectionRoute(root);
     updateCollectionList();
     updateMedia();
@@ -308,6 +330,7 @@ export function organizeAdminMenu(cms: TinaCMS) {
     }
   });
   menuObserver.observe(root, { childList: true, subtree: true });
+  clearSettledToolForms();
   groupMenus(root);
   if (cms.api.tina && !cms.api.tina.isLocalMode) {
     for (const counter of appCounters) watchAppCounter(counter, root, menuEvents.signal);

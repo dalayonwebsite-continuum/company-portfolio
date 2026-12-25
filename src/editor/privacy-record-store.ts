@@ -75,19 +75,20 @@ export function hostedPrivacyStore(qa: boolean): RegisterStore {
   };
 }
 
-export function makeMemoryPrivacyStore(seed: PrivacyCase[] = []): RegisterStore {
-  const data = new Map(seed.map((record) => [record.id, structuredClone(record)]));
+function fixtureStore(data: Map<string, PrivacyCase>): RegisterStore {
   return {
     async read(id) {
       const record = data.get(id);
       return record ? { record: structuredClone(record), etag: String(record.version) } : undefined;
     },
     async create(record) {
+      if (!isSyntheticReference(record.reference)) throw new Error('Only synthetic fixture records may be saved locally.');
       if (data.has(record.id)) return false;
       data.set(record.id, structuredClone(record));
       return true;
     },
     async update(record, etag) {
+      if (!isSyntheticReference(record.reference)) throw new Error('Only synthetic fixture records may be saved locally.');
       const current = data.get(record.id);
       if (!current || String(current.version) !== etag) return false;
       data.set(record.id, structuredClone(record));
@@ -99,13 +100,25 @@ export function makeMemoryPrivacyStore(seed: PrivacyCase[] = []): RegisterStore 
   };
 }
 
-export const fixturePrivacyStore = makeMemoryPrivacyStore([
-  createPrivacyCase({
-    action: 'create',
-    id: '00000000-0000-4000-8000-000000000001',
-    kind: 'retention-review',
-    reference: 'QA-inactive-inquiry-001',
-    receivedOn: '2026-01-01',
-    reviewOn: '2026-01-15',
-  }, 'local-fixture', '2026-01-01T00:00:00.000Z'),
-]);
+type FixtureRuntime = typeof globalThis & {
+  __dalayonPrivacyFixtureRecordsV1?: Map<string, PrivacyCase>;
+};
+
+export function fixturePrivacyStore(): RegisterStore {
+  if (!import.meta.env.DEV) throw new Error('Local privacy fixtures are unavailable in hosted builds.');
+  const runtime = globalThis as FixtureRuntime;
+  // Vite may reload this module when editor content changes. Keep synthetic
+  // records scoped to this developer process until the process stops.
+  if (!runtime.__dalayonPrivacyFixtureRecordsV1) {
+    const example = createPrivacyCase({
+      action: 'create',
+      id: '00000000-0000-4000-8000-000000000001',
+      kind: 'retention-review',
+      reference: 'QA-inactive-inquiry-001',
+      receivedOn: '2026-01-01',
+      reviewOn: '2026-01-15',
+    }, 'local-fixture', '2026-01-01T00:00:00.000Z');
+    runtime.__dalayonPrivacyFixtureRecordsV1 = new Map([[example.id, example]]);
+  }
+  return fixtureStore(runtime.__dalayonPrivacyFixtureRecordsV1);
+}

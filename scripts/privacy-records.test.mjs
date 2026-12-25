@@ -185,7 +185,8 @@ function mockEndpointModules() {
           }
           const live = memory();
           const qa = memory();
-          export const fixturePrivacyStore = memory();
+          const fixture = memory();
+          export const fixturePrivacyStore = () => fixture;
           export const hostedPrivacyStore = isQA => isQA ? qa : live;
         ` };
       });
@@ -245,4 +246,33 @@ test('staging register is isolated and local fixture accepts synthetic only', as
   assert.equal(fixture.status, 200);
   assert.equal((await fixture.json()).mode, 'fixture');
   assert.equal((await local.POST(context({ input: newCase({ reference: 'real-reference' }) }))).status, 400);
+});
+
+test('local fixture survives module reload within the same process without accepting actual references', async () => {
+  const forbidHosted = {
+    name: 'no-hosted-storage',
+    setup(build) {
+      build.onResolve({ filter: /^@netlify\/blobs$/ }, () => ({
+        path: 'blobs', namespace: 'forbidden-storage',
+      }));
+      build.onLoad({ filter: /.*/, namespace: 'forbidden-storage' }, () => ({
+        contents: 'export function getStore() { throw new Error("Hosted storage access forbidden in fixture tests."); }',
+      }));
+    },
+  };
+  const loadStore = (revision, dev) => bundle('src/editor/privacy-record-store.ts', {
+    define: { 'import.meta.env.DEV': String(dev) },
+    banner: { js: '// module revision ' + revision },
+    plugins: [forbidHosted],
+  });
+  const first = await loadStore('first', true);
+  const record = createPrivacyCase(newCase(), actor, at);
+  const initial = first.fixturePrivacyStore();
+  await initial.create(record);
+  await assert.rejects(initial.create({ ...record, id: randomUUID(), reference: 'actual-ref' }), /synthetic/);
+  const reloaded = (await loadStore('reloaded', true)).fixturePrivacyStore();
+  assert.deepEqual((await reloaded.read(record.id)).record, record);
+  assert.equal((await reloaded.list()).records.filter(({ id }) => id === record.id).length, 1);
+  const hosted = await loadStore('hosted', false);
+  assert.throws(() => hosted.fixturePrivacyStore(), /unavailable in hosted builds/);
 });

@@ -44,7 +44,7 @@ function failure(mode: PrivacyMode, error: unknown) {
 }
 
 function storeFor(mode: PrivacyMode) {
-  return mode === 'fixture' ? fixturePrivacyStore : hostedPrivacyStore(mode === 'qa');
+  return mode === 'fixture' ? fixturePrivacyStore() : hostedPrivacyStore(mode === 'qa');
 }
 
 const MAX_BODY = 24_000;
