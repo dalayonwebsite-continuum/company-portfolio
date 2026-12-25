@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPrepareInputs, readOfficialLatest, prepareMigrationBranch } from './prepare-tinacms-v4.mjs';
 
@@ -95,10 +96,33 @@ test('migration branches cannot run the Netlify build command even if an ignore 
   }
 });
 
-test('Netlify candidate ignore rules block migration branches and preserve the staging and ordinary preview routes', { skip: process.platform === 'win32' }, () => {
-  const config = readFileSync(new URL('../netlify.toml', import.meta.url), 'utf8');
-  const ignore = name => JSON.parse(config.match(new RegExp('\\[context\\.' + name + '\\]\\r?\\nignore = ("[^\\n]*")'))[1]);
-  const run = (name, environment) => spawnSync('/bin/sh', ['-c', ignore(name)], { env: environment }).status;
+function netlifyIgnoreRule(name) {
+  const config = readFileSync(new URL('../netlify.toml', import.meta.url), 'utf8').split(/\r?\n/);
+  const section = config.findIndex(line => line.trim() === `[context.${name}]`);
+  assert.notEqual(section, -1, `Missing Netlify context ${name}`);
+  const line = config.slice(section + 1).find(line => line.trim() !== '');
+  const rule = /^\s*ignore\s*=\s*(".*")\s*$/.exec(line ?? '');
+  assert.ok(rule, `Missing ignore command in ${name}`);
+  return JSON.parse(rule[1]);
+}
+
+test('migration ignore rules are configured in both Netlify candidate contexts', () => {
+  for (const name of ['deploy-preview', 'branch-deploy']) assert.match(netlifyIgnoreRule(name), /cms-migration\/\*/);
+});
+
+function findPosixShell() {
+  if (process.platform !== 'win32') return '/bin/sh';
+  const git = spawnSync('git', ['--exec-path'], { encoding: 'utf8' });
+  if (git.status !== 0 || !git.stdout.trim()) return undefined;
+  const shell = join(dirname(dirname(dirname(git.stdout.trim()))), 'bin', 'sh.exe');
+  return existsSync(shell) ? shell : undefined;
+}
+
+const shell = findPosixShell();
+
+test('Netlify candidate ignore rules block migration branches and preserve the staging and ordinary preview routes', { skip: !shell }, () => {
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(?:PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|TEMP|TMP)$/i.test(key)));
+  const run = (name, environment) => spawnSync(shell, ['-c', netlifyIgnoreRule(name)], { env: { ...inherited, ...environment } }).status;
   assert.equal(run('deploy-preview', { HEAD: branch }), 0);
   assert.equal(run('branch-deploy', { BRANCH: branch }), 0);
   assert.equal(run('branch-deploy', { HEAD: branch }), 0);
