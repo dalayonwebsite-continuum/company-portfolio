@@ -119,11 +119,13 @@ try {
   await symlink(join(root, 'node_modules'), join(workspace, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
   await writeFile(join(workspace, 'src/content/site-pages/qa-update-fixture.json'), JSON.stringify({
     title: 'QA update fixture', draft: true, showInNavigation: false,
-    sections: [{ _template: 'hero', heading: 'Disposable QA preview' }],
+    sections: [{ _template: 'hero', heading: 'Disposable QA preview',
+      buttonLabel: 'QA service link', primaryHref: '/services/', buttonStyle: 'link',
+      layout: { marginTop: 17, marginBottom: 80, mobileMarginBottom: 0 } }],
   }, null, 2) + '\n');
   console.log('[QA] Created isolated checkout with no production credentials.');
   if (!editorOnly && !simulateFailure) {
-    run('System Updates release and staging fixtures', '--test', ['scripts/system-updates.test.mjs', 'scripts/stage-system-update.test.mjs', 'scripts/prepare-tinacms-v4.test.mjs']);
+    run('System Updates release and staging fixtures', '--test', ['scripts/system-updates.test.mjs', 'scripts/stage-system-update.test.mjs', 'scripts/prepare-tinacms-v4.test.mjs', 'scripts/update-all.test.mjs']);
     run('Policy approval and validation fixtures', '--test', ['scripts/policies.test.mjs']);
     run('Privacy retention and request workflow fixtures', '--test', ['scripts/privacy-retention.test.mjs', 'scripts/privacy-records.test.mjs']);
     const lockfile = join(workspace, 'tina/tina-lock.json');

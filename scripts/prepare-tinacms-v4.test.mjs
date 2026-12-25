@@ -130,3 +130,27 @@ test('Netlify candidate ignore rules block migration branches and preserve the s
   assert.equal(run('deploy-preview', { HEAD: 'ordinary-preview' }), 1);
   assert.equal(run('branch-deploy', { BRANCH: 'cms-updates', HEAD: 'cms-updates' }), 1);
 });
+
+test('combined update branches cannot run the Netlify build command before owner approval', () => {
+  const build = fileURLToPath(new URL('./build-netlify.mjs', import.meta.url));
+  for (const names of [{ CONTEXT: 'deploy-preview', HEAD: 'cms-update-all' }, { CONTEXT: 'branch-deploy', BRANCH: 'cms-update-all' }, { CONTEXT: 'branch-deploy', HEAD: 'cms-update-all/test' }]) {
+    const result = spawnSync(process.execPath, [build], {
+      encoding: 'utf8', env: { ...names, TINA_TOKEN: 'synthetic-fake-token', NEXT_PUBLIC_TINA_CLIENT_ID: 'synthetic-client' },
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Combined update candidates run GitHub QA before deployment/);
+    assert.doesNotMatch(result.stdout + result.stderr, /synthetic-fake-token/);
+  }
+});
+
+test('Netlify candidate ignore rules isolate combined updates and retain the dedicated staging branch', { skip: !shell }, () => {
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(?:PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|TEMP|TMP)$/i.test(key)));
+  const run = (name, environment) => spawnSync(shell, ['-c', netlifyIgnoreRule(name)], { env: { ...inherited, ...environment } }).status;
+  for (const combined of ['cms-update-all', 'cms-update-all/test']) {
+    assert.equal(run('deploy-preview', { HEAD: combined }), 0);
+    assert.equal(run('branch-deploy', { BRANCH: combined }), 0);
+    assert.equal(run('branch-deploy', { HEAD: combined }), 0);
+  }
+  assert.equal(run('branch-deploy', { BRANCH: 'cms-updates', HEAD: 'cms-updates' }), 1);
+  assert.equal(run('deploy-preview', { HEAD: 'ordinary-preview' }), 1);
+});

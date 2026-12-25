@@ -6,6 +6,11 @@ if ([process.env.BRANCH, process.env.HEAD].some(branch => branch?.startsWith('cm
   process.exit(1);
 }
 
+if ([process.env.BRANCH, process.env.HEAD].some(branch => branch === 'cms-update-all' || branch?.startsWith('cms-update-all/'))) {
+  console.error('Combined update candidates run GitHub QA before deployment. Approve a verified candidate through cms-updates.');
+  process.exit(1);
+}
+
 const updatePreview = process.env.CONTEXT === 'branch-deploy' &&
   (process.env.BRANCH === 'cms-updates' || process.env.HEAD === 'cms-updates');
 const clientId = process.env.NEXT_PUBLIC_TINA_CLIENT_ID?.trim();

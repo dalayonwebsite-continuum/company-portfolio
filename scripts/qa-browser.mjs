@@ -217,6 +217,19 @@ async function editorChecks() {
     await visit(page, '/_cms/pages/qa-update-fixture?standalone');
     assert.equal(await page.title(), 'QA update fixture | DALAYON');
     assert.ok(await page.locator('[data-standalone-preview]').count(), 'Saved draft preview is missing.');
+    const draftHero = page.locator('[data-standalone-preview] .hero');
+    const draftLink = draftHero.getByRole('link', { name: 'QA service link', exact: true });
+    assert.equal(await draftLink.getAttribute('href'), '/services/', 'Custom button destination did not render.');
+    assert.ok(await draftLink.evaluate(link => link.classList.contains('button-link')), 'Custom link-style button did not render.');
+    const heroMargins = () => draftHero.evaluate(hero => {
+      const style = getComputedStyle(hero);
+      return [style.getPropertyValue('--hero-margin-top').trim(), style.marginBlockEnd];
+    });
+    assert.deepEqual(await heroMargins(), ['17px', '80px'], 'Custom desktop section margins did not render.');
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.deepEqual(await heroMargins(), ['17px', '0px'], 'Mobile section margin inheritance or explicit zero is broken.');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    console.log('[QA] Custom responsive section margins and button style/destination verified.');
     await visit(page, '/admin/index.html#/~/_cms/home');
     const enter = page.getByRole('button', { name: 'Enter Edit Mode', exact: true });
     await enter.waitFor({ state: 'visible' });
@@ -375,13 +388,24 @@ async function editorChecks() {
     } else if (v4State !== 'installed') {
       assert.ok(await v4Section.getByRole('button', { name: 'Prepare TinaCMS v4 migration' }).isDisabled(), 'Unverified release must not enable preparation.');
     }
+    const batchSection = frame.locator('section[data-batch-update-state]');
+    await batchSection.getByRole('heading', { name: 'Update All', exact: true }).waitFor({ state: 'visible' });
+    const batchState = await batchSection.getAttribute('data-batch-update-state');
+    assert.ok(['not-run', 'preparing', 'awaiting-tests', 'testing', 'failed', 'blocked', 'stale', 'unverified', 'ready', 'staged', 'no-updates'].includes(batchState), 'Unknown combined update status.');
+    assert.match(await batchSection.getByRole('link', { name: 'Update All', exact: true }).getAttribute('href'), /\/actions\/workflows\/update-all\.yml$/);
+    if (batchState === 'ready') {
+      assert.match(await batchSection.getByRole('link', { name: 'Approve tested batch', exact: true }).getAttribute('href'), /\/actions\/workflows\/approve-update-all\.yml$/);
+    } else {
+      assert.ok(await batchSection.getByRole('button', { name: 'Approve tested batch', exact: true }).isDisabled(), 'An unverified combined update must not enable approval.');
+    }
     const mobileSystem = await context.newPage();
     await mobileSystem.setViewportSize({ width: 390, height: 844 });
     await visit(mobileSystem, '/_cms/system-updates');
     await mobileSystem.getByRole('heading', { name: 'TinaCMS v4 readiness', exact: true }).waitFor();
+    await mobileSystem.getByRole('heading', { name: 'Update All', exact: true }).waitFor();
     assert.ok(await mobileSystem.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), 'System Updates dashboard scrolls horizontally on mobile.');
     await mobileSystem.close();
-    console.log('[QA] TinaCMS v4 monitoring, guarded migration preparation, compatibility checklist and mobile dashboard verified.');
+    console.log('[QA] TinaCMS v4 readiness, Update All controls, guarded approval and mobile dashboard verified.');
 
     // Tina's collection menu can remain mounted during transitions. Use the dedicated visible tool navigation.
     for (let cycle = 0; cycle < 2; cycle++) {

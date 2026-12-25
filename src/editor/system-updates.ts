@@ -1,6 +1,7 @@
 import {
   compareStableVersions, gitCommit, stableVersion, systemUpdateBranch, systemUpdatePackages,
-  systemUpdatePreview, systemUpdateRepository, systemUpdateWorkflow, type SystemUpdateBuild,
+  systemUpdatePreview, systemUpdateRepository, systemUpdateWorkflow, systemUpdateBatchBranch,
+  systemUpdateBatchWorkflow, type SystemUpdateBuild,
 } from '../lib/system-updates';
 import { Buffer } from 'node:buffer';
 import {
@@ -290,6 +291,141 @@ async function stagingStatus(branch: JsonResult, build: SystemUpdateBuild, read:
   return { state: 'available', sha, qa, mainFreshness, mainSha, preview: verified ? 'verified' : 'unverified', url: systemUpdatePreview };
 }
 
+type BatchRequest = { number: number; sha: string; title: string; qaRunId: number; qaAttempt: number; ancestorSha: string; reapplied: boolean };
+type BatchNotice = { number: number; sha: string; title: string; reason: string };
+type BatchReport = { runId: number; runAttempt: number; mainSha: string; included: BatchRequest[]; blocked: BatchNotice[]; excluded: BatchNotice[] };
+export type SystemUpdateBatchStatus = {
+  state: 'not-run' | 'preparing' | 'awaiting-tests' | 'testing' | 'failed' | 'blocked' | 'stale' | 'unverified' | 'ready' | 'staged' | 'no-updates';
+  reason?: string;
+  sha?: string;
+  report?: BatchReport;
+  preparationUrl?: string;
+  qa?: QaStatus;
+};
+
+function workflowRuns(result: JsonResult, name: string, branch: string, history = false): Record<string, unknown>[] | undefined {
+  if (result.state !== 'ok') return undefined;
+  const data = object(result.data);
+  const count = data.total_count;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 || !Array.isArray(data.workflow_runs) ||
+    data.workflow_runs.length < Math.min(count, 100) || (!history && count > 100)) return undefined;
+  return data.workflow_runs.map(object).filter(run => run.event === 'workflow_dispatch' && run.name === name &&
+    run.head_branch === branch && object(run.head_repository).full_name === systemUpdateRepository && integer(run.id)).sort((a, b) =>
+      (Date.parse(date(b.created_at) ?? '') || 0) - (Date.parse(date(a.created_at) ?? '') || 0) || (integer(b.id) ?? 0) - (integer(a.id) ?? 0));
+}
+
+function readBatchReport(message: unknown): BatchReport | undefined {
+  if (typeof message !== 'string' || message.length > 64_000) return undefined;
+  const lines = message.split(/\r?\n/);
+  const prefix = 'Update-All: ';
+  const reports = lines.filter(line => line.startsWith(prefix));
+  if (lines[0] !== 'Prepare Update All candidate' || reports.length !== 1) return undefined;
+  try {
+    const raw = object(JSON.parse(reports[0].slice(prefix.length)));
+    const runId = integer(raw.runId);
+    const runAttempt = integer(raw.runAttempt);
+    const mainSha = gitCommit(raw.mainSha);
+    if (raw.version !== 1 || !runId || !runAttempt || !mainSha || !Array.isArray(raw.included) || !Array.isArray(raw.blocked) || !Array.isArray(raw.excluded)) return undefined;
+    const entries = [...raw.included, ...raw.blocked, ...raw.excluded].map(object);
+    if (entries.length > 100 || entries.some(entry => !integer(entry.number)) || new Set(entries.map(entry => entry.number)).size !== entries.length) return undefined;
+    const included = raw.included.map(object).flatMap(entry => {
+      const number = integer(entry.number);
+      const sha = gitCommit(entry.sha);
+      const qaRunId = integer(entry.qaRunId);
+      const qaAttempt = integer(entry.qaAttempt);
+      const ancestorSha = gitCommit(entry.ancestorSha);
+      return number && sha && qaRunId && qaAttempt && ancestorSha && typeof entry.reapplied === 'boolean' && entry.reapplied === (ancestorSha !== mainSha) && typeof entry.title === 'string' && entry.title.trim() ?
+        [{ number, sha, qaRunId, qaAttempt, ancestorSha, reapplied: entry.reapplied, title: entry.title.trim().slice(0, 160) }] : [];
+    });
+    const notices = (values: unknown[]): BatchNotice[] => values.map(object).flatMap(entry => {
+      const number = integer(entry.number);
+      const sha = gitCommit(entry.sha);
+      return number && sha && typeof entry.title === 'string' && entry.title.trim() && typeof entry.reason === 'string' && entry.reason.trim() ?
+        [{ number, sha, title: entry.title.trim().slice(0, 160), reason: entry.reason.trim().slice(0, 600) }] : [];
+    });
+    const blocked = notices(raw.blocked);
+    const excluded = notices(raw.excluded);
+    if (included.length !== raw.included.length || blocked.length !== raw.blocked.length || excluded.length !== raw.excluded.length) return undefined;
+    return { runId, runAttempt, mainSha, included, blocked, excluded };
+  } catch {
+    return undefined;
+  }
+}
+
+function batchSnapshotMatches(report: BatchReport, pulls: JsonResult) {
+  if (pulls.state !== 'ok' || !Array.isArray(pulls.data) || pulls.data.length >= 50) return false;
+  const requests = pulls.data.map(object);
+  const byNumber = new Map(requests.map(request => [integer(request.number), request]));
+  const listed = [...report.included, ...report.blocked, ...report.excluded];
+  if (!listed.every(entry => {
+    const request = byNumber.get(entry.number);
+    return request?.state === 'open' && gitCommit(object(request.head).sha) === entry.sha;
+  })) return false;
+  const tracked = new Set(listed.map(entry => entry.number));
+  return requests.filter(request => object(object(request.base).repo).full_name === systemUpdateRepository && object(request.base).ref === 'main' &&
+    (object(request.user).login === 'dependabot[bot]' || String(object(request.head).ref ?? '').startsWith('cms-migration/v4')))
+    .every(request => tracked.has(Number(request.number)));
+}
+
+export async function loadSystemUpdateBatchStatus(currentMain: string | undefined, pulls: JsonResult, staging: StagingStatus, read: Reader): Promise<SystemUpdateBatchStatus> {
+  const [prepareRuns, branch] = await Promise.all([
+    read(`${githubApi}/actions/workflows/${systemUpdateBatchWorkflow}/runs?branch=main&event=workflow_dispatch&per_page=100`),
+    read(`${githubApi}/branches/${systemUpdateBatchBranch}`),
+  ]);
+  const runs = workflowRuns(prepareRuns, 'Update All - Prepare', 'main', true);
+  if (!runs) return { state: 'unverified', reason: 'The Update All workflow status could not be verified.' };
+  const run = runs[0];
+  if (!run) return branch.state === 'missing' ? { state: 'not-run' } : { state: 'unverified', reason: 'No matching preparation run could be confirmed.' };
+  const runId = integer(run.id);
+  const preparationUrl = `${github}/actions/runs/${runId}`;
+  if (!currentMain || gitCommit(run.head_sha) !== currentMain) return { state: 'stale', preparationUrl, reason: 'Main has changed or could not be verified. Prepare a new batch against current main.' };
+  if (run.status !== 'completed') return { state: 'preparing', preparationUrl };
+  const sha = branch.state === 'ok' && object(branch.data).name === systemUpdateBatchBranch ? gitCommit(object(object(branch.data).commit).sha) : undefined;
+  if (!sha) return { state: run.conclusion === 'success' ? 'unverified' : 'failed', preparationUrl, reason: 'No report from the latest preparation could be verified.' };
+  const commitResult = await read(`${githubApi}/commits/${sha}`);
+  const commit = commitResult.state === 'ok' ? object(commitResult.data) : {};
+  const report = gitCommit(commit.sha) === sha ? readBatchReport(object(commit.commit).message) : undefined;
+  const parents = list(commit.parents).map(object);
+  if (!report || report.runId !== runId || report.runAttempt !== integer(run.run_attempt) || report.mainSha !== currentMain || parents.length < 1 || parents.length > 2 ||
+    !parents.some(parent => gitCommit(parent.sha) === currentMain)) return { state: run.conclusion === 'success' ? 'unverified' : 'failed', preparationUrl, reason: 'The candidate report does not match the latest preparation and current main.' };
+  const details = { sha, report, preparationUrl };
+  if (!batchSnapshotMatches(report, pulls)) return { state: 'stale', ...details, reason: 'The open update requests changed or could not be checked. Prepare a new batch.' };
+  if (run.conclusion !== 'success') return { state: 'failed', ...details, reason: 'The preparation workflow did not complete successfully.' };
+  if (!report.included.length) return { state: report.blocked.length ? 'blocked' : 'no-updates', ...details };
+  const qaResult = await read(`${githubApi}/actions/workflows/${systemUpdateWorkflow}/runs?branch=${systemUpdateBatchBranch}&event=workflow_dispatch&head_sha=${sha}&per_page=100`);
+  const qaRuns = workflowRuns(qaResult, 'System Updates QA', systemUpdateBatchBranch);
+  const exactRuns = qaRuns?.filter(candidate => gitCommit(candidate.head_sha) === sha);
+  let qa: QaStatus = exactRuns ? qaStatus({ state: 'ok', data: { workflow_runs: exactRuns } }, sha, systemUpdateBatchBranch) : { state: 'unknown' };
+  if (qa.state === 'passed') {
+    const latest = exactRuns?.[0];
+    const id = integer(latest?.id);
+    const attempt = integer(latest?.run_attempt);
+    const jobs = id && attempt ? await read(`${githubApi}/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100`) : undefined;
+    const requiredSteps = ['Verify checked-out revision', 'Install locked dependencies', 'Test the security policy', 'Test the staging policy',
+      'Evaluate production and development advisories', 'Install Chromium for browser checks', 'Run isolated update compatibility tests'];
+    const jobData = jobs?.state === 'ok' ? object(jobs.data) : {};
+    const job = list(jobData.jobs).map(object).find(item => item.name === 'Compatibility and security');
+    if (!job || job.conclusion !== 'success' || !requiredSteps.every(name => list(job.steps).map(object).some(step => step.name === name && step.conclusion === 'success'))) {
+      qa = { ...qa, state: 'unknown', reason: 'Every required compatibility and security step could not be confirmed for this exact test attempt.' };
+    }
+  }
+  if (report.blocked.length) return { state: 'blocked', ...details, qa };
+  const candidate = { ...details, qa };
+  if (qa.state !== 'passed') return { ...candidate, state: qa.state === 'not-run' ? 'awaiting-tests' : qa.state === 'running' ? 'testing' : qa.state === 'failed' ? 'failed' : 'unverified' };
+  if (staging.sha && staging.mainFreshness === 'current') {
+    if (staging.sha === sha) return { ...candidate, state: 'staged' };
+    const stageResult = await read(`${githubApi}/commits/${staging.sha}`);
+    const stageCommit = stageResult.state === 'ok' ? object(stageResult.data) : {};
+    const stageMessage = object(stageCommit.commit).message;
+    const candidateTree = gitCommit(object(object(commit.commit).tree).sha);
+    if (gitCommit(stageCommit.sha) === staging.sha && typeof stageMessage === 'string' &&
+      stageMessage.split(/\r?\n/).includes(`Update-All approved: ${sha}`) && candidateTree &&
+      gitCommit(object(object(stageCommit.commit).tree).sha) === candidateTree &&
+      list(stageCommit.parents).map(object).some(parent => gitCommit(parent.sha) === sha)) return { ...candidate, state: 'staged' };
+  }
+  return { ...candidate, state: 'ready' };
+}
+
 export type SystemUpdateStatus = {
   checkedAt: string;
   packages: PackageStatus[];
@@ -299,6 +435,7 @@ export type SystemUpdateStatus = {
   githubState: 'available' | 'unavailable';
   githubHistoryState: 'available' | 'unavailable';
   staging: StagingStatus;
+  batch: SystemUpdateBatchStatus;
   affectedZodVersions: string[];
 };
 
@@ -331,8 +468,9 @@ export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: 
     const stable = stableVersion(version);
     return !stable || compareStableVersions(stable, '4.6.6') < 0;
   });
+  const batch = await loadSystemUpdateBatchStatus(currentMain, pulls, staging, read);
   return { checkedAt, packages, v4, openRequests,
-    history: history.requests.filter(pr => pr.state !== 'open').slice(0, 8), githubState: updates.state, githubHistoryState: history.state, staging, affectedZodVersions };
+    history: history.requests.filter(pr => pr.state !== 'open').slice(0, 8), githubState: updates.state, githubHistoryState: history.state, staging, batch, affectedZodVersions };
 }
 
 let cache: { key: string; checkedAt: number; expires: number; value: Promise<SystemUpdateStatus> } | undefined;

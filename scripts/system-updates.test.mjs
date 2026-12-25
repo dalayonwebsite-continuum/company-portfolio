@@ -6,7 +6,7 @@ const bundle = async entry => {
   const result = await build({ entryPoints: [entry], bundle: true, write: false, platform: 'node', format: 'esm' });
   return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString('base64')}`);
 };
-const { loadSystemUpdateStatus } = await bundle('src/editor/system-updates.ts');
+const { loadSystemUpdateStatus, loadSystemUpdateBatchStatus } = await bundle('src/editor/system-updates.ts');
 const { systemUpdateBuildFromLock, systemUpdatePackages } = await bundle('src/lib/system-updates.ts');
 const { evaluateTinaV4ReleaseStatus, checkTinaV4Release } = await bundle('src/lib/tinacms-v4.ts');
 
@@ -49,6 +49,8 @@ function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls
     if (path.endsWith('/pulls')) return ok(pulls);
     if (path.endsWith('/branches/cms-updates')) return branch ? ok({ name: 'cms-updates', commit: { sha: stagingSha } }) : absent();
     if (path.endsWith('/branches/main')) return mainAvailable ? ok({ name: 'main', commit: { sha: previousSha } }) : absent();
+    if (path.endsWith('/branches/cms-update-all')) return absent();
+    if (path.endsWith('/update-all.yml/runs')) return ok({ total_count: 0, workflow_runs: [] });
     if (path.endsWith('/contents/package.json')) {
       const manifest = manifests[url.searchParams.get('ref')];
       if (!manifest) return absent();
@@ -64,6 +66,83 @@ function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls
     assert.fail(`Unexpected request: ${url.pathname}`);
   };
 }
+
+const batchSha = 'd'.repeat(40);
+const batchTree = 'e'.repeat(40);
+const batchRunId = 701;
+const proposed = pull(1);
+const excludedProposal = pull(2, { sha: stagingSha, branch: 'dependabot/github_actions/actions-abc', title: 'Update GitHub Actions' });
+const batchEntry = proposal => ({ number: proposal.number, sha: proposal.head.sha, title: proposal.title });
+const preparedReport = { version: 1, runId: batchRunId, runAttempt: 1, mainSha: previousSha,
+  included: [{ ...batchEntry(proposed), qaRunId: 101, qaAttempt: 1, ancestorSha: previousSha, reapplied: false }], blocked: [],
+  excluded: [{ ...batchEntry(excludedProposal), reason: 'GitHub Actions requires separate review.' }] };
+const preparationRun = { ...run(batchRunId, previousSha, 'main', 'workflow_dispatch'), name: 'Update All - Prepare', run_attempt: 1 };
+const combinedRun = { ...run(702, batchSha, 'cms-update-all', 'workflow_dispatch'), run_attempt: 1 };
+const requiredBatchSteps = ['Verify checked-out revision', 'Install locked dependencies', 'Test the security policy', 'Test the staging policy',
+  'Evaluate production and development advisories', 'Install Chromium for browser checks', 'Run isolated update compatibility tests'];
+const batchJobs = [{ name: 'Compatibility and security', conclusion: 'success', steps: requiredBatchSteps.map(name => ({ name, conclusion: 'success' })) }];
+function batchFixture({ report = preparedReport, preparation = [preparationRun], qa = [combinedRun], current = previousSha,
+  open = [proposed, excludedProposal], parents = [{ sha: previousSha }], candidate = true, stage = { state: 'missing' }, stageCommit, jobs = batchJobs } = {}) {
+  const result = data => ({ state: 'ok', data });
+  const read = async raw => {
+    const url = new URL(raw);
+    if (url.pathname.endsWith('/update-all.yml/runs')) return result({ total_count: preparation.length, workflow_runs: preparation });
+    if (url.pathname.endsWith('/branches/cms-update-all')) return candidate ? result({ name: 'cms-update-all', commit: { sha: batchSha } }) : { state: 'missing' };
+    if (url.pathname.endsWith(`/commits/${batchSha}`)) return result({ sha: batchSha, parents,
+      commit: { message: `Prepare Update All candidate\n\nUpdate-All: ${JSON.stringify(report)}`, tree: { sha: batchTree } } });
+    if (stageCommit && url.pathname.endsWith(`/commits/${stage.sha}`)) return result(stageCommit);
+    if (url.pathname.endsWith('/system-updates.yml/runs')) {
+      assert.equal(url.searchParams.get('event'), 'workflow_dispatch');
+      assert.equal(url.searchParams.get('head_sha'), batchSha);
+      return result({ total_count: qa.length, workflow_runs: qa });
+    }
+    if (url.pathname.endsWith('/actions/runs/702/attempts/1/jobs')) return result({ jobs });
+    assert.fail(`Unexpected batch request: ${url.pathname}`);
+  };
+  return loadSystemUpdateBatchStatus(current, result(open), stage, read);
+}
+
+test('Update All waits for a matching exact combined run and exposes only the included approval scope', async () => {
+  const ready = await batchFixture();
+  assert.equal(ready.state, 'ready');
+  assert.equal(ready.sha, batchSha);
+  assert.equal(ready.qa.state, 'passed');
+  assert.deepEqual(ready.report.included, preparedReport.included);
+  assert.deepEqual(ready.report.excluded, preparedReport.excluded);
+  assert.equal((await batchFixture({ preparation: [], candidate: false })).state, 'not-run');
+  assert.equal((await batchFixture({ preparation: [{ ...preparationRun, status: 'in_progress' }] })).state, 'preparing');
+  assert.equal((await batchFixture({ qa: [] })).state, 'awaiting-tests');
+  assert.equal((await batchFixture({ qa: [{ ...combinedRun, status: 'in_progress' }] })).state, 'testing');
+  assert.equal((await batchFixture({ qa: [{ ...combinedRun, conclusion: 'failure' }] })).state, 'failed');
+  assert.equal((await batchFixture({ qa: [{ ...combinedRun, head_sha: stagingSha }] })).state, 'awaiting-tests');
+  assert.equal((await batchFixture({ jobs: [{ ...batchJobs[0], steps: batchJobs[0].steps.slice(0, -1) }] })).state, 'unverified');
+});
+
+test('Update All blockers prevent approval even after combined QA passes and report-only checks distinguish no updates', async () => {
+  const blocked = await batchFixture({ report: { ...preparedReport, blocked: [{ ...batchEntry(excludedProposal), reason: 'Resolve a conflict.' }], excluded: [] } });
+  assert.equal(blocked.state, 'blocked');
+  assert.equal(blocked.qa.state, 'passed');
+  const noUpdates = await batchFixture({ report: { ...preparedReport, included: [] }, open: [excludedProposal] });
+  assert.equal(noUpdates.state, 'no-updates');
+});
+
+test('Update All approval status fails closed for stale candidates, new open requests, and mismatched reports', async () => {
+  assert.equal((await batchFixture({ current: stagingSha })).state, 'stale');
+  assert.equal((await batchFixture({ open: [pull(1, { sha: stagingSha }), excludedProposal] })).state, 'stale');
+  assert.equal((await batchFixture({ open: [proposed, excludedProposal, pull(3)] })).state, 'stale');
+  assert.equal((await batchFixture({ report: { ...preparedReport, runId: batchRunId - 1 } })).state, 'unverified');
+  assert.equal((await batchFixture({ report: { ...preparedReport, runAttempt: 2 } })).state, 'unverified');
+  assert.equal((await batchFixture({ parents: [{ sha: stagingSha }] })).state, 'unverified');
+  assert.equal((await batchFixture({ preparation: [{ ...preparationRun, id: batchRunId + 1, conclusion: 'failure' }, preparationRun] })).state, 'failed');
+});
+
+test('Update All recognizes approval on exact-tree staging history and rejects unrelated staging', async () => {
+  const stage = { state: 'available', sha: stagingSha, mainFreshness: 'current' };
+  const stageCommit = { sha: stagingSha, parents: [{ sha: batchSha }], commit: { message: `Stage Update All candidate\n\nUpdate-All approved: ${batchSha}`, tree: { sha: batchTree } } };
+  assert.equal((await batchFixture({ stage, stageCommit })).state, 'staged');
+  const wrongTree = { ...stageCommit, commit: { ...stageCommit.commit, tree: { sha: stagingSha } } };
+  assert.equal((await batchFixture({ stage, stageCommit: wrongTree })).state, 'ready');
+});
 
 test('build snapshot uses locked package copies and excludes unrelated lock entries', () => {
   const build = systemUpdateBuildFromLock({ packages: {

@@ -1,6 +1,9 @@
 export const systemUpdateRepository = 'dalayonwebsite-continuum/company-portfolio';
 export const systemUpdateBranch = 'cms-updates';
 export const systemUpdateWorkflow = 'system-updates.yml';
+export const systemUpdateBatchBranch = 'cms-update-all';
+export const systemUpdateBatchWorkflow = 'update-all.yml';
+export const systemUpdateBatchApprovalWorkflow = 'approve-update-all.yml';
 export const systemUpdateV4MonitorWorkflow = 'monitor-tinacms-v4.yml';
 export const systemUpdateV4Monitor = `https://github.com/${systemUpdateRepository}/actions/workflows/${systemUpdateV4MonitorWorkflow}`;
 export const systemUpdateV4Progress = 'https://tina.io/blog/tinacms-v4-progress';
