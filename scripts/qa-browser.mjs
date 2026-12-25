@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { access, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { chromium } from 'playwright';
 
 const [, , mode, baseUrl, graphqlPort] = process.argv;
-assert.ok(['public', 'editor'].includes(mode) && baseUrl?.startsWith('http://127.0.0.1:'), 'Use an isolated QA server.');
+assert.ok(['public', 'editor', 'privacy'].includes(mode) && baseUrl?.startsWith('http://127.0.0.1:'), 'Use an isolated QA server.');
 const origin = new URL(baseUrl).origin;
 const allowedOrigins = new Set([origin, `http://localhost:${new URL(origin).port}`]);
 if (graphqlPort) {
@@ -242,6 +243,12 @@ async function editorChecks() {
       await page.locator('nav[data-dalayon-global-tool-navigation]:visible').locator(`a[aria-current="page"][href="${policiesHash}"]`).waitFor({ state: 'visible' });
     };
     await waitForPolicies();
+    const privacyLink = page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Privacy & retention', exact: true });
+    await privacyLink.click();
+    await frame.getByRole('heading', { name: 'Privacy & retention', exact: true }).waitFor();
+    assert.equal(await privacyLink.getAttribute('aria-current'), 'page');
+    await page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Policies', exact: true }).click();
+    await waitForPolicies();
     const policyEntries = frame.locator('article.policy');
     assert.equal(await policyEntries.count(), 2, 'The dedicated policy list must contain exactly the two existing documents.');
     const policyRoutes = [['Privacy Policy', '/_cms/pages/privacy-policy'], ['Terms & Conditions', '/_cms/pages/terms']];
@@ -425,6 +432,91 @@ async function editorChecks() {
   }
 }
 
+async function privacyChecks() {
+  const route = '/_cms/privacy-retention';
+  const context = await isolatedContext({ width: 1440, height: 900 });
+  const page = await context.newPage();
+  try {
+    const inventoryResponse = await context.request.get(origin + route + '/inventory?qa=1');
+    assert.equal(inventoryResponse.status(), 200);
+    assert.match(inventoryResponse.headers()['cache-control'], /no-store/);
+    const inventory = await inventoryResponse.json();
+    assert.ok(['qa', 'fixture'].includes(inventory.mode));
+    assert.deepEqual(inventory.sources.map(source => source.id).sort(), ['bookings', 'inquiries', 'newsletter']);
+    assert.ok(inventory.sources.every(source => source.candidates.length > 0));
+    const endpoint = origin + route + '/records?qa=1';
+    const post = async (data, status = 200, requestOrigin = origin) => {
+      const response = await context.request.post(endpoint, { data, headers: { Origin: requestOrigin } });
+      assert.equal(response.status(), status, await response.text());
+      return response.json();
+    };
+    const id = randomUUID();
+    const create = { action: 'create', id, kind: 'erasure', reference: 'QA-browser-' + id, receivedOn: '2026-12-01', reviewOn: '2026-12-25' };
+    await post(create, 403, 'https://example.invalid');
+    await post({ ...create, reference: 'ordinary-reference' }, 400);
+    const created = (await post(create)).record;
+    assert.equal(created.version, 1);
+    assert.deepEqual((await post(create)).record, created);
+    const update = { action: 'update', id, version: created.version, reviewOn: created.reviewOn, identity: 'verified', holdReason: 'Synthetic hold', decision: 'approved', decisionNote: 'Synthetic authorized review', tasks: created.tasks, status: 'open' };
+    const held = (await post(update)).record;
+    assert.equal(held.holdReason, 'Synthetic hold');
+    const completedTasks = held.tasks.map(task => ({ ...task, status: 'completed', evidence: 'Synthetic provider evidence' }));
+    await post({ ...update, version: held.version, tasks: completedTasks, status: 'completed' }, 400);
+    await post({ ...update, version: held.version, holdReason: '', status: 'completed' }, 400);
+    const closed = (await post({ ...update, version: held.version, holdReason: '', tasks: completedTasks, status: 'completed' })).record;
+    assert.equal(closed.status, 'completed');
+    await post({ ...update, version: closed.version, holdReason: 'Reopen attempt' }, 409);
+    const persisted = await (await context.request.get(endpoint)).json();
+    assert.deepEqual(persisted.records.find(record => record.id === id), closed);
+    await visit(page, route + '?qa=1');
+    await page.getByRole('heading', { name: 'Privacy & retention', exact: true }).waitFor();
+    await page.getByText(create.reference, { exact: true }).first().waitFor();
+    await page.getByRole('button', { name: 'Start review', exact: true }).first().click();
+    const candidateReference = await page.locator('#case-reference').inputValue();
+    assert.match(candidateReference, /^QA-/);
+    assert.equal(await page.locator('#case-kind').inputValue(), 'retention-review');
+    await page.locator('#create-privacy-case').click();
+    await page.getByText('Case created.', { exact: true }).waitFor();
+    await page.locator('#edit-hold-reason').fill('Synthetic preservation check');
+    await page.locator('#save-privacy-case').click();
+    await page.getByText('Changes saved.', { exact: true }).waitFor();
+    assert.equal(await page.locator('#case-state').innerText(), 'On hold');
+    await page.reload();
+    await page.locator('.record-row').filter({ hasText: candidateReference }).getByRole('button', { name: 'Open case' }).click();
+    assert.equal(await page.locator('#edit-hold-reason').inputValue(), 'Synthetic preservation check');
+    assert.equal(await page.locator('#edit-identity').inputValue(), 'not-required');
+    await page.locator('#edit-hold-reason').fill('');
+    await page.locator('#edit-decision').selectOption('retain');
+    await page.locator('#edit-decision-note').fill('Synthetic retention decision');
+    for (const task of created.tasks) {
+      await page.locator('#task-status-' + task.system).selectOption('not-applicable');
+      await page.locator('#task-evidence-' + task.system).fill('Synthetic no-record verification');
+    }
+    await page.locator('#complete-privacy-case').click();
+    const confirmation = page.getByRole('button', { name: 'Confirm completion', exact: true });
+    await confirmation.waitFor();
+    const [result] = await Promise.all([
+      page.waitForResponse(response => response.url().includes('/privacy-retention/records') && response.request().method() === 'POST', { timeout: 15_000 }),
+      confirmation.click(),
+    ]);
+    assert.equal(result.status(), 200, await result.text());
+    await page.getByText('Case completed and recorded.', { exact: true }).waitFor();
+    assert.equal(await page.locator('#case-state').innerText(), 'Completed');
+    assert.equal(await page.locator('#case-actions').isVisible(), false);
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2);
+      assert.equal(overflow, false, 'Privacy & retention dashboard overflows at ' + width + 'px.');
+    }
+    console.log('[QA] Privacy inventory, synthetic case persistence, same-origin guard, legal hold, required evidence, completion and responsive dashboard verified.');
+  } catch (error) {
+    console.error('[QA] Privacy dashboard diagnostic:', await page.locator('#edit-status').innerText().catch(() => ''), await page.locator('#case-state').innerText().catch(() => ''));
+    throw error;
+  } finally { await context.close(); }
+}
+
 try {
-  if (mode === 'public') await publicChecks(); else await editorChecks();
+  if (mode === 'public') await publicChecks();
+  else if (mode === 'privacy') await privacyChecks();
+  else { await editorChecks(); await privacyChecks(); }
 } finally { await browser.close(); }

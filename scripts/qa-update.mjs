@@ -125,6 +125,7 @@ try {
   if (!editorOnly && !simulateFailure) {
     run('System Updates status fixtures', '--test', ['scripts/system-updates.test.mjs']);
     run('Policy approval and validation fixtures', '--test', ['scripts/policies.test.mjs']);
+    run('Privacy retention and request workflow fixtures', '--test', ['scripts/privacy-retention.test.mjs', 'scripts/privacy-records.test.mjs']);
     const lockfile = join(workspace, 'tina/tina-lock.json');
     const committedLock = JSON.parse(await readFile(lockfile, 'utf8'));
     const graphqlPort = await availablePort();

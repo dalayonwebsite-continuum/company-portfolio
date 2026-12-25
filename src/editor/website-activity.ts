@@ -1,5 +1,7 @@
 import { z } from 'astro/zod';
 import { isContactFormName } from '../lib/site-forms';
+import { isNewsletterFormName } from '../lib/newsletter-form.mjs';
+import { newsletterConsentDisposition, retentionDate, retentionReferencePattern, type NewsletterConsent, type RetentionStatus } from '../lib/privacy-retention';
 import { klaviyoListSettings } from './klaviyo-status';
 
 const pageSize = 25;
@@ -184,6 +186,88 @@ async function formPage(form: FormAccess, page: number, folder: FormsFolder, siz
   const records = netlifySubmissions.parse(body);
   const hasNext = link ? /;\s*rel="next"/i.test(link) : records.length >= size;
   return { records, hasNext };
+}
+
+export type RetentionFormRecord = { id: string; email: string; date?: string; folder: FormsFolder };
+export type RetentionFormScan = { records: RetentionFormRecord[]; status: RetentionStatus; message: string };
+
+// Read only a bounded inventory of the actual website form submissions. A full scan can be
+// completed in the provider's dashboard; capped, invalid and failed results are explicit.
+export async function getRetentionFormRecords(signal: AbortSignal): Promise<Record<'inquiries' | 'newsletter', RetentionFormScan>> {
+  const token = process.env.NETLIFY_FORMS_API_TOKEN?.trim();
+  const siteId = contactSiteId();
+  function unavailable(message: string) {
+    const source: RetentionFormScan = { records: [], status: 'unavailable', message };
+    return { inquiries: source, newsletter: source };
+  }
+  if (!token || !siteIdentifier.test(siteId)) return unavailable('Configure the Netlify Forms connection to read website submissions.');
+  try {
+    const { forms, headers } = await siteForms(siteId, token, signal);
+    async function scan(matches: NetlifyForm[]): Promise<RetentionFormScan> {
+      if (!matches.length) return { records: [], status: 'unavailable', message: 'No matching website forms were available in Netlify.' };
+      const maxForms = 6;
+      const maxPages = 2;
+      const maxRecords = 400;
+      let partial = matches.length > maxForms;
+      let completed = 0;
+      const records = new Map<string, RetentionFormRecord>();
+      const tasks = matches.slice(0, maxForms).flatMap(form => (['inbox', 'spam'] as const).map(folder => ({ form, folder })));
+      for (let offset = 0; offset < tasks.length; offset += 3) {
+        if (signal.aborted || records.size >= maxRecords) { partial = true; break; }
+        await Promise.all(tasks.slice(offset, offset + 3).map(async ({ form, folder }) => {
+          if (!formIdentifier.test(form.id)) { partial = true; return; }
+          try {
+            for (let page = 1; page <= maxPages; page++) {
+              const { records: entries, hasNext } = await formPage({ id: form.id, headers }, page, folder, overviewPageSize, signal);
+              completed++;
+              for (const entry of entries) {
+                if (!retentionReferencePattern.test(entry.id)) { partial = true; continue; }
+                if (records.size >= maxRecords && !records.has(entry.id)) { partial = true; break; }
+                records.set(entry.id, {
+                  id: entry.id, email: entry.data?.email?.trim() || entry.email?.trim() || '',
+                  date: retentionDate(entry.created_at), folder,
+                });
+              }
+              if (!hasNext) break;
+              if (page === maxPages || records.size >= maxRecords) { partial = true; break; }
+            }
+          } catch { partial = true; }
+        }));
+      }
+      const status: RetentionStatus = partial ? (completed ? 'partial' : 'unavailable') : 'available';
+      return { records: [...records.values()], status, message: status === 'unavailable'
+        ? 'Netlify could not load the selected website forms.'
+        : status === 'partial' ? 'The bounded scan did not cover all Netlify form submissions. Continue in Netlify Forms.'
+          : 'Netlify verified and spam form submissions within the configured scope were scanned.' };
+    }
+    const [inquiries, newsletter] = await Promise.all([
+      scan(forms.filter(({ name }) => isContactFormName(name))),
+      scan(forms.filter(({ name }) => isNewsletterFormName(name))),
+    ]);
+    return { inquiries, newsletter };
+  } catch { return unavailable('Netlify could not load the website forms. Check the Forms API connection.'); }
+}
+
+// A lookup by exact email includes consent and suppression, unlike list membership alone.
+// Only the result classification is returned. No email or profile details enter the inventory.
+export async function getRetentionNewsletterConsent(email: string, signal: AbortSignal): Promise<NewsletterConsent> {
+  const settings = newsletterListSettings();
+  const normalized = email.trim().toLowerCase();
+  if (!settings || normalized.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) return 'unknown';
+  try {
+    const url = new URL('https://a.klaviyo.com/api/profiles');
+    url.search = new URLSearchParams({ filter: `equals(email,${JSON.stringify(normalized)})`,
+      'fields[profile]': 'email,subscriptions', 'additional-fields[profile]': 'subscriptions' }).toString();
+    const { body } = await getJson(url, {
+      Authorization: 'Klaviyo-API-Key ' + settings.apiKey, Accept: 'application/vnd.api+json', revision: '2026-10-15',
+    }, signal);
+    const { data, links } = klaviyoPage.parse(body);
+    const exact = data.filter(({ attributes }) => attributes.email?.trim().toLowerCase() === normalized);
+    const marketing = exact.flatMap(({ attributes }) => attributes.subscriptions?.email?.marketing ?? []);
+    const consent = newsletterConsentDisposition(marketing);
+    if (consent === 'preserve') return consent;
+    return links?.next || exact.length !== data.length || marketing.length !== exact.length ? 'unknown' : consent;
+  } catch { return 'unknown'; }
 }
 
 export async function findContact(id: string, includeSpam = false) {

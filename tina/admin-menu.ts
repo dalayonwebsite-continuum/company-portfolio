@@ -4,7 +4,7 @@ import { navigateEditorPage } from './editor-pages';
 import { protectEditorNavigation } from './editor-navigation';
 import { installMediaAccessibility } from './media-accessibility';
 import { installCollectionListStyles } from './collection-list-styles';
-import { activeEditorApp, activeEditorTool, editorApps, editorTools, gmailEditorApp, gmailUnreadMessage, klaviyoEditorApp, klaviyoNewSubscribersMessage, policiesEditor, systemUpdatesEditor } from '../src/lib/editor-pages';
+import { activeEditorApp, activeEditorTool, editorApps, editorTools, gmailEditorApp, gmailUnreadMessage, klaviyoEditorApp, klaviyoNewSubscribersMessage, policiesEditor, privacyRetentionEditor, systemUpdatesEditor } from '../src/lib/editor-pages';
 import { cloudPreviewReady, renewCloudPreviewSession } from './cloud-preview';
 import type { TinaCMS } from 'tinacms';
 
@@ -57,7 +57,7 @@ function updateCollectionRoute(root: HTMLElement) {
   if (allowed) root.querySelector('form input[name="search"][placeholder="Search..."]')?.setAttribute('aria-label', 'Search documents');
   const activeTool = activeEditorTool(hash);
   if (activeTool) showToolNavigation(root);
-  root.toggleAttribute('data-dalayon-policies-route', activeTool?.id === policiesEditor.id);
+  root.toggleAttribute('data-dalayon-policies-route', activeTool?.id === policiesEditor.id || activeTool?.id === privacyRetentionEditor.id);
   for (const { id } of editorTools) {
     for (const link of root.querySelectorAll(collectionLink(id))) {
       if (activeTool?.id === id) link.setAttribute('aria-current', 'page');
@@ -211,7 +211,7 @@ function showToolNavigation(root: HTMLElement) {
   const emptyPanel = root.querySelector('a[href="https://tina.io/docs/r/visual-editing-setup"]')?.closest('div');
   if (!emptyPanel || emptyPanel.querySelector('[data-dalayon-app-navigation]')) return;
   emptyPanel.dataset.dalayonAppEmpty = '';
-  const globalNavigation = toolNavigation('Global', [policiesEditor]);
+  const globalNavigation = toolNavigation('Global', [policiesEditor, privacyRetentionEditor]);
   globalNavigation.dataset.dalayonGlobalToolNavigation = '';
   const settingsLink = document.createElement('a');
   settingsLink.className = 'flex items-center rounded-md px-2 py-2 text-sm font-medium text-gray-800 hover:bg-gray-100';
@@ -233,6 +233,14 @@ function groupTools(list: HTMLUListElement) {
       const policyItem = document.createElement('li');
       policyItem.append(toolLink(policiesEditor));
       settingsRow.after(policyItem);
+    }
+  }
+  if (!list.querySelector(collectionLink(privacyRetentionEditor.id))) {
+    const policyRow = list.querySelector(collectionLink(policiesEditor.id))?.closest('li');
+    if (policyRow?.parentElement === list) {
+      const privacyItem = document.createElement('li');
+      privacyItem.append(toolLink(privacyRetentionEditor));
+      policyRow.after(privacyItem);
     }
   }
   if (list.querySelector('[data-dalayon-menu-group="apps"]')) return;

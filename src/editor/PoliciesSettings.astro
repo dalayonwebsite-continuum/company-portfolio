@@ -1,6 +1,6 @@
 ---
 import client from '../../tina/__generated__/client';
-import { policiesEditorRoute } from '../lib/editor-pages';
+import { policiesEditorRoute, privacyRetentionEditorRoute } from '../lib/editor-pages';
 import { getPolicyReviewIssues, isPolicyReady, policyDefinitions } from '../lib/policies';
 
 export const prerender = false;
@@ -134,6 +134,16 @@ const editorUrl = (route: string) => `/admin/index.html#/~${route}`;
               </div>
             </article>
           ))}
+        </div>
+      </section>
+
+      <section class="legal-card" aria-labelledby="privacy-operations">
+        <div class="legal-heading">
+          <div>
+            <h2 id="privacy-operations">Privacy procedures and retention</h2>
+            <p>Review retention candidates, manage privacy requests and document actions across connected systems.</p>
+          </div>
+          <a class="button primary" href={editorUrl(privacyRetentionEditorRoute)} target="_top">Open Privacy &amp; retention</a>
         </div>
       </section>
 

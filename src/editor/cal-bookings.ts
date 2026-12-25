@@ -1,3 +1,5 @@
+import { latestRetentionActivity, retentionReferencePattern, type RetentionStatus } from '../lib/privacy-retention';
+
 export type BookingView = 'unconfirmed' | 'upcoming' | 'cancelled';
 export type BookingAction = 'approve' | 'decline' | 'reschedule' | 'invite' | 'cancel';
 export type BookingChange = { action: 'approve' }
@@ -20,6 +22,8 @@ type CalBooking = {
   end: string;
   eventTypeId: number;
   status?: string;
+  createdAt?: string;
+  updatedAt?: string;
   attendees?: { name?: string; email?: string }[];
   hosts?: { email?: string }[];
   guests?: string[];
@@ -40,7 +44,7 @@ function bookingSettings(): { apiKey: string; eventTypeId: string } | { notice: 
   return { apiKey, eventTypeId };
 }
 
-function bookingRequest(url: string | URL, apiKey: string, version: string, body?: object) {
+function bookingRequest(url: string | URL, apiKey: string, version: string, body?: object, signal = AbortSignal.timeout(8000)) {
   const headers = new Headers({ Authorization: `Bearer ${apiKey}`, 'cal-api-version': version });
   if (body) headers.set('Content-Type', 'application/json');
   return fetch(url, {
@@ -49,8 +53,62 @@ function bookingRequest(url: string | URL, apiKey: string, version: string, body
     body: body && JSON.stringify(body),
     cache: 'no-store',
     redirect: 'error',
-    signal: AbortSignal.timeout(8000),
+    signal,
   });
+}
+
+export type RetentionBooking = { id: string; lastActivity?: string; hasUpdate: boolean; rescheduled: boolean };
+
+export async function getCalRetentionBookings(signal: AbortSignal): Promise<{
+  records: RetentionBooking[]; status: RetentionStatus; message: string;
+}> {
+  const settings = bookingSettings();
+  if ('notice' in settings) return { records: [], status: 'unavailable', message: settings.notice };
+  const { apiKey, eventTypeId } = settings;
+  const records = new Map<string, RetentionBooking>();
+  let completed = 0;
+  let partial = false;
+  // The booking API's current status filters use separate cursor sequences for past and cancelled.
+  await Promise.all(['past', 'cancelled'].map(async view => {
+    let cursor: string | undefined;
+    const seen = new Set<string>();
+    try {
+      for (let pageNumber = 1; pageNumber <= 3; pageNumber++) {
+        const url = new URL(bookingsApi);
+        url.search = new URLSearchParams({ status: view, eventTypeId, limit: '50' }).toString();
+        if (cursor) url.searchParams.set('cursor', cursor);
+        const response = await bookingRequest(url, apiKey, '2026-05-01', undefined, signal);
+        if (!response.ok) throw new Error('Could not load Cal.com booking history.');
+        const page: CalBookingPage | null = await response.json();
+        if (page?.status !== 'success' || !Array.isArray(page.data)) throw new Error('Invalid Cal.com response.');
+        completed++;
+        if (page.data.length > 50) partial = true;
+        for (const booking of page.data.slice(0, 50)) {
+          if (!booking || String(booking.eventTypeId) !== eventTypeId) { partial = true; continue; }
+          if (typeof booking.uid !== 'string' || !retentionReferencePattern.test(booking.uid)
+            || !['accepted', 'cancelled', 'canceled', 'rejected', 'declined'].includes(booking.status ?? '')) { partial = true; continue; }
+          const lastActivity = latestRetentionActivity(booking.createdAt, booking.updatedAt, booking.start, booking.end);
+          const previous = records.get(booking.uid);
+          records.set(booking.uid, { id: booking.uid,
+            lastActivity: latestRetentionActivity(lastActivity, previous?.lastActivity),
+            hasUpdate: Boolean(latestRetentionActivity(booking.updatedAt)) || Boolean(previous?.hasUpdate),
+            rescheduled: Boolean(booking.rescheduledToUid) || Boolean(previous?.rescheduled),
+          });
+        }
+        if (page.pagination?.hasMore === false && !page.pagination.nextCursor) return;
+        const next = page.pagination?.nextCursor;
+        if (pageNumber === 3 || page.pagination?.hasMore !== true || typeof next !== 'string'
+          || !next || next.length > 2048 || seen.has(next)) { partial = true; return; }
+        seen.add(next);
+        cursor = next;
+      }
+    } catch { partial = true; }
+  }));
+  const status: RetentionStatus = partial ? (completed ? 'partial' : 'unavailable') : 'available';
+  return { records: [...records.values()], status, message: status === 'unavailable'
+    ? 'Cal.com could not load booking history. Check the server-side connection.'
+    : status === 'partial' ? 'The bounded scan did not cover all Cal.com past and cancelled bookings. Continue in Cal.com.'
+      : 'Cal.com past and cancelled bookings for the configured booking event were scanned.' };
 }
 
 export async function getCalBookings(view: BookingView, cursor?: string) {
