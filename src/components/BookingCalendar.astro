@@ -3,6 +3,7 @@ import SectionPlaceholder from './SectionPlaceholder.astro';
 import { calBookingLink } from '../lib/cal-booking-link';
 import { getPrivacyPolicyLink } from '../lib/privacy-policy';
 import { isEditorFormPreview } from '../lib/site-forms';
+import { isUpdatePreview } from '../lib/update-preview';
 
 interface Props {
   url?: string | null;
@@ -17,7 +18,9 @@ const privacy = await getPrivacyPolicyLink(preview || isEditorFormPreview(Astro.
 
 {link ? (
   <div class="booking-calendar" data-tina-field={field}>
-    {preview ? (
+    {isUpdatePreview ? (
+      <SectionPlaceholder message="Booking requests are disabled in this update preview. Compatibility tests use a controlled calendar fixture." />
+    ) : preview ? (
       <SectionPlaceholder message="Open the saved preview to try the booking calendar." />
     ) : (
       <div data-cal-booking={link.calLink}>
@@ -26,7 +29,7 @@ const privacy = await getPrivacyPolicyLink(preview || isEditorFormPreview(Astro.
       </div>
     )}
     <div class="booking-links">
-      <a href={link.href} target="_blank" rel="noopener noreferrer">Open calendar on Cal.com</a>
+      {!isUpdatePreview && <a href={link.href} target="_blank" rel="noopener noreferrer">Open calendar on Cal.com</a>}
       <a href="/contact/#contact">Send an inquiry</a>
       {privacy && <a href={privacy.href}>{privacy.label}</a>}
     </div>

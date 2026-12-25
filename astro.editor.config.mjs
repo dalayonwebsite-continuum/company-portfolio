@@ -6,12 +6,18 @@ import { tinaAdminDevRedirect } from '@tinacms/astro/vite';
 import { defineConfig } from 'astro/config';
 import sirv from 'sirv';
 import { cp } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { editorContentUpdates } from './src/editor/content-updates.mjs';
-import { bookingsEditorRoute, klaviyoEditorRoute, netlifyFormsEditorRoute, websiteActivityEditorRoute } from './src/lib/editor-pages.ts';
+import { bookingsEditorRoute, klaviyoEditorRoute, netlifyFormsEditorRoute, systemUpdatesEditorRoute, websiteActivityEditorRoute } from './src/lib/editor-pages.ts';
+import { systemUpdateBuildFromLock } from './src/lib/system-updates.ts';
 import publicConfig from './astro.config.mjs';
 
 const hosted = process.env.DALAYON_HOSTED_EDITOR === '1';
+const systemUpdateBuild = systemUpdateBuildFromLock(
+  JSON.parse(readFileSync(new URL('./package-lock.json', import.meta.url), 'utf8')),
+  { branch: process.env.HEAD || process.env.BRANCH, commit: process.env.COMMIT_REF, context: process.env.CONTEXT },
+);
 
 export default defineConfig({
   site: hosted ? publicConfig.site : undefined,
@@ -31,6 +37,7 @@ export default defineConfig({
           injectRoute({ pattern: `${klaviyoEditorRoute}/new-subscribers`, entrypoint: './src/editor/klaviyo-new-subscribers.ts' });
           injectRoute({ pattern: netlifyFormsEditorRoute, entrypoint: './src/editor/NetlifyFormsApp.astro' });
           injectRoute({ pattern: bookingsEditorRoute, entrypoint: './src/editor/BookingsApp.astro' });
+          injectRoute({ pattern: systemUpdatesEditorRoute, entrypoint: './src/editor/SystemUpdatesApp.astro' });
           injectRoute({ pattern: websiteActivityEditorRoute, entrypoint: './src/editor/WebsiteActivity.astro' });
           injectRoute({ pattern: `${websiteActivityEditorRoute}/reply`, entrypoint: './src/editor/contact-reply.ts' });
           injectRoute({ pattern: `${websiteActivityEditorRoute}/read`, entrypoint: './src/editor/contact-read-state.ts' });
@@ -58,6 +65,7 @@ export default defineConfig({
     tina(),
   ],
   vite: {
+    define: { __DALAYON_SYSTEM_UPDATE_BUILD__: JSON.stringify(systemUpdateBuild) },
     server: {
       // Tina writes content files in place. Wait for the write to finish before Astro reads them.
       watch: { awaitWriteFinish: { stabilityThreshold: 160, pollInterval: 25 } },

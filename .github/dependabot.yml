@@ -1,0 +1,57 @@
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Manila
+    open-pull-requests-limit: 10
+    # Major updates stay in separate PRs for individual review.
+    groups:
+      tinacms:
+        patterns:
+          - tinacms
+          - "@tinacms/*"
+        update-types:
+          - minor
+          - patch
+      tinacms-security:
+        applies-to: security-updates
+        patterns:
+          - tinacms
+          - "@tinacms/*"
+          - zod
+        update-types:
+          - minor
+          - patch
+      astro:
+        patterns:
+          - astro
+          - "@astrojs/*"
+        update-types:
+          - minor
+          - patch
+      compatible-dependencies:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Manila
+    groups:
+      actions:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch

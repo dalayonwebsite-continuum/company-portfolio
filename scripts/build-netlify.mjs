@@ -1,8 +1,15 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 
+const updatePreview = process.env.CONTEXT === 'branch-deploy' &&
+  (process.env.BRANCH === 'cms-updates' || process.env.HEAD === 'cms-updates');
 const clientId = process.env.NEXT_PUBLIC_TINA_CLIENT_ID?.trim();
-const token = process.env.TINA_TOKEN?.trim();
+const token = (updatePreview ? process.env.CMS_UPDATES_TINA_TOKEN : process.env.TINA_TOKEN)?.trim();
+
+if (updatePreview && (!clientId || !token || token === 'disabled')) {
+  console.error('Set the branch-specific CMS_UPDATES_TINA_TOKEN and client ID before building the update preview.');
+  process.exit(1);
+}
 
 if (Boolean(clientId) !== Boolean(token)) {
   console.error('Set both NEXT_PUBLIC_TINA_CLIENT_ID and TINA_TOKEN to build the hosted editor.');
@@ -15,13 +22,22 @@ function run(entry, args, env = process.env) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
+const buildEnvironment = { ...process.env };
+if (updatePreview) {
+  // Never index or use production integration credentials in staging builds.
+  buildEnvironment.NEXT_PUBLIC_TINA_BRANCH = 'cms-updates';
+  buildEnvironment.TINA_TOKEN = '';
+  buildEnvironment.TINA_SEARCH_TOKEN = '';
+  buildEnvironment.PUBLIC_DALAYON_UPDATE_PREVIEW = '1';
+}
+
 if (clientId && token) {
   // TinaCloud validates the search settings as part of the shared schema.
-  const searchToken = process.env.TINA_SEARCH_TOKEN?.trim();
+  const searchToken = buildEnvironment.TINA_SEARCH_TOKEN?.trim();
   const tinaArgs = ['build', '--noTelemetry', '--no-client-build-cache'];
   if (!searchToken) tinaArgs.push('--skip-search-index');
   run('node_modules/@tinacms/cli/bin/tinacms', tinaArgs, {
-    ...process.env,
+    ...buildEnvironment,
     NEXT_PUBLIC_TINA_CLIENT_ID: clientId,
     TINA_TOKEN: token,
     TINA_SEARCH_TOKEN: searchToken,
@@ -31,16 +47,17 @@ if (clientId && token) {
   const clientPath = 'tina/__generated__/client.ts';
   const client = readFileSync(clientPath, 'utf8');
   const tokenLiteral = `token: ${JSON.stringify(token)}, queries`;
-  const runtimeClient = client.replace(tokenLiteral, 'token: process.env.TINA_TOKEN, queries');
+  const runtimeToken = updatePreview ? 'process.env.CMS_UPDATES_TINA_TOKEN' : 'process.env.TINA_TOKEN';
+  const runtimeClient = client.replace(tokenLiteral, `token: ${runtimeToken}, queries`);
   if (client === runtimeClient || runtimeClient.includes(JSON.stringify(token))) {
     throw new Error('Could not replace the generated Tina SDK token with a runtime environment reference.');
   }
   writeFileSync(clientPath, runtimeClient);
 
   run('node_modules/astro/bin/astro.mjs', ['build', '--config', 'astro.editor.config.mjs'], {
-    ...process.env,
+    ...buildEnvironment,
     DALAYON_HOSTED_EDITOR: '1',
   });
 } else {
-  run('node_modules/astro/bin/astro.mjs', ['build']);
+  run('node_modules/astro/bin/astro.mjs', ['build'], buildEnvironment);
 }

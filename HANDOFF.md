@@ -108,6 +108,13 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-25 — System Updates application and update QA
+
+- Added the owner/admin-gated System Updates app with live npm stable release checks, locked package versions, Dependabot requests, exact-commit GitHub QA, staging evidence, security advisory status, review links and update history. It provides trusted workflow, review and rollback links while keeping approval in GitHub and Netlify.
+- Added weekly grouped Dependabot updates, secret-free GitHub Actions QA, and administrator-dispatched staging of the exact tested Dependabot candidate on `cms-updates`. The staging workflow validates current main, candidate SHA and successful required checks, preserves branch history and dispatches read-only QA. The existing TinaCMS Zod advisory is monitored as a temporary scoped exception, and new high/critical findings or any production advisory block QA.
+- Created `cms-updates`, verified its TinaCloud index, authorized the exact stable private origin, and created a branch-scoped read-only content token with leak protection enabled. Stored it under `CMS_UPDATES_TINA_TOKEN` in the Netlify `cms-updates` branch context only, with a harmless default for other contexts. The staging build uses its own token and never indexes search with production credentials. Preview contact/newsletter forms are demo-only, booking requests and live app actions are disabled, and the branch deploy excludes application event/scheduled functions.
+- Full compatibility suite passed in an isolated workspace. Astro checked 188 files with zero errors, warnings or hints. Both 15-page builds, 14 public pages at desktop/mobile with 524 link checks, SEO, draft visibility, form behavior, staging isolation, Gmail worker, five TinaCMS Apps, and a disposable saved draft and standalone preview passed. Controlled Netlify, Gmail, Klaviyo and Cal.com fixtures passed. The deliberate broken-link injection exited 1 as expected. All staged-candidate and audit-policy tests passed. Hosted Netlify and GitHub Actions verification follows the integrated commit. No publication was performed.
+
 ### 2026-12-25 — Launch-readiness follow-up
 
 - Prepared the six replacement homepage section labels, discovery CTA heading and paragraph, and legal-review inputs in the existing Go-Live Checklist. They await owner approval. The existing internal prototype announcement is preview-only and its retirement is an owner decision.

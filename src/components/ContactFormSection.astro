@@ -11,6 +11,7 @@ import { copyText } from '../lib/rich-copy';
 import { getSectionStyles } from '../lib/section-layout';
 import { isInquiryEmail } from '../lib/site-links';
 import { isEditorFormPreview, staticFormAttributes } from '../lib/site-forms';
+import { isUpdatePreview } from '../lib/update-preview';
 
 interface Props {
   section: PageSection;
@@ -24,7 +25,7 @@ const { section, sectionIndex, primary = true, inquiryEmail, preview: editorPrev
 const { form } = section;
 const field = tinaField(section) || undefined;
 const review = editorPreview || Boolean(field) || isEditorFormPreview(Astro.url.pathname);
-const preview = review || import.meta.env.DEV;
+const preview = review || import.meta.env.DEV || isUpdatePreview;
 const projectInquiry = primary && /^\/(?:_cms\/pages\/)?contact\/?$/.test(Astro.url.pathname);
 const primaryHome = primary && Astro.url.pathname === '/';
 const sharedForm = projectInquiry || primaryHome;

@@ -11,7 +11,10 @@
     "build:netlify": "node scripts/build-netlify.mjs",
     "build:gmail-push": "node scripts/build-gmail-push.mjs",
     "preview": "astro preview",
-    "astro": "astro"
+    "astro": "astro",
+    "qa:update": "node scripts/qa-update.mjs",
+    "qa:audit": "node scripts/qa-audit.mjs",
+    "qa:audit:test": "node --test scripts/qa-audit.test.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.6",
@@ -47,6 +50,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "esbuild": "0.28.2",
+    "playwright": "1.66.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sirv": "^3.0.2",

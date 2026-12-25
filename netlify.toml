@@ -2,9 +2,36 @@
   command = "npm run build:netlify"
   publish = "dist"
 
+# Dependabot candidates run secret-free GitHub QA first. The reviewed candidate
+# is deployed only through the dedicated cms-updates branch.
+[context.deploy-preview]
+  ignore = "case \"$HEAD\" in dependabot/*) exit 0 ;; *) exit 1 ;; esac"
+
 # The bookings preview has its own Cal.com secret. Leave production-only
 # integrations unset here so their shared placeholder does not match source text.
 [context."codex/calcom-bookings".environment]
+  GITHUB_FOLDER_TOKEN = ""
+  GMAIL_CONTACT_CLIENT_ID = ""
+  GMAIL_CONTACT_CLIENT_SECRET = ""
+  GMAIL_CONTACT_REFRESH_TOKEN = ""
+  GMAIL_CONTACT_READ_CLIENT_SECRET = ""
+  GMAIL_CONTACT_READ_REFRESH_TOKEN = ""
+  GMAIL_CONTACT_MODIFY_CLIENT_ID = ""
+  GMAIL_CONTACT_MODIFY_CLIENT_SECRET = ""
+  GMAIL_CONTACT_MODIFY_REFRESH_TOKEN = ""
+  KLAVIYO_PRIVATE_API_KEY = ""
+  NETLIFY_FORMS_API_TOKEN = ""
+
+# A dedicated branch renders the staged editor without production integrations.
+[context.cms-updates]
+  functions = "netlify/update-preview-functions"
+[context.cms-updates.environment]
+  PUBLIC_DALAYON_UPDATE_PREVIEW = "1"
+  NEXT_PUBLIC_TINA_CLIENT_ID = "f554bb93-6bf1-4018-8f79-81d37ba97a5e"
+  NEXT_PUBLIC_TINA_BRANCH = "cms-updates"
+  TINA_TOKEN = ""
+  TINA_SEARCH_TOKEN = ""
+  CALCOM_API_KEY = ""
   GITHUB_FOLDER_TOKEN = ""
   GMAIL_CONTACT_CLIENT_ID = ""
   GMAIL_CONTACT_CLIENT_SECRET = ""

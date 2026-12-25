@@ -1,0 +1,117 @@
+name: System Updates QA
+
+on:
+  pull_request:
+    branches: [main, cms-updates]
+  push:
+    branches: [main, cms-updates]
+  workflow_dispatch:
+    inputs:
+      expected_head_sha:
+        description: Exact staging commit to verify (supplied by Stage System Update)
+        required: false
+        type: string
+  schedule:
+    - cron: "37 1 * * 1"
+
+# Candidate code and dependencies run with no deployment credentials.
+# This workflow reports results and never merges a PR or publishes a deploy.
+permissions:
+  contents: read
+
+concurrency:
+  group: system-updates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qa:
+    name: Compatibility and security
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CI: "true"
+      ASTRO_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Check out candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Verify checked-out revision
+        id: revision
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          REQUESTED_SHA: ${{ inputs.expected_head_sha }}
+        run: |
+          if [[ -n "$REQUESTED_SHA" && "$REQUESTED_SHA" != "$EXPECTED_SHA" ]]; then
+            echo 'The requested staging commit is no longer the branch head.'
+            exit 1
+          fi
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install locked dependencies
+        id: install
+        run: npm ci --no-audit --no-fund
+
+      - name: Test the security policy
+        id: audit_tests
+        run: npm run qa:audit:test
+
+      - name: Test the staging policy
+        id: stage_tests
+        run: node --test scripts/stage-system-update.test.mjs
+
+      - name: Evaluate production and development advisories
+        id: audit
+        run: npm run qa:audit -- --report "$RUNNER_TEMP/system-updates-audit.json"
+
+      - name: Install Chromium for browser checks
+        id: browser
+        run: ./node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Run isolated update compatibility tests
+        id: compatibility
+        run: npm run qa:update
+
+      - name: Write check summary
+        if: always()
+        env:
+          REVISION: ${{ steps.revision.outcome }}
+          INSTALL: ${{ steps.install.outcome }}
+          POLICY_TESTS: ${{ steps.audit_tests.outcome }}
+          STAGE_TESTS: ${{ steps.stage_tests.outcome }}
+          SECURITY: ${{ steps.audit.outcome }}
+          BROWSER: ${{ steps.browser.outcome }}
+          COMPATIBILITY: ${{ steps.compatibility.outcome }}
+        run: |
+          {
+            echo '## System Updates QA'
+            echo
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            echo "| Exact candidate commit | $REVISION |"
+            echo "| Locked dependency install | $INSTALL |"
+            echo "| Security policy checks | $POLICY_TESTS |"
+            echo "| Trusted staging policy | $STAGE_TESTS |"
+            echo "| Dependency advisory audit | $SECURITY |"
+            echo "| Browser setup | $BROWSER |"
+            echo "| Website, TinaCMS and integration compatibility | $COMPATIBILITY |"
+            echo
+            echo 'Owner review and private preview verification are required before release.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload security audit report
+        if: always() && steps.audit.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: system-updates-audit
+          path: ${{ runner.temp }}/system-updates-audit.json
+          if-no-files-found: warn
+          retention-days: 30
