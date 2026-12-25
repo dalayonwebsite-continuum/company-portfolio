@@ -28,7 +28,7 @@ function run(id, sha, branch, event, conclusion = 'success') {
 const ok = data => new Response(JSON.stringify(data), { status: 200 });
 const absent = () => new Response('Not found', { status: 404 });
 
-function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls = [], failedRegistry = false, failedGithub = false, latest = '1.0.0' } = {}) {
+function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls = [], failedRegistry = false, failedGithub = false, latest = '1.0.0', behindBy = 0 } = {}) {
   return async raw => {
     const url = new URL(raw);
     const path = url.pathname;
@@ -41,6 +41,7 @@ function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls
     if (failedGithub) return new Response('', { status: 403 });
     if (path.endsWith('/pulls')) return ok(pulls);
     if (path.endsWith('/branches/cms-updates')) return branch ? ok({ name: 'cms-updates', commit: { sha: stagingSha } }) : absent();
+    if (path.includes('/compare/main...')) return behindBy === null ? absent() : ok({ base_commit: { sha: previousSha }, behind_by: behindBy });
     if (path.endsWith('/system-updates.yml/runs')) return ok({ workflow_runs: url.searchParams.has('branch') ? (stagingRun ? [stagingRun] : []) : pullRuns });
     if (path.endsWith('/check-runs')) return ok({ check_runs: netlifySha ? [{ head_sha: netlifySha, app: { slug: 'netlify' }, name: 'netlify/dalayon-website-continuum/branch-deploy', status: 'completed', conclusion: 'success' }] : [] });
     if (path.endsWith('/status')) return ok({ sha: stagingSha, statuses: [] });
@@ -76,7 +77,25 @@ test('matches real candidate checks by SHA, shows update history, and verifies m
   assert.equal(status.openRequests[0].qa.state, 'passed');
   assert.equal(status.history[0].state, 'merged');
   assert.equal(status.staging.preview, 'verified');
+  assert.equal(status.staging.mainFreshness, 'current');
   assert.deepEqual(status.affectedZodVersions, ['3.25.76']);
+});
+
+test('all same-repository npm Dependabot updates are included, while Actions and unrelated updates are excluded', async () => {
+  const status = await loadSystemUpdateStatus(snapshot, fakeFetch({ pulls: [
+    pull(6, { branch: 'dependabot/npm_and_yarn/astro-abc', title: 'Bump the astro group' }),
+    pull(7, { branch: 'dependabot/npm_and_yarn/compatible-dependencies-abc', title: 'Bump compatible dependencies' }),
+    pull(8, { branch: 'dependabot/npm_and_yarn/typescript-6.0.4', title: 'Bump TypeScript' }),
+    pull(9, { branch: 'dependabot/github_actions/actions-abc', title: 'Bump GitHub Actions' }),
+    pull(10, { branch: 'dependabot/npm_and_yarn/astro-old', title: 'Bump Astro', state: 'closed', mergedAt: '2026-12-20T00:00:00Z' }),
+    pull(11, { branch: 'dependabot/github_actions/actions-old', title: 'Bump Actions', state: 'closed' }),
+    pull(12, { branch: 'cms-updates', title: 'Review staged update', login: 'person' }),
+    { ...pull(13), head: { ...pull(13).head, repo: { full_name: 'unrelated/fork' } } },
+  ], branch: false }));
+  assert.deepEqual(status.openRequests.map(pr => pr.number), [6, 7, 8, 12]);
+  assert.ok(status.openRequests.slice(0, 3).every(pr => pr.stageEligible));
+  assert.equal(status.openRequests[3].stageEligible, false);
+  assert.deepEqual(status.history.map(pr => pr.number), [10]);
 });
 
 test('earlier candidate or deploy status never verifies the new head', async () => {
@@ -96,6 +115,18 @@ test('a failed QA run blocks verification even on the exact staging commit', asy
   assert.equal(status.staging.preview, 'unverified');
   const passing = await loadSystemUpdateStatus(build, fakeFetch({ stagingRun: run(103, stagingSha, 'cms-updates', 'push') }));
   assert.equal(passing.staging.preview, 'verified');
+});
+
+test('main freshness is independent of verified staging compatibility, and missing confirmation stays unknown', async () => {
+  const build = { ...snapshot, commit: stagingSha, branch: 'cms-updates', context: 'branch-deploy' };
+  const behind = await loadSystemUpdateStatus(build, fakeFetch({ stagingRun: run(102, stagingSha, 'cms-updates', 'push'), behindBy: 2 }));
+  assert.equal(behind.staging.preview, 'verified');
+  assert.equal(behind.staging.mainFreshness, 'behind');
+  assert.equal(behind.staging.mainSha, previousSha);
+  const unknown = await loadSystemUpdateStatus(build, fakeFetch({ stagingRun: run(102, stagingSha, 'cms-updates', 'push'), behindBy: null }));
+  assert.equal(unknown.staging.preview, 'verified');
+  assert.equal(unknown.staging.mainFreshness, 'unknown');
+  assert.equal(unknown.staging.mainSha, undefined);
 });
 
 test('registry and GitHub outages remain unknown, while an unrelated prerelease is excluded', async () => {

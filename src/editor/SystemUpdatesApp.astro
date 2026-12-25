@@ -60,7 +60,7 @@ const formatted = (value?: string) => value ? dateFormat.format(new Date(value))
 
         <div class="overview-grid" aria-label="Update summary">
           <section class="card metric"><h2>Installed TinaCMS</h2><p class="metric-value">{tinaVersion}</p><p>Version in this build</p></section>
-          <section class="card metric"><h2>Available updates</h2><p class="metric-value">{status && unknownCount < status.packages.length ? updateCount : '—'}</p><p>{status ? unknownCount ? `${unknownCount} package releases could not be verified` : 'Stable package releases checked' : 'Release check unavailable'}</p></section>
+          <section class="card metric"><h2>Available TinaCMS updates</h2><p class="metric-value">{status && unknownCount < status.packages.length ? updateCount : '—'}</p><p>{status ? unknownCount ? `${unknownCount} package releases could not be verified` : 'Stable package releases checked' : 'Release check unavailable'}</p></section>
           <section class="card metric"><h2>Staging checks</h2><p class="metric-value smaller">{status?.staging.qa ? qaLabels[status.staging.qa.state] : 'Not verified'}</p><p>Current staging commit</p></section>
         </div>
 
@@ -75,7 +75,7 @@ const formatted = (value?: string) => value ? dateFormat.format(new Date(value))
         </section>
 
         <section class="card" aria-labelledby="packages-title">
-          <div class="section-heading"><h2 id="packages-title">Package versions</h2><a class="text-link" href="https://github.com/tinacms/tinacms/releases" target="_blank" rel="noopener noreferrer">TinaCMS release notes</a></div>
+          <div class="section-heading"><h2 id="packages-title">TinaCMS package versions</h2><a class="text-link" href="https://github.com/tinacms/tinacms/releases" target="_blank" rel="noopener noreferrer">TinaCMS release notes</a></div>
           {status ? <div class="table-region" role="region" aria-label="Installed and available package versions" tabindex="0">
             <table>
               <thead><tr><th scope="col">Package</th><th scope="col">Installed</th><th scope="col">Latest stable</th><th scope="col">Status</th></tr></thead>
@@ -94,11 +94,11 @@ const formatted = (value?: string) => value ? dateFormat.format(new Date(value))
         <div class="workflow-grid">
           <section class="card" aria-labelledby="updates-title">
             <div class="section-heading"><h2 id="updates-title">Update requests</h2><a class="text-link" href={`${github}/pulls`} target="_blank" rel="noopener noreferrer">Open GitHub</a></div>
-            {status?.githubState !== 'available' ? <p role="status">GitHub update requests are unavailable. No release readiness has been assumed.</p> : !status.openRequests.length ? <p>No open TinaCMS update requests in the recent GitHub results.</p> : <ul class="request-list">
+            {status?.githubState !== 'available' ? <p role="status">GitHub update requests are unavailable. No release readiness has been assumed.</p> : !status.openRequests.length ? <p>No open npm dependency update requests in the recent GitHub results.</p> : <ul class="request-list">
               {status.openRequests.map(request => <li>
                 <div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {request.sha.slice(0, 7)} · {formatted(request.updatedAt)}</p></div>
                 <div class="request-actions"><span class:list={['badge', statusClass(request.qa)]}>{qaLabels[request.qa?.state ?? 'unknown']}</span>{request.qa?.url && <a href={request.qa.url} target="_blank" rel="noopener noreferrer">View tests</a>}<a href={request.url} target="_blank" rel="noopener noreferrer">Review update</a></div>
-                {request.qa?.state === 'passed' && <details class="stage-candidate"><summary>Prepare private staging</summary><p>After reviewing this update, run the trusted staging workflow from main for pull request #{request.number}. Review any Tina schema and lockfile changes first.</p><label for={`stage-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open staging workflow</a></details>}
+                {request.stageEligible && request.qa?.state === 'passed' && <details class="stage-candidate"><summary>Prepare private staging</summary><p>After reviewing this update, run the trusted staging workflow from main for pull request #{request.number}. Review any Tina schema and lockfile changes first.</p><label for={`stage-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open staging workflow</a></details>}
               </li>)}
             </ul>}
           </section>
@@ -108,7 +108,8 @@ const formatted = (value?: string) => value ? dateFormat.format(new Date(value))
             {status?.staging.state === 'available' ? <>
               <p><a href={`${github}/tree/${systemUpdateBranch}`} target="_blank" rel="noopener noreferrer">{systemUpdateBranch}</a> · <a href={`${github}/commit/${status.staging.sha}`} target="_blank" rel="noopener noreferrer">{status.staging.sha?.slice(0, 7)}</a></p>
               <div class="staging-check"><span class:list={['badge', statusClass(status.staging.qa)]}>{qaLabels[status.staging.qa?.state ?? 'unknown']}</span>{status.staging.qa?.url && <a href={status.staging.qa.url} target="_blank" rel="noopener noreferrer">View tests</a>}</div>
-              <p class="description">{status.staging.preview === 'verified' ? 'The checks and deployment match the current staging commit. Review the signed-in editor before approving release.' : 'The latest staging commit has not yet been verified with a matching successful build and QA run. Check the deployment status before reviewing.'}</p>
+              <div class="staging-check"><span class:list={['badge', status.staging.mainFreshness === 'current' ? 'good' : status.staging.mainFreshness === 'behind' ? 'attention' : 'neutral']}>{status.staging.mainFreshness === 'current' ? 'Includes current main' : status.staging.mainFreshness === 'behind' ? 'Main changes pending' : 'Main freshness unverified'}</span>{status.staging.mainSha && <a href={`${github}/commit/${status.staging.mainSha}`} target="_blank" rel="noopener noreferrer">Main {status.staging.mainSha.slice(0, 7)}</a>}</div>
+              <p class="description">{status.staging.preview === 'verified' ? 'The checks and deployment match the current staging commit.' : 'The staging commit still requires matching successful QA and deployment evidence.'} {status.staging.mainFreshness === 'behind' ? 'Refresh staging to include newer main changes before release.' : status.staging.mainFreshness !== 'current' ? 'Confirm staging includes current main before release.' : status.staging.preview === 'verified' ? 'Review the signed-in editor before approving release.' : 'Check the deployment status before reviewing.'}</p>
               <a class="button" href={status.staging.url} target="_blank" rel="noopener noreferrer">Open staging preview{status.staging.preview === 'verified' ? '' : ' (unverified)'}</a>
             </> : <p>{status?.staging.state === 'missing' ? 'The dedicated staging branch has not been created.' : 'The staging branch or deploy status could not be verified.'}</p>}
             <div class="link-buttons"><a class="text-link" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open trusted staging workflow</a><a class="text-link" href={`${systemUpdateProject}/deploys`} target="_blank" rel="noopener noreferrer">Review Netlify deployments</a></div>
@@ -117,7 +118,7 @@ const formatted = (value?: string) => value ? dateFormat.format(new Date(value))
 
         <section class="card" aria-labelledby="history-title">
           <div class="section-heading"><h2 id="history-title">Recent update history</h2><a class="text-link" href={`${github}/actions/workflows/system-updates.yml`} target="_blank" rel="noopener noreferrer">All QA runs</a></div>
-          {status?.githubHistoryState !== 'available' ? <p>Update history is currently unavailable.</p> : status.history.length ? <ul class="request-list">{status.history.map(request => <li><div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {formatted(request.updatedAt)}</p></div><span class:list={['badge', request.state === 'merged' ? 'good' : 'neutral']}>{historyLabels[request.state === 'merged' ? 'merged' : 'closed']}</span></li>)}</ul> : <p>No completed TinaCMS update requests in the recent GitHub results.</p>}
+          {status?.githubHistoryState !== 'available' ? <p>Update history is currently unavailable.</p> : status.history.length ? <ul class="request-list">{status.history.map(request => <li><div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {formatted(request.updatedAt)}</p></div><span class:list={['badge', request.state === 'merged' ? 'good' : 'neutral']}>{historyLabels[request.state === 'merged' ? 'merged' : 'closed']}</span></li>)}</ul> : <p>No completed npm dependency update requests in the recent GitHub results.</p>}
         </section>
 
         <section class="card" aria-labelledby="release-title">

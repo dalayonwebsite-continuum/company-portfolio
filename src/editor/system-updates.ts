@@ -110,7 +110,7 @@ function qaStatus(runs: JsonResult, sha: string, branch: string, pullNumber?: nu
 
 export type UpdateRequest = {
   number: number; title: string; state: 'open' | 'closed' | 'merged'; url: string;
-  sha: string; branch: string; updatedAt?: string; qa?: QaStatus;
+  sha: string; branch: string; stageEligible: boolean; updatedAt?: string; qa?: QaStatus;
 };
 
 function updateRequests(result: JsonResult, runs: JsonResult): { state: 'available' | 'unavailable'; requests: UpdateRequest[] } {
@@ -124,11 +124,11 @@ function updateRequests(result: JsonResult, runs: JsonResult): { state: 'availab
     const login = object(pull.user).login;
     const title = typeof pull.title === 'string' ? pull.title.trim().slice(0, 160) : '';
     if (!number || !sha || !branch || !title || (pull.state !== 'open' && pull.state !== 'closed')) return [];
-    const watched = /(?:tinacms|\bzod\b)/i.test(`${branch} ${title}`);
     const ownRepository = object(head.repo).full_name === systemUpdateRepository;
-    if (!ownRepository || !((login === 'dependabot[bot]' && watched) || branch === systemUpdateBranch)) return [];
+    const stageEligible = login === 'dependabot[bot]' && branch.startsWith('dependabot/npm_and_yarn/');
+    if (!ownRepository || !(stageEligible || branch === systemUpdateBranch)) return [];
     const state: UpdateRequest['state'] = pull.state === 'open' ? 'open' : date(pull.merged_at) ? 'merged' : 'closed';
-    return [{ number, title, state, url: `${github}/pull/${number}`, sha, branch, updatedAt: date(pull.updated_at),
+    return [{ number, title, state, url: `${github}/pull/${number}`, sha, branch, stageEligible, updatedAt: date(pull.updated_at),
       qa: state === 'open' ? qaStatus(runs, sha, branch, number) : undefined }];
   });
   return { state: 'available', requests };
@@ -138,6 +138,8 @@ export type StagingStatus = {
   state: 'available' | 'missing' | 'unavailable';
   sha?: string;
   qa?: QaStatus;
+  mainFreshness?: 'current' | 'behind' | 'unknown';
+  mainSha?: string;
   preview?: 'verified' | 'unverified';
   url?: string;
 };
@@ -175,11 +177,19 @@ async function stagingStatus(branch: JsonResult, build: SystemUpdateBuild, read:
   if (branch.state !== 'ok') return { state: branch.state };
   const sha = gitCommit(object(object(branch.data).commit).sha);
   if (!sha || object(branch.data).name !== systemUpdateBranch) return { state: 'unavailable' };
-  const runs = await read(`${githubApi}/actions/workflows/${systemUpdateWorkflow}/runs?branch=${systemUpdateBranch}&per_page=15`);
+  const [runs, comparison] = await Promise.all([
+    read(`${githubApi}/actions/workflows/${systemUpdateWorkflow}/runs?branch=${systemUpdateBranch}&per_page=15`),
+    read(`${githubApi}/compare/main...${sha}?per_page=1`),
+  ]);
   const qa = qaStatus(runs, sha, systemUpdateBranch);
+  const compared = comparison.state === 'ok' ? object(comparison.data) : {};
+  const mainSha = gitCommit(object(compared.base_commit).sha);
+  const behind = compared.behind_by;
+  const mainFreshness = mainSha && typeof behind === 'number' && Number.isSafeInteger(behind) && behind >= 0
+    ? behind === 0 ? 'current' : 'behind' : 'unknown';
   const isThisDeploy = build.branch === systemUpdateBranch && build.commit === sha && build.context === 'branch-deploy';
   const verified = qa.state === 'passed' && (isThisDeploy || await netlifyDeploySucceeded(sha, read));
-  return { state: 'available', sha, qa, preview: verified ? 'verified' : 'unverified', url: systemUpdatePreview };
+  return { state: 'available', sha, qa, mainFreshness, mainSha, preview: verified ? 'verified' : 'unverified', url: systemUpdatePreview };
 }
 
 export type SystemUpdateStatus = {
