@@ -1,5 +1,6 @@
 import type { TinaAdminApi, TinaCMS } from 'tinacms';
 import type { EditorPage } from '../src/lib/editor-pages';
+import { getPolicyDefinition } from '../src/lib/policies';
 
 const buttonStyle = 'rounded border border-gray-200 px-3 py-2 text-sm font-medium hover:bg-gray-50';
 export type CollectionDocumentChange = { entry: EditorPage; newPath?: string };
@@ -126,8 +127,9 @@ export function createFilteredDocumentActions(cms: TinaCMS, container: HTMLEleme
 
       heading.textContent = `Actions for ${entry.name}`;
       link('Edit in Admin', 'edit');
-      if (ui?.allowedActions?.create !== false) link('Duplicate', 'duplicate');
-      if (ui?.allowedActions?.delete !== false) {
+      const fixedPolicy = collection === 'sitePage' && Boolean(getPolicyDefinition(entry.path));
+      if (!fixedPolicy && ui?.allowedActions?.create !== false) link('Duplicate', 'duplicate');
+      if (!fixedPolicy && ui?.allowedActions?.delete !== false) {
         action('Rename', () => confirmAction('Rename', filename, entry, async (name) => {
           const newRelativePath = folder + name + relativePath.slice(extensionIndex);
           await admin.renameDocument({ collection, relativePath, newRelativePath });

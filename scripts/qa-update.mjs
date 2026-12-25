@@ -119,11 +119,15 @@ try {
   await symlink(join(root, 'node_modules'), join(workspace, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
   await writeFile(join(workspace, 'src/content/site-pages/qa-update-fixture.json'), JSON.stringify({
     title: 'QA update fixture', draft: true, showInNavigation: false,
-    sections: [{ _template: 'hero', heading: 'Disposable QA preview' }],
+    sections: [{ _template: 'hero', heading: 'Disposable QA preview',
+      buttonLabel: 'QA service link', primaryHref: '/services/', buttonStyle: 'link',
+      layout: { marginTop: 17, marginBottom: 80, mobileMarginBottom: 0 } }],
   }, null, 2) + '\n');
   console.log('[QA] Created isolated checkout with no production credentials.');
   if (!editorOnly && !simulateFailure) {
-    run('System Updates status fixtures', '--test', ['scripts/system-updates.test.mjs']);
+    run('System Updates release and staging fixtures', '--test', ['scripts/system-updates.test.mjs', 'scripts/stage-system-update.test.mjs', 'scripts/prepare-tinacms-v4.test.mjs', 'scripts/update-all.test.mjs']);
+    run('Policy approval and validation fixtures', '--test', ['scripts/policies.test.mjs']);
+    run('Privacy retention and request workflow fixtures', '--test', ['scripts/privacy-retention.test.mjs', 'scripts/privacy-records.test.mjs']);
     const lockfile = join(workspace, 'tina/tina-lock.json');
     const committedLock = JSON.parse(await readFile(lockfile, 'utf8'));
     const graphqlPort = await availablePort();
@@ -154,6 +158,43 @@ try {
     await stop(preview.child);
     assert.ok(!simulateFailure, 'The deliberate bad-link regression escaped the browser gate.');
 
+    // Exercise the legal publication path with disposable synthetic documents only.
+    const legalFile = join(workspace, 'src/content/settings/site.json');
+    const policyFiles = ['privacy-policy', 'terms'].map((id) => join(workspace, 'src/content/site-pages', id + '.json'));
+    const originals = await Promise.all([legalFile, ...policyFiles].map((file) => readFile(file, 'utf8')));
+    try {
+      const settings = JSON.parse(originals[0]);
+      settings.legal = { companyName: 'QA Company', registeredAddress: 'Synthetic QA address',
+        privacyContact: 'privacy@example.invalid', legalContact: 'legal@example.invalid', jurisdiction: 'Synthetic QA jurisdiction' };
+      await writeFile(legalFile, JSON.stringify(settings));
+      for (const [index, file] of policyFiles.entries()) {
+        const policy = JSON.parse(originals[index + 1]);
+        policy.draft = false;
+        policy.policy = { effectiveDate: '2026-12-25', lastReviewedDate: '2026-12-24' };
+        policy.sections = [{ _template: 'hero', heading: policy.title }, { _template: 'text', blocks: [{ _template: 'text', text: 'Synthetic approved QA legal copy.' }] }];
+        await writeFile(file, JSON.stringify(policy));
+      }
+      run('Public build with synthetic approved policies', astro, ['build'], { SITE_URL: 'https://qa.dalayon.invalid' });
+      const approvedPort = await availablePort();
+      const approvedOrigin = `http://127.0.0.1:${approvedPort}`;
+      const approvedPreview = start('approved policy fixture', astro, ['preview', '--host', '127.0.0.1', '--port', String(approvedPort)]);
+      await waitFor(approvedPreview, approvedOrigin, /DALAYON/i);
+      run('Approved policy URLs, footer, notices and responsive regression checks', 'scripts/qa-browser.mjs', ['public', approvedOrigin], { QA_APPROVED_POLICY_FIXTURE: '1' });
+      await stop(approvedPreview.child);
+      const invalid = JSON.parse(await readFile(policyFiles[0], 'utf8'));
+      invalid.policy.effectiveDate = null;
+      await writeFile(policyFiles[0], JSON.stringify(invalid));
+      const rejected = spawnSync(node, [astro, 'build'], {
+        cwd: workspace, env: { ...env, SITE_URL: 'https://qa.dalayon.invalid' }, encoding: 'utf8', timeout: 240_000,
+      });
+      assert.equal(rejected.error, undefined, 'Incomplete policy QA build must run successfully enough to reach its validation gate.');
+      assert.notEqual(rejected.status, 0, 'An incomplete policy marked ready must block the public build.');
+      assert.match(rejected.stdout + rejected.stderr, /Privacy Policy is marked ready but requires review: Set a valid effective date/);
+      console.log('[QA] An incomplete policy marked ready correctly blocks the public build.');
+    } finally {
+      await Promise.all([legalFile, ...policyFiles].map((file, index) => writeFile(file, originals[index])));
+    }
+
     run('Hosted Astro editor staging build without credentials', astro, ['build', '--config', 'astro.editor.config.mjs'], {
       DALAYON_HOSTED_EDITOR: '1', PUBLIC_DALAYON_UPDATE_PREVIEW: '1', CONTEXT: 'branch-deploy',
     });
@@ -173,6 +214,19 @@ try {
     await access(join(workspace, '.netlify/gmail-push-worker/server.mjs'));
     run('Mocked provider regressions', 'scripts/qa-integrations.mjs');
   }
+
+  // Editor policy tests use controlled drafts independently of future owner-approved content.
+  for (const [id, title] of [['privacy-policy', 'Privacy Policy'], ['terms', 'Terms & Conditions']]) {
+    await writeFile(join(workspace, 'src/content/site-pages', id + '.json'), JSON.stringify({
+      title, draft: true, showInNavigation: false,
+      policy: { effectiveDate: '', lastReviewedDate: '' },
+      sections: [{ _template: 'hero', heading: title }, { _template: 'text', blocks: [{ _template: 'text', text: 'Synthetic draft policy for owner review testing.' }] }],
+    }, null, 2) + '\n');
+  }
+  const editorSettingsFile = join(workspace, 'src/content/settings/site.json');
+  const editorSettings = JSON.parse(await readFile(editorSettingsFile, 'utf8'));
+  editorSettings.legal = { companyName: '', registeredAddress: '', privacyContact: '', legalContact: '', jurisdiction: '' };
+  await writeFile(editorSettingsFile, JSON.stringify(editorSettings, null, 2) + '\n');
 
   const devGraphqlPort = await availablePort();
   const devDataPort = await availablePort();

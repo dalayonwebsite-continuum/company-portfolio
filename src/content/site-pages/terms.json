@@ -3,14 +3,14 @@
   "draft": true,
   "showInNavigation": false,
   "seo": {
-    "description": "Draft terms layout for DALAYON review."
+    "description": "Read the terms for using DALAYON’s website, submitting project enquiries, arranging discovery calls and discussing services."
   },
   "sections": [
     {
       "_template": "hero",
-      "eyebrow": "Terms & Conditions\n",
-      "heading": "Clear expectations.  \n*Responsible use.*\n",
-      "body": "This draft outlines the subjects DALAYON will review for its website terms.\n",
+      "eyebrow": "Legal / Website terms\n",
+      "heading": "Terms & Conditions\n",
+      "body": "These terms describe the conditions for using the DALAYON website, contacting our team, and requesting an initial project discussion.\n",
       "layout": {
         "sectionWidth": "wide",
         "headingSize": "large",
@@ -25,7 +25,8 @@
       "colors": {
         "background": "brand",
         "text": "onBrand"
-      }
+      },
+      "supportingText": "Draft for approval. The effective date needs to be confirmed before publication.\n"
     },
     {
       "_template": "jumplinks",
@@ -34,39 +35,29 @@
       }
     },
     {
-      "_template": "multicolumn",
-      "heading": "Terms outline\n",
-      "columns": [
+      "_template": "text",
+      "blocks": [
         {
-          "heading": "Using the website\n",
-          "body": "DALAYON will confirm the terms that apply when people browse the website or contact the team.\n"
+          "_template": "heading",
+          "heading": "1. About DALAYON and the scope of these terms\n"
         },
         {
-          "heading": "Project scope\n",
-          "body": "For projects and ongoing work, DALAYON agrees on scope, deliverables, reviews, release checks, and handover with the merchant team.\n"
-        },
-        {
-          "heading": "Questions\n",
-          "body": "The company will confirm the appropriate contact for questions about the terms.\n"
+          "_template": "text",
+          "text": "Dalayon Continuum OPC (DALAYON) provides Shopify development, storefront optimization and ongoing technical support to business clients in the Philippines and internationally. These website terms cover the use of our website, its information and enquiries about our services. The applicable separate service agreement governs any agreed project work.\n"
         }
       ],
       "layout": {
-        "topSpacing": "custom",
-        "bottomSpacing": "custom",
-        "desktopColumns": "3",
-        "mobileColumns": "1",
-        "columnAlignment": "left",
-        "columnVerticalAlignment": "stretch",
-        "columnAppearance": "service",
-        "columnGap": 16,
-        "columnRowGap": 16,
-        "frame": "panel",
-        "sectionWidth": "wide",
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
         "textSize": "small",
         "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
         "topSpacingPixels": 24,
-        "bottomSpacingPixels": 24,
-        "buttonTextSize": "small"
+        "bottomSpacingPixels": 24
       }
     },
     {
@@ -74,11 +65,245 @@
       "blocks": [
         {
           "_template": "heading",
-          "heading": "Discuss a project\n"
+          "heading": "2. Using our website\n"
         },
         {
           "_template": "text",
-          "text": "Tell us about the work you have in mind and the outcome you want.\n"
+          "text": "Use this website lawfully, respect the rights of others and provide accurate information. Do not impersonate others, submit spam or misleading content, attempt unauthorized access, interfere with the website or compromise its security.\n\nIf you contact us on behalf of a business, make sure you are authorized to share the information and discuss the work. Use agreed secure channels for confidential information and access credentials.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "3. Project enquiries and discovery calls\n"
+        },
+        {
+          "_template": "text",
+          "text": "Website enquiries and discovery call requests help us understand your requirements, discuss potential work and assess suitability. Meetings are subject to confirmation and availability. A request does not create a commitment to paid work, pricing or a project schedule.\n\nProject work begins after the parties agree to the relevant proposal, scope of work or service agreement.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "4. Agreed services, fees and project arrangements\n"
+        },
+        {
+          "_template": "text",
+          "text": "Paid projects and ongoing services are governed by separate proposals or service agreements. The applicable agreement sets out scope, deliverables, timing, responsibilities, fees, payment arrangements, changes, cancellation or refunds, ownership and licensing, confidentiality, support and termination as relevant. Mandatory legal rights and remedies remain available.\n\n**Owner review required:** Verify the project acceptance process and the actual commercial terms used in service agreements.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "5. Website content, case studies and intellectual property\n"
+        },
+        {
+          "_template": "text",
+          "text": "Website content, branding, designs and examples of work may be protected by intellectual property law. The rights in third-party materials belong to their respective owners. Obtain permission before reproducing or using protected content commercially or implying an affiliation or endorsement.\n\nCase studies illustrate particular work and outcomes. Results vary by project and circumstances. Ownership and licensing of client project deliverables are governed by the applicable agreement.\n\n**Owner review required:** Confirm publication permissions for case studies, merchant names, imagery, branding and quoted outcomes.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "6. Third-party services and external links\n"
+        },
+        {
+          "_template": "text",
+          "text": "Our website uses third-party services and may include external links. These services are governed by their applicable terms, policies and availability. If an integration is unavailable, you may use the website contact page to reach DALAYON.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "7. Website information and service availability\n"
+        },
+        {
+          "_template": "text",
+          "text": "We aim to provide useful and accurate information about our services. Website information, examples and feature availability may change. Technical and commercial outcomes depend on the particular project, provider, market and merchant decisions.\n\nGeneral website information does not establish a project-specific commitment. The applicable agreement describes what each party has committed to for that work.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "8. Privacy and marketing communications\n"
+        },
+        {
+          "_template": "text",
+          "text": "Our Privacy Policy explains how we handle information submitted through the website, including enquiries, discovery calls and newsletters. Newsletter consent is handled separately from project enquiries and meeting requests. You can manage newsletter preferences through the applicable unsubscribe process.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "9. Responsibility, disputes and applicable law\n"
+        },
+        {
+          "_template": "text",
+          "text": "These website terms are governed by the laws of the Philippines, subject to any mandatory legal requirements that apply to visitors and international clients. For agreed paid work, rights, responsibilities, risk allocation and dispute arrangements are governed by the applicable service agreement and law. For questions or concerns, contact DALAYON using the legal contact below.\n\n**Owner review required:** Confirm the dispute-resolution process and applicable consumer or electronic transaction requirements, including the [Internet Transactions Act of 2023](https://elibrary.judiciary.gov.ph/thebookshelf/showdocs/2/96902) where applicable.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "10. Changes to these terms and contact details\n"
+        },
+        {
+          "_template": "text",
+          "text": "These website terms may be updated, and the applicable effective date will be displayed. Changes to existing project commitments are governed by the relevant agreement and any properly agreed amendments.\n\nUse the Contact page for general enquiries. Questions about these terms can be sent to [dalayonwebsite@gmail.com](mailto:dalayonwebsite@gmail.com).\n\n**Owner review required:** Confirm the registered business address and policy dates before publication.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "Contact DALAYON\n"
+        },
+        {
+          "_template": "text",
+          "text": "Use the contact page to discuss a potential project or ask a general question about our services.\n"
         },
         {
           "_template": "button",

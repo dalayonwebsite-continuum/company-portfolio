@@ -303,10 +303,11 @@ body:has([data-dalayon-preview-viewport]) :has(> a[href^="https://tina.io/docs/r
 }
 
 [data-dalayon-app-route] [data-dalayon-editor-collection][aria-current="page"] { background: #e4effe; color: #244f8f; }
-:is([data-dalayon-system-navigation], [data-dalayon-app-navigation]) { display: none; }
+:is([data-dalayon-global-tool-navigation], [data-dalayon-system-navigation], [data-dalayon-app-navigation]) { display: none; }
 [data-dalayon-app-route] [data-dalayon-app-empty] { display: block; padding: 16px; text-align: start; }
 [data-dalayon-app-route] [data-dalayon-app-empty] > p { display: none; }
 [data-dalayon-app-route] :is([data-dalayon-system-navigation], [data-dalayon-app-navigation]) { display: grid; gap: 8px; }
+[data-dalayon-policies-route] [data-dalayon-global-tool-navigation] { display: grid; gap: 8px; margin-block-end: 16px; }
 [data-dalayon-app-route] [data-dalayon-system-navigation] { margin-block-end: 16px; }
 [data-dalayon-app-route] [data-dalayon-preview-toolbar] { display: none; }
 @media (max-width: 739px) {

@@ -1,6 +1,6 @@
 ---
 import { systemUpdatesEditorRoute } from '../lib/editor-pages';
-import { systemUpdateAdvisory, systemUpdateBranch, systemUpdateProject, systemUpdateRepository, type SystemUpdateBuild } from '../lib/system-updates';
+import { systemUpdateAdvisory, systemUpdateBatchApprovalWorkflow, systemUpdateBatchBranch, systemUpdateBatchWorkflow, systemUpdateBranch, systemUpdateProject, systemUpdateRepository, systemUpdateV4Monitor, systemUpdateV4Progress, type SystemUpdateBuild } from '../lib/system-updates';
 import { isUpdatePreview } from '../lib/update-preview';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
 import { getSystemUpdateStatus, systemUpdateCacheMinutes, type QaStatus } from './system-updates';
@@ -24,15 +24,49 @@ const status = authorized ? await getSystemUpdateStatus(build, Astro.url.searchP
 const dateFormat = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' });
 const github = `https://github.com/${systemUpdateRepository}`;
 const stageWorkflow = `${github}/actions/workflows/stage-system-update.yml`;
+const prepareV4Workflow = `${github}/actions/workflows/prepare-tinacms-v4.yml`;
+const batchWorkflow = `${github}/actions/workflows/${systemUpdateBatchWorkflow}`;
+const batchApprovalWorkflow = `${github}/actions/workflows/${systemUpdateBatchApprovalWorkflow}`;
+const batch = status?.batch;
+const batchState = batch?.state ?? 'unverified';
+const manageBatch = !isUpdatePreview && build.branch !== systemUpdateBranch && build.branch !== systemUpdateBatchBranch && (!hosted || Boolean(verifiedOwnerId));
+const batchLabels = {
+  'not-run': 'Ready to check', preparing: 'Preparing', 'awaiting-tests': 'Awaiting tests', testing: 'Testing', failed: 'Verification failed', blocked: 'Updates need attention', stale: 'Refresh required', unverified: 'Status unavailable', ready: 'Ready for approval', staged: 'Approved for private staging', 'no-updates': 'No compatible updates pending',
+};
+const batchGuidance = {
+  'not-run': 'Start a new batch to check all current compatible package requests together.',
+  preparing: 'The trusted workflow is reviewing and preparing the current requests. Refresh here when preparation finishes.',
+  'awaiting-tests': 'The batch is prepared. The combined compatibility checks have not completed yet.',
+  testing: 'The combined candidate is undergoing compatibility and security checks.',
+  failed: 'Review the combined results and resolve any failures before preparing another batch.',
+  blocked: 'One or more required requests still need attention. Approval remains disabled until a new batch resolves every blocker.',
+  stale: 'Prepare a fresh batch against the latest main and current update requests.',
+  unverified: 'The batch status could not be verified. Refresh the status or open the preparation workflow.',
+  ready: 'The exact combined candidate passed the required checks and is current. Review the included updates before approval.',
+  staged: 'The tested batch was approved for private staging. Check the staging results below before deciding on a separate release.',
+  'no-updates': 'The preparation found no compatible updates to include. Check the listed separate reviews for any other pending changes.',
+};
+const batchClass = batchState === 'ready' || batchState === 'staged' ? 'good' : batchState === 'failed' ? 'bad' : ['preparing', 'awaiting-tests', 'testing', 'blocked', 'stale'].includes(batchState) ? 'attention' : 'neutral';
 const qaLabels = { passed: 'Tests passed', failed: 'Tests failed', running: 'Testing', 'not-run': 'Awaiting tests', stale: 'QA needs refresh', unknown: 'Status unavailable' };
 const packageLabels = { current: 'Current', available: 'Update available', ahead: 'Ahead of stable', unknown: 'Not verified' };
+const v4Labels = { 'not-released': 'No stable release detected', prerelease: 'Preview release detected', available: 'Stable v4 available', installed: 'Stable v4 in this build', unknown: 'Release check unavailable' };
+const v4PackageLabels = { missing: 'No latest release', older: 'Pre-v4 release', prerelease: 'Preview release', available: 'Stable v4 release', unknown: 'Unverified' };
 const historyLabels = { closed: 'Closed', merged: 'Merged' };
 const statusClass = (qa: QaStatus | undefined) => !qa ? 'neutral' : qa.state === 'passed' ? 'good' : qa.state === 'failed' ? 'bad' : qa.state === 'running' || qa.state === 'not-run' || qa.state === 'stale' ? 'attention' : 'neutral';
 const updateCount = status?.packages.filter(pkg => pkg.state === 'available').length ?? 0;
 const unknownCount = status?.packages.filter(pkg => pkg.state === 'unknown').length ?? 0;
 const requestCount = status?.openRequests.length ?? 0;
-const readyCount = status?.openRequests.filter(request => request.stageEligible && request.qa?.state === 'passed').length ?? 0;
-const tinaVersion = build.versions.tinacms?.join(', ') || 'Unavailable';
+const readyCount = status?.openRequests.filter(request => request.qa?.state === 'passed' && ((request.stageEligible && !request.requiresMigrationReview) || (request.migrationEligible && request.migrationRelease))).length ?? 0;
+const coreVersions = build.coreVersions ?? build.versions;
+const tinaVersion = [...(coreVersions.tinacms ?? []), ...(coreVersions['@tinacms/tinacms'] ?? [])].join(', ') || 'Unavailable';
+const v4State = status?.v4.state ?? 'unknown';
+const v4Guidance = {
+  'not-released': 'The official registry has no stable v4 release under either monitored core package. Scheduled checks will look for the first stable release while the current TinaCMS setup continues to run.',
+  prerelease: 'A v4 preview release has been detected. The migration workflow is available once an official stable v4 release is verified.',
+  available: 'A stable core v4 release has been detected. This major upgrade requires a reviewed migration of the editor, schema and custom features before private staging.',
+  installed: 'This build contains an official stable v4 release. Review the matching migration checks and verify the signed-in private preview before release.',
+  unknown: 'The stable core release could not be verified. Refresh the release status before preparing a migration.',
+};
 const formatted = (value?: string) => value ? dateFormat.format(new Date(value)) : '—';
 const nextAction = !status || status.githubState !== 'available' ? {
   title: 'Update requests could not be checked',
@@ -42,6 +76,10 @@ const nextAction = !status || status.githubState !== 'available' ? {
   title: `${readyCount} ${readyCount === 1 ? 'update is' : 'updates are'} ready for staging review`,
   guidance: 'Review the changes and successful QA results, then open the trusted staging workflow for a selected request.',
   action: 'Review tested updates', href: '#updates-title', external: false,
+} : v4State === 'available' ? {
+  title: 'TinaCMS v4 migration needs review',
+  guidance: 'A stable v4 release is available. Review the exact package version and prepare a separate migration branch before running compatibility checks.',
+  action: 'Review v4 migration', href: '#v4-title', external: false,
 } : requestCount ? {
   title: `${requestCount} ${requestCount === 1 ? 'update request' : 'update requests'} awaiting verification`,
   guidance: 'Open the requests below to see their test results and what needs to be resolved. Staging becomes available after a matching, successful QA run.',
@@ -109,14 +147,129 @@ const qaGuidance = {
           <a class="button" href={nextAction.href} target={nextAction.external ? '_blank' : undefined} rel={nextAction.external ? 'noopener noreferrer' : undefined}>{nextAction.action}</a>
         </section>
 
+        <section class="card" data-batch-update-state={batchState} aria-labelledby="batch-title">
+          <div class="section-heading">
+            <h2 id="batch-title">Update All</h2>
+            <span class:list={['badge', batchClass]}>{batchLabels[batchState]}</span>
+          </div>
+          <p class="description">Review and test all compatible npm dependency requests together. Major upgrades, TinaCMS v4 migrations and GitHub Actions changes use their own review workflows.</p>
+          <div class="batch-actions">
+            {manageBatch ? <a class="button primary" href={batchWorkflow} target="_blank" rel="noopener noreferrer">Update All</a> : <button class="button primary" type="button" disabled>Update All</button>}
+            <a class="button" href={`${systemUpdatesEditorRoute}?refresh=1#batch-title`}>Refresh results</a>
+            {batch?.preparationUrl && <a class="text-link" href={batch.preparationUrl} target="_blank" rel="noopener noreferrer">View preparation results</a>}
+          </div>
+          {manageBatch ? <p class="secondary">Select Update All and run the trusted GitHub workflow from main using your administrator account. It reviews the current requests, creates an isolated candidate and tests the combined changes.</p> : <p class="secondary">The DALAYON owner can prepare or approve a batch from the regular System Updates dashboard.</p>}
+          <p class="description" role="status">{batch?.reason ?? batch?.qa?.reason ?? batchGuidance[batchState]}</p>
+          {batch?.report && <div class="batch-report">
+            <div class="section-heading"><h3>Combined review results</h3>{batch.sha && <a class="text-link" href={`${github}/commit/${batch.sha}`} target="_blank" rel="noopener noreferrer">Candidate {batch.sha.slice(0, 7)}</a>}</div>
+            <dl class="batch-summary">
+              <div><dt>Included</dt><dd>{batch.report.included.length}</dd></div>
+              <div><dt>Blocked</dt><dd>{batch.report.blocked.length}</dd></div>
+              <div><dt>Separate review</dt><dd>{batch.report.excluded.length}</dd></div>
+            </dl>
+            <div class="staging-check"><span class:list={['badge', statusClass(batch.qa)]}>{batch.qa ? qaLabels[batch.qa.state] : 'Combined QA not run'}</span>{batch.qa?.url && <a href={batch.qa.url} target="_blank" rel="noopener noreferrer">View combined test results</a>} <span class="secondary">Base <a href={`${github}/commit/${batch.report.mainSha}`} target="_blank" rel="noopener noreferrer">{batch.report.mainSha.slice(0, 7)}</a></span></div>
+            {batch.report.included.length > 0 && <div>
+              <h3>Included for testing</h3>
+              <ul class="batch-list">{batch.report.included.map(request => <li><a href={`${github}/pull/${request.number}`} target="_blank" rel="noopener noreferrer">#{request.number} {request.title}</a><span class="secondary"> · <a href={`${github}/commit/${request.sha}`} target="_blank" rel="noopener noreferrer">{request.sha.slice(0, 7)}</a> · <a href={`${github}/actions/runs/${request.qaRunId}/attempts/${request.qaAttempt}`} target="_blank" rel="noopener noreferrer">Individual tests</a></span>{request.reapplied && <p class="secondary">Reapplied to current main after verifying its dependency baseline. Included in the fresh combined tests.</p>}</li>)}</ul>
+            </div>}
+            {batch.report.blocked.length > 0 && <div>
+              <h3>Resolve before batch approval</h3>
+              <ul class="batch-list">{batch.report.blocked.map(request => <li><a href={`${github}/pull/${request.number}`} target="_blank" rel="noopener noreferrer">#{request.number} {request.title}</a><p class="secondary">{request.reason}</p></li>)}</ul>
+            </div>}
+            {batch.report.excluded.length > 0 && <div>
+              <h3>Separate update review</h3>
+              <ul class="batch-list">{batch.report.excluded.map(request => <li><a href={`${github}/pull/${request.number}`} target="_blank" rel="noopener noreferrer">#{request.number} {request.title}</a><p class="secondary">{request.reason}</p></li>)}</ul>
+            </div>}
+          </div>}
+          <div class="batch-report">
+            <h3>Compatibility checks</h3>
+            <ul class="batch-list">
+              <li>Locked dependencies and security advisories, TinaCMS schema, editor sign-in, editing and saved previews.</li>
+              <li>Website routes, SEO, responsive layouts, forms, booking and newsletter integrations.</li>
+              <li>System Updates, Policies, Privacy &amp; retention, Inquiries, Netlify Forms, Bookings and Klaviyo.</li>
+              <li>Access controls, isolated test data, draft visibility and private staging safeguards.</li>
+            </ul>
+          </div>
+          <div class="batch-approval">
+            <h3>Approve tested batch</h3>
+            <p class="description">Approval applies only to the listed included updates and prepares private staging. Review the signed-in staging editor and site before a separate release decision.</p>
+            {batchState === 'ready' && manageBatch && batch?.sha ? <>
+              <label for="batch-sha">Exact tested candidate SHA</label>
+              <input id="batch-sha" readonly value={batch.sha} spellcheck="false" />
+              <div class="link-buttons"><button class="button" type="button" data-copy-batch-sha>Copy candidate SHA</button><span class="secondary" data-batch-sha-status role="status"></span></div>
+              <p class="secondary">Open the approval workflow from main, enter this full SHA, and confirm the combined update approval checkbox.</p>
+              <a class="button" href={batchApprovalWorkflow} target="_blank" rel="noopener noreferrer">Approve tested batch</a>
+            </> : <button class="button" type="button" disabled>Approve tested batch</button>}
+          </div>
+        </section>
+
+        <section class="card" data-v4-release-state={v4State} aria-labelledby="v4-title">
+          <div class="section-heading">
+            <h2 id="v4-title">TinaCMS v4 readiness</h2>
+            <span class:list={['badge', v4State === 'installed' ? 'good' : v4State === 'available' || v4State === 'prerelease' ? 'attention' : 'neutral']}>{v4Labels[v4State]}</span>
+          </div>
+          <p class="description">{v4Guidance[v4State]}</p>
+          <p class="description">The announced TinaCMS v4 design includes a plugin-based editor and changes to its APIs and schema setup. Review the official migration tooling and DALAYON's custom features with each major migration.</p>
+          <div class="v4-grid">
+            <div class="v4-panel">
+              <h3>Release monitoring</h3>
+              <p class="secondary">The stable registry tags for both core package names are checked.</p>
+              {status?.v4.packages.length ? <ul class="v4-packages">
+                {status.v4.packages.map(pkg => <li>
+                  <div>
+                    <strong>{pkg.name}</strong>
+                    {pkg.latest && <p class="secondary version">{pkg.releaseUrl ? <a href={pkg.releaseUrl} target="_blank" rel="noopener noreferrer">{pkg.latest}</a> : pkg.latest}</p>}
+                  </div>
+                  <span class:list={['badge', pkg.state === 'available' ? 'attention' : 'neutral']}>{v4PackageLabels[pkg.state]}</span>
+                </li>)}
+              </ul> : <p>No registry results are available yet.</p>}
+              <div class="link-buttons">
+                <a class="text-link" href={systemUpdateV4Monitor} target="_blank" rel="noopener noreferrer">View scheduled release checks</a>
+                <a class="text-link" href={systemUpdateV4Progress} target="_blank" rel="noopener noreferrer">Official v4 progress</a>
+                <a class="text-link" href="https://github.com/tinacms/tinacms/issues/6933" target="_blank" rel="noopener noreferrer">Migration tooling progress</a>
+              </div>
+            </div>
+            <div class="v4-panel">
+              <h3>Prepare migration</h3>
+              {status?.v4.state === 'available' ? <>
+                <p>Open the preparation workflow from main and enter one of the verified core package and version combinations below. The workflow prepares a separate <code>cms-migration/v4-*</code> branch for the developer's migration and review.</p>
+                <ul class="v4-releases">{status.v4.releases.map(release => <li><a href={release.url} target="_blank" rel="noopener noreferrer">{release.name} {release.version}</a></li>)}</ul>
+                <div class="link-buttons"><a class="button" href={prepareV4Workflow} target="_blank" rel="noopener noreferrer">Prepare TinaCMS v4 migration</a></div>
+              </> : <>
+                <p>{v4State === 'installed' ? 'Use the migration candidate review and exact staging test results for this build.' : 'Migration preparation becomes available when a stable v4 release is verified.'}</p>
+                {v4State !== 'installed' && <button class="button" type="button" disabled>Prepare TinaCMS v4 migration</button>}
+              </>}
+              <p class="secondary">Migration changes stay on a review branch. The trusted workflow stages only an explicitly reviewed candidate with matching successful QA.</p>
+            </div>
+          </div>
+          <div class="v4-panel v4-checklist">
+            <h3>Required checks before a major upgrade</h3>
+            <ol>
+              <li><strong>Release and content baseline.</strong> Confirm the official stable version, current main, dependency lock and existing drafts. Keep the preceding working commit and deployment available for recovery.</li>
+              <li><strong>Editor and schema.</strong> Review supported migration tooling, configuration, schema, generated types, content fields, sign-in and editing, preserving existing content.</li>
+              <li><strong>Website and integrations.</strong> Run the full automated compatibility suite for website routes, responsive layout, forms, bookings, SEO and privacy safeguards.</li>
+              <li><strong>DALAYON custom features.</strong> Verify the signed-in editor, System Updates, Policies, Privacy &amp; retention and every existing app and administrative workflow.</li>
+              <li><strong>Private staging and recovery.</strong> Validate isolated staging, separate test data, exact candidate revision and matching deploy, then record owner release approval and a known working rollback target.</li>
+            </ol>
+          </div>
+        </section>
+
         <div class="workflow-grid">
           <section class="card" aria-labelledby="updates-title">
             <div class="section-heading"><h2 id="updates-title">Update requests{status?.githubState === 'available' ? ` (${requestCount})` : ''}</h2><a class="text-link" href={`${github}/pulls`} target="_blank" rel="noopener noreferrer">Open GitHub</a></div>
-            {status?.githubState !== 'available' ? <p role="status">GitHub update requests are unavailable. No release readiness has been assumed.</p> : !status.openRequests.length ? <p>No open npm dependency update requests in the recent GitHub results.</p> : <ul class="request-list">
+            {status?.githubState !== 'available' ? <p role="status">GitHub update requests are unavailable. No release readiness has been assumed.</p> : !status.openRequests.length ? <p>No open dependency or v4 migration requests in the recent GitHub results.</p> : <ul class="request-list">
               {status.openRequests.map(request => <li>
-                <div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {request.sha.slice(0, 7)} · {formatted(request.updatedAt)}</p></div>
-                <div class="request-actions"><span class:list={['badge', statusClass(request.qa)]}>{qaLabels[request.qa?.state ?? 'unknown']}</span>{request.qa?.url && <a href={request.qa.url} target="_blank" rel="noopener noreferrer">View tests</a>}<a href={request.url} target="_blank" rel="noopener noreferrer">Review update</a></div>
-                {request.stageEligible && request.qa?.state === 'passed' ? <section class="stage-candidate" aria-labelledby={`stage-title-${request.number}`}><h3 id={`stage-title-${request.number}`}>Prepare private staging</h3><p>Review the changes, including any schema lock changes, then run the trusted staging workflow from main using pull request <strong>#{request.number}</strong> and the exact candidate SHA below.</p><label for={`stage-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open staging workflow</a></section> : <p class="request-notice">{request.qa?.reason ?? qaGuidance[request.qa?.state ?? 'unknown']}{!request.stageEligible && request.qa?.state === 'passed' ? ' This branch requires separate review.' : ''}</p>}
+                <div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {request.sha.slice(0, 7)} · {formatted(request.updatedAt)}{request.candidateType === 'tinacms-v4' && ' · TinaCMS v4 migration'}</p></div>
+                <div class="request-actions"><span class:list={['badge', statusClass(request.qa)]}>{qaLabels[request.qa?.state ?? 'unknown']}</span>{request.requiresMigrationReview && <span class="badge attention">Migration review required</span>}{request.qa?.url && <a href={request.qa.url} target="_blank" rel="noopener noreferrer">View tests</a>}<a href={request.url} target="_blank" rel="noopener noreferrer">Review update</a></div>
+                {request.candidateType === 'tinacms-v4' ? (
+                  request.migrationEligible && request.migrationRelease && request.qa?.state === 'passed' ? <section class="stage-candidate" aria-labelledby={`stage-title-${request.number}`}>
+                    <h3 id={`stage-title-${request.number}`}>Prepare private v4 staging</h3>
+                    <p>Review the migration changes, content and schema, then run the trusted staging workflow from main with candidate type <strong>tinacms-v4</strong>, PR <strong>#{request.number}</strong>, core package <strong>{request.migrationRelease.name}</strong>, exact release <strong>{request.migrationRelease.version}</strong> and the candidate commit below. Confirm the migration review and any required schema lock review.</p>
+                    <label for={`stage-sha-${request.number}`}>Exact candidate commit SHA</label>
+                    <input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" />
+                    <a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open v4 staging workflow</a>
+                  </section> : <p class="request-notice">{request.migrationReason ?? request.qa?.reason ?? qaGuidance[request.qa?.state ?? 'unknown']}</p>
+                ) : request.stageEligible && !request.requiresMigrationReview && request.qa?.state === 'passed' ? <section class="stage-candidate" aria-labelledby={`stage-title-${request.number}`}><h3 id={`stage-title-${request.number}`}>Prepare private staging</h3><p>Review the changes, including any schema lock changes, then run the trusted staging workflow from main using pull request <strong>#{request.number}</strong> and the exact candidate SHA below.</p><label for={`stage-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open staging workflow</a></section> : <p class="request-notice">{request.migrationReason ?? request.qa?.reason ?? qaGuidance[request.qa?.state ?? 'unknown']}{!request.stageEligible && request.qa?.state === 'passed' && !request.migrationReason ? ' This branch requires separate review.' : ''}</p>}
               </li>)}
             </ul>}
           </section>
@@ -163,12 +316,12 @@ const qaGuidance = {
 
         <section class="card" aria-labelledby="history-title">
           <div class="section-heading"><h2 id="history-title">Recent update history</h2><a class="text-link" href={`${github}/actions/workflows/system-updates.yml`} target="_blank" rel="noopener noreferrer">All QA runs</a></div>
-          {status?.githubHistoryState !== 'available' ? <p>Update history is currently unavailable.</p> : status.history.length ? <ul class="request-list">{status.history.map(request => <li><div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {formatted(request.updatedAt)}</p></div><span class:list={['badge', request.state === 'merged' ? 'good' : 'neutral']}>{historyLabels[request.state === 'merged' ? 'merged' : 'closed']}</span></li>)}</ul> : <p>No completed npm dependency update requests in the recent GitHub results.</p>}
+          {status?.githubHistoryState !== 'available' ? <p>Update history is currently unavailable.</p> : status.history.length ? <ul class="request-list">{status.history.map(request => <li><div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {formatted(request.updatedAt)}{request.candidateType === 'tinacms-v4' && ' · TinaCMS v4 migration'}</p></div><span class:list={['badge', request.state === 'merged' ? 'good' : 'neutral']}>{historyLabels[request.state === 'merged' ? 'merged' : 'closed']}</span></li>)}</ul> : <p>No completed dependency or v4 migration requests in the recent GitHub results.</p>}
         </section>
 
         <section class="card" aria-labelledby="release-title">
           <div class="section-heading"><h2 id="release-title">Release and recovery</h2></div>
-          <p>Release requires owner review of a passing candidate. Verify the private preview and final Ready deploy in Netlify before approving publication. For recovery, select a previously working deploy and follow the dependency-only rollback procedure.</p>
+          <p>Release requires owner review of a passing candidate. Verify the private preview and final Ready deploy in Netlify before approving publication. For a routine dependency rollback, restore the reviewed dependency files. For a major migration, use the recorded preceding working deployment and review schema, content and code together.</p>
           <div class="link-buttons"><a class="button" href={`${systemUpdateProject}/deploys`} target="_blank" rel="noopener noreferrer">Open release and rollback controls</a><a class="button" href={`${github}/blob/main/HANDOFF.md`} target="_blank" rel="noopener noreferrer">Technical handoff</a></div>
         </section>
 
@@ -188,6 +341,19 @@ const qaGuidance = {
 </html>
 
 <script>
+  document.querySelector('[data-copy-batch-sha]')?.addEventListener('click', async () => {
+    const input = document.querySelector<HTMLInputElement>('#batch-sha');
+    const status = document.querySelector('[data-batch-sha-status]');
+    if (!input || !status) return;
+    try {
+      await navigator.clipboard.writeText(input.value);
+      status.textContent = 'Candidate SHA copied.';
+    } catch {
+      input.focus();
+      input.select();
+      status.textContent = 'Clipboard access is unavailable. Copy the selected SHA manually.';
+    }
+  });
   document.querySelector('[data-copy-owner-id]')?.addEventListener('click', async () => {
     const input = document.querySelector<HTMLInputElement>('#verified-owner-id');
     const status = document.querySelector('[data-owner-id-status]');
@@ -215,6 +381,7 @@ const qaGuidance = {
   .button:hover { background: #eef4fc; }
   .button.primary { background: #244f8f; border-color: #244f8f; color: white; }
   .button.primary:hover { background: #193e72; }
+  .button:disabled { opacity: .65; cursor: not-allowed; background: #f5f7fa; }
   :is(a, button, summary, input, .table-region):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
   .build-context { align-items: center; padding: 10px 14px; background: #edf2fa; border-radius: 8px; font-size: .85rem; color: #43516a; }
   .overview-grid, .workflow-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
@@ -234,6 +401,29 @@ const qaGuidance = {
   .badge.neutral { color: #43516a; background: #eef2f7; border-color: #d9e0e9; }
   .text-link { width: fit-content; font-weight: 600; }
   .description { max-width: 90ch; }
+  .v4-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .batch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .batch-report, .batch-approval { display: grid; gap: 10px; min-width: 0; padding: 14px; border: 1px solid #d9dfe9; border-radius: 8px; overflow-wrap: anywhere; }
+  .batch-report h3, .batch-approval h3 { font-size: .94rem; }
+  .batch-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+  .batch-summary div { padding: 8px 10px; border-radius: 7px; background: #eef3fa; }
+  .batch-summary dt { color: #43516a; font-size: .83rem; }
+  .batch-summary dd { margin: 5px 0 0; font-size: 1.2rem; font-weight: 700; }
+  .batch-list { margin: 7px 0 0; padding-left: 1.3rem; color: #43516a; }
+  .batch-list li + li { margin-top: 7px; }
+  .batch-list li p { margin-top: 3px; }
+  .batch-approval .button { justify-self: start; }
+  .batch-approval label { display: block; font-size: .85rem; font-weight: 600; }
+  .batch-approval input { box-sizing: border-box; width: 100%; max-width: 560px; min-width: 0; padding: 8px; border: 1px solid #cbd5e4; border-radius: 6px; font: 12px monospace; }
+  .v4-panel { display: grid; gap: 10px; min-width: 0; align-content: start; border: 1px solid #d9dfe9; border-radius: 8px; padding: 14px; overflow-wrap: anywhere; }
+  .v4-panel h3 { font-size: .94rem; line-height: 1.35; }
+  .v4-panel .button { justify-self: start; }
+  .v4-packages { list-style: none; padding: 0; margin: 0; }
+  .v4-packages li { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; padding-block: 8px; border-top: 1px solid #e4e9f1; }
+  .v4-packages li > div { min-width: 0; }
+  .v4-releases, .v4-checklist ol { margin: 0; padding-left: 1.45rem; }
+  .v4-checklist ol { display: grid; gap: 8px; color: #43516a; }
+  .v4-checklist strong { color: #16243b; }
   .version { font-variant-numeric: tabular-nums; }
   .table-region { overflow-x: auto; border: 1px solid #e4e9f1; border-radius: 8px; }
   table { width: 100%; min-width: 510px; border-collapse: collapse; table-layout: fixed; }
@@ -264,6 +454,6 @@ const qaGuidance = {
   .owner-setup label { display: block; font-size: .85rem; font-weight: 600; }
   .owner-setup input { box-sizing: border-box; width: 100%; max-width: 420px; margin-block: 4px 10px; padding: 8px; border: 1px solid #cbd5e4; border-radius: 6px; font: inherit; }
   .workflow-grid .button { justify-self: start; }
-  @media (max-width: 800px) { .workflow-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 800px) { .workflow-grid, .v4-grid { grid-template-columns: 1fr; } }
   @media (max-width: 600px) { .overview-grid, .next-action { grid-template-columns: 1fr; gap: 10px; } .card { padding: 14px; } .app-header .button, .next-action .button { width: 100%; justify-content: center; } }
 </style>

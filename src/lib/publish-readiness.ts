@@ -11,6 +11,7 @@ import { serviceFinderOptions } from './service-finder';
 import { internalLinkPath, isSiteLink } from './site-links';
 import { getSocialProfileLabel, getSocialProfileUrl, isSocialProfileList, isSocialProfilePlaceholder } from './social-profiles';
 import { getSectionVideo, type SectionVideo } from './video-media';
+import { getPolicyDefinition, getPolicyDocumentIssues } from './policies';
 
 type Content = Record<string, unknown>;
 export type PublishIssue = {
@@ -161,13 +162,19 @@ function richLinks(value: unknown) {
   return [...urls];
 }
 
-export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], activePath?: string, validateNavigation = false) {
+export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], activePath?: string, validateNavigation = false, managedPolicyLinks = false) {
   const document = record(value);
   const issues: PublishIssue[] = [];
   const published = pages && new Set(pages.flatMap((page) => page.publishedUrl && page.path !== activePath ? [page.publishedUrl] : []));
   const activePage = pages?.find((page) => page.path === activePath);
+  const policy = getPolicyDefinition(activePath);
+  const policyDocumentIssues = policy ? getPolicyDocumentIssues(document, activePath) : [];
+  const policyLegalIssues = policy ? activePage?.policyLegalIssues ?? [] : [];
+  for (const message of policyDocumentIssues) issues.push({ priority: 'fix', path: 'policy', message });
+  for (const message of policyLegalIssues) issues.push({ priority: 'fix', path: 'policy', url: '/_cms/settings?group=legal', message });
   const publicPath = activePage && (activePage.publishedUrl ?? (activePage.url === '/_cms/home' ? '/' : activePage.url.replace(/^\/_cms(?:\/pages(?=\/))?/, '') + '/'));
-  if (activePage && (activePage.url === '/_cms/home' || document.draft === false)) {
+  if (activePage && (activePage.url === '/_cms/home' || document.draft === false) &&
+      !policyDocumentIssues.length && !policyLegalIssues.length) {
     if (publicPath) published?.add(publicPath);
   }
   const currentAnchors = activePath ? getPublishedAnchors(document, publicPath, published) : undefined;
@@ -186,6 +193,7 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
     }
     if (!target || !isSiteLink(target)) return error('Check unavailable link ' + (href || '(empty)') + '.');
     const destination = internalLinkPath(target);
+    if (managedPolicyLinks && getPolicyDefinition(destination)) return;
     if (richText && destination && /\/[^/]+\.[a-z0-9]{1,8}\/$/i.test(destination)) return;
     if (destination && published && !published.has(destination)) return error('Check unavailable link ' + href + '.');
     if (destination && pages?.some((page) => page.publishedUrl === destination && page.path !== activePath && page.hasContent === false)) {

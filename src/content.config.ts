@@ -409,6 +409,10 @@ const sitePages = defineCollection({
     draft: z.boolean().default(true),
     showInNavigation: z.boolean().default(false),
     seo,
+    policy: z.object({
+      effectiveDate: z.string().nullish(),
+      lastReviewedDate: z.string().nullish(),
+    }).nullish(),
     sections: z.array(sitePageSection).default([]),
   }),
 });

@@ -1,6 +1,7 @@
 import { articleCategoryLabel } from '../src/lib/article-categories';
 import type { TinaAdminApi, TinaCMS } from 'tinacms';
 import { articleDirectories, publishedPath, templatePreviewPath, type EditorialCollection, type EditorPage } from '../src/lib/editor-pages';
+import { getPolicyDefinition } from '../src/lib/policies';
 import { getEditorPages } from './editor-pages';
 import { visibilityBadges } from './publishing-status';
 import { createCollectionFilters, reconcileCollectionEntries } from './collection-filters';
@@ -10,6 +11,21 @@ const collectionDirectories = { ...articleDirectories, sitePage: 'src/content/si
 function currentStatusCollection() {
   const name = window.location.hash.match(/^#\/collections\/([^/?#]+)/)?.[1];
   return name === 'blog' || name === 'project' || name === 'sitePage' ? name : undefined;
+}
+
+function redirectPolicyDuplicate() {
+  const filename = window.location.hash.match(/^#\/collections\/duplicate\/sitePage\/(?:~\/)?([^/?#]+)\/?(?:[?#]|$)/)?.[1];
+  if (!filename) return false;
+  let policy;
+  try {
+    policy = getPolicyDefinition(decodeURIComponent(filename));
+  } catch {
+    return false;
+  }
+  if (!policy) return false;
+  // The actual policy editor always works with its canonical record and URL.
+  window.location.replace('#/~' + policy.previewPath);
+  return true;
 }
 
 function metadataCell(row: HTMLTableRowElement, tag: 'td' | 'th', name: string) {
@@ -54,8 +70,22 @@ function addCollectionColumns(root: HTMLElement, collection: EditorialCollection
     if (!path?.startsWith(collectionDirectories[collection])) continue;
     const entry = entries?.get(path);
     const title = titleCell.querySelector('a > span > span:first-child')?.textContent?.trim();
-    const actions = row.lastElementChild?.querySelector('button[aria-haspopup]');
-    actions?.setAttribute('aria-label', title ? `Actions for ${title}` : 'Document actions');
+    const actions = row.lastElementChild?.querySelector<HTMLButtonElement>('button[aria-haspopup]');
+    if (actions) {
+      const fixedPolicy = pages && Boolean(getPolicyDefinition(path));
+      if (fixedPolicy) {
+        if (!actions.hasAttribute('data-dalayon-policy-actions-disabled')) {
+          actions.dataset.dalayonPolicyActionsDisabled = String(actions.disabled);
+        }
+        if (!actions.disabled) actions.disabled = true;
+        actions.title = 'Use Global > Policies to edit this fixed policy document.';
+      } else if (actions.hasAttribute('data-dalayon-policy-actions-disabled')) {
+        actions.disabled = actions.dataset.dalayonPolicyActionsDisabled === 'true';
+        delete actions.dataset.dalayonPolicyActionsDisabled;
+        actions.removeAttribute('title');
+      }
+      actions.setAttribute('aria-label', title ? `Actions for ${title}` : 'Document actions');
+    }
     if (collection !== 'sitePage') {
       const category = metadataCell(row, 'td', 'Category');
       category.className = 'px-3 py-3 text-sm text-gray-900';
@@ -98,6 +128,7 @@ export function createCollectionListUpdater(root: HTMLElement, cms: TinaCMS, sig
   let metadataFailed = false;
   const lookups = new Map<string, 'loading' | 'unavailable'>();
   signal.addEventListener('abort', () => request?.abort(), { once: true });
+  window.addEventListener('hashchange', redirectPolicyDuplicate, { signal });
 
   function render(collection: EditorialCollection) {
     addCollectionColumns(root, collection, entries, (path, title) => {
@@ -168,6 +199,7 @@ export function createCollectionListUpdater(root: HTMLElement, cms: TinaCMS, sig
   }, { capture: true, signal });
 
   return () => {
+    if (redirectPolicyDuplicate()) return;
     const collection = currentStatusCollection();
     const nextProjectRoute = collection === 'project' ? window.location.hash : undefined;
     const changedCollection = active !== collection;

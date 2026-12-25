@@ -7,6 +7,15 @@ const stagingBranch = 'cms-updates';
 const qaWorkflow = 'system-updates.yml';
 const allowedPaths = new Set(['package.json', 'package-lock.json', 'tina/tina-lock.json']);
 const dependencyFields = new Set(['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'overrides']);
+const directDependencyFields = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
+const corePackages = ['tinacms', '@tinacms/tinacms'];
+const maxMigrationFiles = 200;
+const migrationEditorPaths = new Set([
+  'src/editor/BlogPreview.astro', 'src/editor/EditorArticle.astro', 'src/editor/HomePreview.astro',
+  'src/editor/PagePreview.astro', 'src/editor/ProjectPreview.astro', 'src/editor/SettingsBody.astro',
+  'src/editor/SettingsPreview.astro', 'src/editor/SitePagePreview.astro', 'src/editor/StandalonePreview.astro',
+  'src/editor/WorkPreview.astro', 'src/editor/content-updates.mjs', 'src/editor/data.ts', 'src/editor/islands.ts',
+]);
 const requiredQaSteps = [
   'Verify checked-out revision',
   'Install locked dependencies',
@@ -25,46 +34,101 @@ function isSha(value) {
   return typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
 }
 
+function isStableV4(value) {
+  return typeof value === 'string' && /^4\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/.test(value);
+}
+
+function verifyMigrationSelection(migration) {
+  requireCondition(migration?.reviewed === true, 'Explicit review of the v4 migration is required.');
+  requireCondition(corePackages.includes(migration.packageName), 'Select the official TinaCMS core package for the migration.');
+  requireCondition(isStableV4(migration.version), 'Enter the exact stable TinaCMS v4 version (4.x.y).');
+}
+
+function isMigrationBranch(branch) {
+  return typeof branch === 'string' && branch.length <= 150 &&
+    /^cms-migration\/v4(?:[-/][A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*)?$/.test(branch);
+}
+
 export function readStageInputs(env) {
   const number = Number(env.UPDATE_PR);
   requireCondition(/^[1-9]\d*$/.test(env.UPDATE_PR ?? '') && Number.isSafeInteger(number),
-    'Enter a valid positive Dependabot pull request number.');
+    'Enter a valid positive candidate pull request number.');
   requireCondition(isSha(env.EXPECTED_HEAD_SHA), 'Enter the full, lowercase 40-character tested PR head SHA.');
   requireCondition(env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.GITHUB_REF === 'refs/heads/main' &&
     env.GITHUB_REPOSITORY === repositoryName && isSha(env.GITHUB_SHA), 'Dispatch the workflow from DALAYON main only.');
   const actors = [...new Set([env.GITHUB_ACTOR, env.GITHUB_TRIGGERING_ACTOR])];
   requireCondition(actors.every(actor => typeof actor === 'string' && /^[\w.-]+$/.test(actor)),
     'An authenticated repository administrator must dispatch this workflow.');
+  const candidateType = env.CANDIDATE_TYPE || 'dependabot';
+  requireCondition(['dependabot', 'tinacms-v4'].includes(candidateType), 'Choose a supported update type.');
+  const migration = candidateType === 'tinacms-v4' ? {
+    reviewed: env.REVIEWED_MIGRATION === 'true',
+    packageName: env.V4_CORE_PACKAGE,
+    version: env.EXPECTED_V4_VERSION,
+  } : undefined;
+  if (migration) verifyMigrationSelection(migration);
   return {
     number,
     headSha: env.EXPECTED_HEAD_SHA,
     workflowSha: env.GITHUB_SHA,
     reviewedTinaLock: env.REVIEWED_TINA_LOCK === 'true',
     actors,
+    ...(migration ? { migration } : {}),
   };
 }
 
 export function verifyPullRequest(pr, inputs, mainSha) {
   requireCondition(pr?.number === inputs.number && pr.state === 'open' && !pr.merged && pr.draft === false,
     'The candidate PR must be open and ready for review.');
-  requireCondition(pr.user?.login === 'dependabot[bot]' && pr.user?.type === 'Bot' &&
-    pr.head?.ref?.startsWith('dependabot/') &&
-    pr.head.repo?.full_name === repositoryName && pr.base?.repo?.full_name === repositoryName,
-    'Only same-repository Dependabot update PRs can use this staging workflow.');
+  const sameRepository = pr.head?.repo?.full_name === repositoryName && pr.base?.repo?.full_name === repositoryName;
+  if (inputs.migration) {
+    verifyMigrationSelection(inputs.migration);
+    requireCondition(sameRepository && pr.user?.type === 'User' && typeof pr.user.login === 'string' &&
+      isMigrationBranch(pr.head.ref), 'A v4 migration must be a reviewed, same-repository human-authored cms-migration/v4 branch PR.');
+  } else {
+    requireCondition(sameRepository && pr.user?.login === 'dependabot[bot]' && pr.user?.type === 'Bot' &&
+      pr.head?.ref?.startsWith('dependabot/'), 'Only same-repository Dependabot update PRs can use this staging workflow.');
+  }
   requireCondition(pr.base.ref === mainBranch && pr.base.sha === mainSha,
     'The candidate must target the current main commit.');
   requireCondition(pr.head.sha === inputs.headSha, 'The PR head changed after review. Verify the new SHA and run QA again.');
-  requireCondition(Number.isInteger(pr.changed_files) && pr.changed_files >= 1 && pr.changed_files <= allowedPaths.size,
-    'The update must contain dependency manifest or lockfile changes only.');
+  requireCondition(Number.isInteger(pr.changed_files) && pr.changed_files >= 1 &&
+    pr.changed_files <= (inputs.migration ? maxMigrationFiles : allowedPaths.size),
+    inputs.migration ? 'The migration file set is too large for this reviewed workflow.' :
+      'The update must contain dependency manifest or lockfile changes only.');
 }
 
-export function verifyComparison(compare, pr, mainSha, reviewedTinaLock) {
+function isMigrationPath(path) {
+  if (typeof path !== 'string' || !path.split('/').every(segment => /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(segment)) ||
+    path.split('/').some(segment => ['node_modules', '__generated__'].includes(segment))) return false;
+  return allowedPaths.has(path) || migrationEditorPaths.has(path) ||
+    /^tina\.config\.(?:ts|mts|js|mjs)$/.test(path) ||
+    /^tina\/.+\.(?:ts|tsx|mts|js|jsx|mjs|astro|css)$/.test(path);
+}
+
+function verifyMigrationFiles(files, reviewedTinaLock) {
+  const touched = files.flatMap(file => [file.filename, ...(file.previous_filename ? [file.previous_filename] : [])]);
+  requireCondition(new Set(touched.map(path => String(path).toLowerCase())).size === touched.length &&
+    files.every(file => isMigrationPath(file.filename) &&
+      (file.status === 'renamed' ? isMigrationPath(file.previous_filename) :
+        ['added', 'modified', 'removed'].includes(file.status) && !file.previous_filename)),
+    'The migration changes protected files or unsupported paths. Review outside the migration staging workflow.');
+  requireCondition(['package.json', 'package-lock.json'].every(path =>
+    files.some(file => file.filename === path && file.status === 'modified')),
+    'A v4 migration must change the existing package.json and resolved package-lock.json.');
+  requireCondition(reviewedTinaLock || !touched.includes('tina/tina-lock.json'),
+    'Review the generated Tina schema lock changes and confirm them in the dispatch before staging.');
+  return files;
+}
+
+export function verifyComparison(compare, pr, mainSha, reviewedTinaLock, migration = false) {
   requireCondition(compare?.status === 'ahead' && compare.behind_by === 0 && compare.ahead_by > 0 &&
     compare.base_commit?.sha === mainSha && compare.merge_base_commit?.sha === mainSha,
     'Main must be an ancestor of the tested candidate. Update the PR from main and rerun QA.');
   const files = compare.files;
   requireCondition(Array.isArray(files) && files.length === pr.changed_files,
     'Could not confirm the complete candidate file change list.');
+  if (migration) return verifyMigrationFiles(files, reviewedTinaLock);
   requireCondition(new Set(files.map(file => file.filename)).size === files.length &&
     files.every(file => allowedPaths.has(file.filename) && file.status === 'modified' && !file.previous_filename),
     'Candidates changing anything outside existing dependency and schema lockfiles require separate review.');
@@ -91,8 +155,12 @@ function safeVersionChanges(previous, proposed) {
   }
   // Allow standard stable registry versions and ranges, never URLs, paths,
   // package aliases or executable scripts.
-  return typeof previous === 'string' && typeof proposed === 'string' &&
-    /^(?=[0-9~^*<>=xX|\s.]*\d)[0-9~^*<>=xX|\s.]+$/.test(proposed);
+  return typeof previous === 'string' && isRegistryVersionRange(proposed);
+}
+
+function isRegistryVersionRange(value) {
+  return typeof value === 'string' && value.length <= 150 &&
+    /^(?=[0-9~^*<>=xX|\s.]*\d)[0-9~^*<>=xX|\s.]+$/.test(value);
 }
 
 export function verifyManifest(previous, proposed) {
@@ -102,6 +170,120 @@ export function verifyManifest(previous, proposed) {
     requireCondition(dependencyFields.has(key) && safeVersionChanges(previous[key], proposed[key]),
       'The manifest contains changes beyond existing registry dependency versions. Use normal developer review.');
   }
+}
+
+function isTinaPackage(name) {
+  return name === 'tinacms' || /^@tinacms\/[a-z0-9][a-z0-9._-]*$/.test(name);
+}
+
+function directCores(manifest) {
+  return directDependencyFields.flatMap(field => corePackages.flatMap(packageName => {
+    const dependencies = manifest[field] ?? {};
+    return Object.hasOwn(dependencies, packageName) ? [{ field, packageName, version: dependencies[packageName] }] : [];
+  }));
+}
+
+export function verifyMigrationManifest(previous, proposed, migration) {
+  verifyMigrationSelection(migration);
+  requireCondition(isObject(previous) && isObject(proposed), 'Invalid migration dependency manifest.');
+  requireCondition(directDependencyFields.every(field => [previous, proposed].every(manifest =>
+    !Object.hasOwn(manifest, field) || isObject(manifest[field]))), 'Invalid migration dependency manifest.');
+  for (const field of new Set([...Object.keys(previous), ...Object.keys(proposed)])) {
+    if (isDeepStrictEqual(previous[field], proposed[field])) continue;
+    const before = previous[field] ?? {};
+    const after = proposed[field] ?? {};
+    if (directDependencyFields.includes(field)) {
+      requireCondition(isObject(before) && isObject(after) &&
+        Object.keys(before).every(name => Object.hasOwn(after, name) || isTinaPackage(name)) &&
+        Object.entries(after).every(([name, spec]) => (Object.hasOwn(before, name) || isTinaPackage(name)) && isRegistryVersionRange(spec)),
+        'Migration dependency changes must use supported registry versions and add or remove TinaCMS packages only.');
+    } else {
+      requireCondition(field === 'overrides' && safeVersionChanges(before, after),
+        'Migration changes to manifest scripts, runtime settings or unsupported dependency overrides require separate review.');
+    }
+  }
+  const cores = directCores(proposed);
+  requireCondition(cores.length === 1 && ['dependencies', 'devDependencies'].includes(cores[0].field) &&
+    cores[0].packageName === migration.packageName && cores[0].version === migration.version,
+    'The reviewed migration must pin exactly one official TinaCMS core directly to the selected stable v4 version.');
+}
+
+function coreMajor(lock, name) {
+  const entry = lock?.packages?.[`node_modules/${name}`];
+  if (!entry) return undefined;
+  const version = entry.version;
+  requireCondition(typeof version === 'string' && /^\d{1,9}\.\d{1,9}\.\d{1,9}(?:[-+][A-Za-z0-9.-]+)?$/.test(version),
+    'The resolved TinaCMS core version could not be verified.');
+  return Number(version.split('.')[0]);
+}
+
+export function verifyRoutineCoreUpdate(previousLock, proposedLock, previousManifest, proposedManifest) {
+  requireCondition(isObject(previousLock?.packages) && isObject(proposedLock?.packages),
+    'The resolved dependency lockfiles could not be verified.');
+  for (const [lock, manifest] of [[previousLock, previousManifest], [proposedLock, proposedManifest]]) {
+    if (!manifest) continue;
+    for (const direct of directCores(manifest)) {
+      requireCondition(coreMajor(lock, direct.packageName) !== undefined &&
+        lock.packages['']?.[direct.field]?.[direct.packageName] === direct.version,
+        'The direct TinaCMS core declaration does not match the resolved lockfile.');
+    }
+  }
+  for (const name of corePackages) {
+    const previous = coreMajor(previousLock, name);
+    const proposed = coreMajor(proposedLock, name);
+    requireCondition(proposed === undefined || proposed < 4 || previous === proposed,
+      'A TinaCMS core major migration requires the explicit reviewed v4 migration staging path.');
+  }
+}
+
+function isRegistryTarball(value) {
+  if (typeof value !== 'string' || !value.startsWith('https://registry.npmjs.org/')) return false;
+  try {
+    const url = new URL(value);
+    return url.origin === 'https://registry.npmjs.org' && !url.username && !url.password && !url.search && !url.hash &&
+      url.pathname.endsWith('.tgz');
+  } catch {
+    return false;
+  }
+}
+
+function isIntegrity(value) {
+  return typeof value === 'string' && /^sha512-[A-Za-z0-9+/]{86}==$/.test(value);
+}
+
+const installedPackagePath = /^(?:node_modules\/(?:@[A-Za-z0-9][A-Za-z0-9._-]*\/)?[A-Za-z0-9][A-Za-z0-9._-]*)(?:\/node_modules\/(?:@[A-Za-z0-9][A-Za-z0-9._-]*\/)?[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
+
+export async function verifyOfficialV4Release(migration, fetcher = fetch) {
+  verifyMigrationSelection(migration);
+  const response = await fetcher('https://registry.npmjs.org/' + encodeURIComponent(migration.packageName) + '/latest', {
+    headers: { Accept: 'application/json', 'User-Agent': 'DALAYON-System-Updates' },
+    redirect: 'error', signal: AbortSignal.timeout(15000),
+  });
+  requireCondition(response.ok, 'Could not verify the official stable TinaCMS v4 release. Check npm before retrying.');
+  const raw = await response.text();
+  requireCondition(raw.length <= 2 * 1024 * 1024, 'Invalid official TinaCMS release metadata.');
+  const release = JSON.parse(raw);
+  requireCondition(release.name === migration.packageName && release.version === migration.version && isStableV4(release.version) &&
+    isRegistryTarball(release.dist?.tarball) && isIntegrity(release.dist?.integrity),
+    'The selected exact version is not the verified latest stable official TinaCMS v4 release.');
+  return { tarball: release.dist.tarball, integrity: release.dist.integrity };
+}
+
+export function verifyMigrationLock(manifest, lock, migration, official) {
+  requireCondition(isObject(lock) && lock.lockfileVersion === 3 && isObject(lock.packages) && isObject(lock.packages['']) &&
+    lock.name === manifest.name && lock.packages[''].name === manifest.name && lock.version === manifest.version &&
+    lock.packages[''].version === manifest.version && directDependencyFields.every(field =>
+      isDeepStrictEqual(lock.packages[''][field] ?? {}, manifest[field] ?? {})),
+    'The npm lockfile does not match the reviewed package manifest.');
+  for (const [path, entry] of Object.entries(lock.packages)) {
+    if (!path) continue;
+    requireCondition(installedPackagePath.test(path) && isObject(entry) && !entry.link && typeof entry.version === 'string' &&
+      isRegistryTarball(entry.resolved) && isIntegrity(entry.integrity),
+      'The migration lockfile must resolve regular npm registry packages with SHA-512 integrity only.');
+  }
+  const core = lock.packages['node_modules/' + migration.packageName];
+  requireCondition(core?.version === migration.version && core.resolved === official.tarball && core.integrity === official.integrity,
+    'The selected core is not locked to the exact official stable v4 package.');
 }
 
 export function selectLatestQaRun(runs, pr, workflowId, mainSha) {
@@ -185,11 +367,39 @@ async function verifyManifestFiles(api, commit, files) {
   }
 }
 
-async function readManifest(api, sha) {
-  const text = await api.request('/contents/package.json?ref=' + sha, { raw: true });
-  requireCondition(typeof text === 'string' && text.length <= 1024 * 1024, 'Could not read the dependency manifest.');
+async function readRecursiveTree(api, commit) {
+  const result = await api.request('/git/trees/' + commit.tree.sha + '?recursive=1');
+  requireCondition(result && !result.truncated && Array.isArray(result.tree), 'Could not verify the complete migration file tree.');
+  return result.tree;
+}
+
+function verifyRegularPath(tree, path) {
+  const entries = tree.filter(item => typeof item.path === 'string' && item.path.toLowerCase() === path.toLowerCase());
+  requireCondition(entries.length === 1 && entries[0].path === path && entries[0].type === 'blob' &&
+    entries[0].mode === '100644' && isSha(entries[0].sha),
+    'Migration files must remain regular, non-executable files without case collisions.');
+}
+
+async function verifyMigrationFileTypes(api, commit, mainSha, files) {
+  const tree = await readRecursiveTree(api, commit);
+  for (const file of files) {
+    if (file.status !== 'removed') verifyRegularPath(tree, file.filename);
+  }
+  const removals = files.filter(file => file.status === 'removed' || file.status === 'renamed');
+  if (removals.length) {
+    const original = await readRecursiveTree(api, await readCommit(api, mainSha));
+    for (const file of removals) verifyRegularPath(original, file.previous_filename ?? file.filename);
+  }
+}
+
+async function readJsonFile(api, file, sha, maxBytes) {
+  const text = await api.request('/contents/' + file + '?ref=' + sha, { raw: true });
+  requireCondition(typeof text === 'string' && Buffer.byteLength(text, 'utf8') <= maxBytes, 'Could not read ' + file + '.');
   return JSON.parse(text);
 }
+
+const readManifest = (api, sha) => readJsonFile(api, 'package.json', sha, 1024 * 1024);
+const readLockfile = (api, sha) => readJsonFile(api, 'package-lock.json', sha, 16 * 1024 * 1024);
 
 async function readLatestQa(api, pr, mainSha) {
   const workflow = await api.request('/actions/workflows/' + qaWorkflow);
@@ -220,17 +430,29 @@ async function verifyCurrentCandidate(api, inputs, mainSha, originalQa) {
     'A newer candidate QA run appeared during staging. Review it before trying again.');
 }
 
-export async function stageUpdate(api, inputs) {
+export async function stageUpdate(api, inputs, fetcher = fetch) {
   await verifyAdministrators(api, inputs.actors);
   const mainSha = await readRef(api, mainBranch);
   requireCondition(mainSha === inputs.workflowSha, 'Main advanced after dispatch. Run staging from the latest main branch.');
   const pr = await api.request('/pulls/' + inputs.number);
   verifyPullRequest(pr, inputs, mainSha);
   const comparison = await api.request('/compare/' + mainSha + '...' + inputs.headSha + '?per_page=100');
-  const files = verifyComparison(comparison, pr, mainSha, inputs.reviewedTinaLock);
+  const migration = inputs.migration;
+  const files = verifyComparison(comparison, pr, mainSha, inputs.reviewedTinaLock, Boolean(migration));
   const candidateCommit = await readCommit(api, inputs.headSha);
-  await verifyManifestFiles(api, candidateCommit, files);
-  verifyManifest(await readManifest(api, mainSha), await readManifest(api, inputs.headSha));
+  const previousManifest = await readManifest(api, mainSha);
+  const proposedManifest = await readManifest(api, inputs.headSha);
+  let officialRelease;
+  if (migration) {
+    await verifyMigrationFileTypes(api, candidateCommit, mainSha, files);
+    verifyMigrationManifest(previousManifest, proposedManifest, migration);
+    officialRelease = await verifyOfficialV4Release(migration, fetcher);
+    verifyMigrationLock(proposedManifest, await readLockfile(api, inputs.headSha), migration, officialRelease);
+  } else {
+    await verifyManifestFiles(api, candidateCommit, files);
+    verifyManifest(previousManifest, proposedManifest);
+    verifyRoutineCoreUpdate(await readLockfile(api, mainSha), await readLockfile(api, inputs.headSha), previousManifest, proposedManifest);
+  }
   const qa = await readLatestQa(api, pr, mainSha);
 
   const previousStaging = await readRef(api, stagingBranch, true);
@@ -252,7 +474,8 @@ export async function stageUpdate(api, inputs) {
     const commit = await api.request('/git/commits', {
       method: 'POST',
       body: {
-        message: 'Stage System Update PR #' + inputs.number + '\n\nCandidate: ' + inputs.headSha +
+        message: (migration ? 'Stage TinaCMS v4 Migration PR #' : 'Stage System Update PR #') + inputs.number + '\n\nCandidate: ' + inputs.headSha +
+          (migration ? '\nReviewed core release: ' + migration.packageName + '@' + migration.version : '') +
           '\nVerified QA run: ' + qa.id + ' (attempt ' + qa.run_attempt + ')',
         tree: candidateCommit.tree.sha,
         parents: [previousStaging, inputs.headSha],
@@ -266,6 +489,10 @@ export async function stageUpdate(api, inputs) {
 
   // Recheck mutable state immediately before the only branch write. A
   // non-forced ref update also rejects a concurrent non-ancestor change.
+  if (migration) {
+    requireCondition(isDeepStrictEqual(await verifyOfficialV4Release(migration, fetcher), officialRelease),
+      'Official TinaCMS v4 release metadata changed during staging. Review the release and candidate again.');
+  }
   await verifyCurrentCandidate(api, inputs, mainSha, qa);
   requireCondition(await readRef(api, stagingBranch, true) === previousStaging,
     'Another staging update advanced the branch. Review the current stage and try again.');
@@ -302,7 +529,8 @@ export async function runStage(env = process.env) {
   const summary = [
     '## System update staged',
     '',
-    '- Dependabot PR: #' + inputs.number,
+    '- ' + (inputs.migration ? 'Reviewed TinaCMS v4 migration' : 'Dependabot') + ' PR: #' + inputs.number,
+    ...(inputs.migration ? ['- Verified core release: ' + inputs.migration.packageName + '@' + inputs.migration.version] : []),
     '- Tested candidate: ' + result.candidateSha,
     '- Candidate QA: https://github.com/' + repositoryName + '/actions/runs/' + result.qaRun,
     '- Staging ref: ' + stagingBranch + ' at ' + result.stagedSha,

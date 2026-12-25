@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { Form } from 'tinacms';
 import { homeDocument, type EditorPage } from '../src/lib/editor-pages';
 import { getPublishIssues, type PublishIssue } from '../src/lib/publish-readiness';
+import { getPolicyDefinition } from '../src/lib/policies';
 import { outlineItemLabel } from './section-outline';
 
 const priorities = [
@@ -82,7 +83,7 @@ export function PublishPanel({ template, header, footer, pages, path, isLocal, s
   const sources = [
     { label: 'Template', form: template, dirty: templateState.dirty, issues: getPublishIssues(templateState.values, pages, path, true) },
     { label: 'Header', form: header, dirty: headerState.dirty, issues: getPublishIssues(headerState.values, pages) },
-    { label: 'Footer', form: footer, dirty: footerState.dirty, issues: getPublishIssues(footerState.values, pages) },
+    { label: 'Footer', form: footer, dirty: footerState.dirty, issues: getPublishIssues(footerState.values, pages, undefined, false, true) },
   ];
   const issues = sources.flatMap(({ label, form, issues }) => issues.map((issue) => ({ issue, label, form })));
   const groups = priorities.map((group) => {
@@ -93,8 +94,8 @@ export function PublishPanel({ template, header, footer, pages, path, isLocal, s
   const summary = groups.map(({ countLabel, items }) => items.length + ' ' + countLabel).join(' · ');
   const unsaved = sources.filter(({ dirty }) => dirty).map(({ label }) => label);
   const saveStatus = unsaved.length ? 'Unsaved in ' + unsaved.join(', ') : isLocal ? 'Saved locally' : 'Saved to GitHub';
-  const savedVisibility = path === homeDocument || !templateState.savedDraft
-    ? 'Ready to publish' : 'Draft';
+  const savedVisibility = path === homeDocument ? 'Ready to publish' : templateState.savedDraft ? 'Draft'
+    : getPolicyDefinition(path) && !pages?.find((page) => page.path === path)?.publishedUrl ? 'Needs review' : 'Ready to publish';
 
   const panel = (
     <details className="dalayon-publish-panel">

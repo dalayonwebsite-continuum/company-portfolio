@@ -2,6 +2,7 @@ import { defineConfig, type Collection, type TinaField } from 'tinacms';
 import { contentPath, settingsDocument } from '../src/lib/editor-pages';
 import type { LayoutSection } from '../src/lib/layout-groups';
 import { copyText } from '../src/lib/rich-copy';
+import { getPolicyDefinition } from '../src/lib/policies';
 import { makeSitePageSlug } from '../src/lib/site-page-slug';
 import { defaultStorySections, legacyMarqueeBlocks, legacyTextBlocks, type PageSection } from '../src/lib/page-sections';
 import { settingsCollection } from './site-settings';
@@ -9,6 +10,7 @@ import { footerCollection, headerCollection } from './layout-groups';
 import { keepGroupDraft, pageGroupLabel, withGlobalSettingsControls, withPageControls } from './page-groups';
 import { sectionsField, sitePageSectionsField, storySectionsField } from './page-sections';
 import { pageSeoField } from './seo';
+import { policyMetadataField } from './policy-metadata';
 import { articleSeoField } from './article-seo';
 import { articleCategoryField } from './article-category';
 import { organizeAdminMenu } from './admin-menu';
@@ -60,6 +62,7 @@ const pages: Collection = {
     publishingStatusField,
     { type: 'boolean', name: 'showInNavigation', label: 'Show in main navigation' },
     pageSeoField,
+    policyMetadataField,
     sitePageSectionsField,
   ],
 };
@@ -186,7 +189,10 @@ export default defineConfig({
     }
     const save = label === 'Template' ? 'Save page' : `Save ${label.toLowerCase()}`;
     const buttons = { reset: 'Reset', ...formConfig.buttons, save };
-    return trackPreviewEdits(keepGroupDraft(withPageControls(createForm({ ...formConfig, label, initialValues, buttons }))));
+    const documentPath = typeof formConfig.id === 'string' ? contentPath(formConfig.id) : undefined;
+    const fields = documentPath?.startsWith('src/content/site-pages/') && !getPolicyDefinition(documentPath)
+      ? formConfig.fields?.filter(({ name }: { name: string }) => name !== 'policy') : formConfig.fields;
+    return trackPreviewEdits(keepGroupDraft(withPageControls(createForm({ ...formConfig, fields, label, initialValues, buttons }))));
   },
   schema: { collections: [homepage, pages, projects, blogs, headerCollection, footerCollection, settingsCollection] },
 });

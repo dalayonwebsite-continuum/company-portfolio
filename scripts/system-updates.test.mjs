@@ -6,8 +6,9 @@ const bundle = async entry => {
   const result = await build({ entryPoints: [entry], bundle: true, write: false, platform: 'node', format: 'esm' });
   return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString('base64')}`);
 };
-const { loadSystemUpdateStatus } = await bundle('src/editor/system-updates.ts');
+const { loadSystemUpdateStatus, loadSystemUpdateBatchStatus } = await bundle('src/editor/system-updates.ts');
 const { systemUpdateBuildFromLock, systemUpdatePackages } = await bundle('src/lib/system-updates.ts');
+const { evaluateTinaV4ReleaseStatus, checkTinaV4Release } = await bundle('src/lib/tinacms-v4.ts');
 
 const candidateSha = 'a'.repeat(40);
 const previousSha = 'b'.repeat(40);
@@ -17,8 +18,8 @@ const snapshot = {
   zodVersions: ['3.25.76', '4.6.7'],
 };
 
-function pull(number, { sha = candidateSha, branch = 'dependabot/npm_and_yarn/tinacms-abc', title = 'Bump the tinacms group', state = 'open', mergedAt = null, login = 'dependabot[bot]', baseSha = previousSha } = {}) {
-  return { number, title, state, merged_at: mergedAt, updated_at: '2026-12-25T00:00:00Z', user: { login }, head: { sha, ref: branch, repo: { full_name: 'dalayonwebsite-continuum/company-portfolio' } }, base: { ref: 'main', sha: baseSha, repo: { full_name: 'dalayonwebsite-continuum/company-portfolio' } } };
+function pull(number, { sha = candidateSha, branch = 'dependabot/npm_and_yarn/tinacms-abc', title = 'Bump the tinacms group', state = 'open', mergedAt = null, login = 'dependabot[bot]', baseSha = previousSha, draft = false } = {}) {
+  return { number, title, state, draft, merged_at: mergedAt, updated_at: '2026-12-25T00:00:00Z', user: { login, type: login.endsWith('[bot]') ? 'Bot' : 'User' }, head: { sha, ref: branch, repo: { full_name: 'dalayonwebsite-continuum/company-portfolio' } }, base: { ref: 'main', sha: baseSha, repo: { full_name: 'dalayonwebsite-continuum/company-portfolio' } } };
 }
 
 function run(id, sha, branch, event, conclusion = 'success', baseSha = previousSha) {
@@ -30,13 +31,17 @@ function run(id, sha, branch, event, conclusion = 'success', baseSha = previousS
 const ok = data => new Response(JSON.stringify(data), { status: 200 });
 const absent = () => new Response('Not found', { status: 404 });
 
-function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls = [], failedRegistry = false, failedGithub = false, latest = '1.0.0', behindBy = 0, candidateBehind = 0, mainAvailable = true } = {}) {
+function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls = [], failedRegistry = false, failedGithub = false, latest = '1.0.0', scopedLatest = null, scopedUnavailable = false, behindBy = 0, candidateBehind = 0, mainAvailable = true, manifests = {} } = {}) {
   return async raw => {
     const url = new URL(raw);
     const path = url.pathname;
     if (url.host === 'registry.npmjs.org') {
       const name = decodeURIComponent(path.replace(/^\//, '').replace(/\/latest$/, ''));
       if (failedRegistry && name === 'tinacms') return new Response('', { status: 503 });
+      if (name === '@tinacms/tinacms') {
+        if (scopedUnavailable) return new Response('', { status: 503 });
+        return scopedLatest ? ok({ name, version: scopedLatest }) : absent();
+      }
       return ok({ name, version: name === 'tinacms' ? latest : '1.0.0' });
     }
     assert.equal(url.host, 'api.github.com');
@@ -44,6 +49,14 @@ function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls
     if (path.endsWith('/pulls')) return ok(pulls);
     if (path.endsWith('/branches/cms-updates')) return branch ? ok({ name: 'cms-updates', commit: { sha: stagingSha } }) : absent();
     if (path.endsWith('/branches/main')) return mainAvailable ? ok({ name: 'main', commit: { sha: previousSha } }) : absent();
+    if (path.endsWith('/branches/cms-update-all')) return absent();
+    if (path.endsWith('/update-all.yml/runs')) return ok({ total_count: 0, workflow_runs: [] });
+    if (path.endsWith('/contents/package.json')) {
+      const manifest = manifests[url.searchParams.get('ref')];
+      if (!manifest) return absent();
+      const data = Buffer.from(JSON.stringify(manifest));
+      return ok({ type: 'file', path: 'package.json', encoding: 'base64', size: data.length, content: data.toString('base64') });
+    }
     if (path.includes('/compare/main...')) return behindBy === null ? absent() : ok({ base_commit: { sha: previousSha }, behind_by: behindBy });
     if (path.includes(`/compare/${previousSha}...`)) return candidateBehind === null ? absent() : ok({ status: candidateBehind ? 'diverged' : 'ahead', base_commit: { sha: previousSha }, merge_base_commit: { sha: candidateBehind ? stagingSha : previousSha }, behind_by: candidateBehind, ahead_by: 1 });
     if (path.endsWith('/system-updates.yml/runs')) return ok({ workflow_runs: url.searchParams.has('branch') ? (stagingRun ? [stagingRun] : []) : pullRuns });
@@ -54,16 +67,98 @@ function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls
   };
 }
 
+const batchSha = 'd'.repeat(40);
+const batchTree = 'e'.repeat(40);
+const batchRunId = 701;
+const proposed = pull(1);
+const excludedProposal = pull(2, { sha: stagingSha, branch: 'dependabot/github_actions/actions-abc', title: 'Update GitHub Actions' });
+const batchEntry = proposal => ({ number: proposal.number, sha: proposal.head.sha, title: proposal.title });
+const preparedReport = { version: 1, runId: batchRunId, runAttempt: 1, mainSha: previousSha,
+  included: [{ ...batchEntry(proposed), qaRunId: 101, qaAttempt: 1, ancestorSha: previousSha, reapplied: false }], blocked: [],
+  excluded: [{ ...batchEntry(excludedProposal), reason: 'GitHub Actions requires separate review.' }] };
+const preparationRun = { ...run(batchRunId, previousSha, 'main', 'workflow_dispatch'), name: 'Update All - Prepare', run_attempt: 1 };
+const combinedRun = { ...run(702, batchSha, 'cms-update-all', 'workflow_dispatch'), run_attempt: 1 };
+const requiredBatchSteps = ['Verify checked-out revision', 'Install locked dependencies', 'Test the security policy', 'Test the staging policy',
+  'Evaluate production and development advisories', 'Install Chromium for browser checks', 'Run isolated update compatibility tests'];
+const batchJobs = [{ name: 'Compatibility and security', conclusion: 'success', steps: requiredBatchSteps.map(name => ({ name, conclusion: 'success' })) }];
+function batchFixture({ report = preparedReport, preparation = [preparationRun], qa = [combinedRun], current = previousSha,
+  open = [proposed, excludedProposal], parents = [{ sha: previousSha }], candidate = true, stage = { state: 'missing' }, stageCommit, jobs = batchJobs } = {}) {
+  const result = data => ({ state: 'ok', data });
+  const read = async raw => {
+    const url = new URL(raw);
+    if (url.pathname.endsWith('/update-all.yml/runs')) return result({ total_count: preparation.length, workflow_runs: preparation });
+    if (url.pathname.endsWith('/branches/cms-update-all')) return candidate ? result({ name: 'cms-update-all', commit: { sha: batchSha } }) : { state: 'missing' };
+    if (url.pathname.endsWith(`/commits/${batchSha}`)) return result({ sha: batchSha, parents,
+      commit: { message: `Prepare Update All candidate\n\nUpdate-All: ${JSON.stringify(report)}`, tree: { sha: batchTree } } });
+    if (stageCommit && url.pathname.endsWith(`/commits/${stage.sha}`)) return result(stageCommit);
+    if (url.pathname.endsWith('/system-updates.yml/runs')) {
+      assert.equal(url.searchParams.get('event'), 'workflow_dispatch');
+      assert.equal(url.searchParams.get('head_sha'), batchSha);
+      return result({ total_count: qa.length, workflow_runs: qa });
+    }
+    if (url.pathname.endsWith('/actions/runs/702/attempts/1/jobs')) return result({ jobs });
+    assert.fail(`Unexpected batch request: ${url.pathname}`);
+  };
+  return loadSystemUpdateBatchStatus(current, result(open), stage, read);
+}
+
+test('Update All waits for a matching exact combined run and exposes only the included approval scope', async () => {
+  const ready = await batchFixture();
+  assert.equal(ready.state, 'ready');
+  assert.equal(ready.sha, batchSha);
+  assert.equal(ready.qa.state, 'passed');
+  assert.deepEqual(ready.report.included, preparedReport.included);
+  assert.deepEqual(ready.report.excluded, preparedReport.excluded);
+  assert.equal((await batchFixture({ preparation: [], candidate: false })).state, 'not-run');
+  assert.equal((await batchFixture({ preparation: [{ ...preparationRun, status: 'in_progress' }] })).state, 'preparing');
+  assert.equal((await batchFixture({ qa: [] })).state, 'awaiting-tests');
+  assert.equal((await batchFixture({ qa: [{ ...combinedRun, status: 'in_progress' }] })).state, 'testing');
+  assert.equal((await batchFixture({ qa: [{ ...combinedRun, conclusion: 'failure' }] })).state, 'failed');
+  assert.equal((await batchFixture({ qa: [{ ...combinedRun, head_sha: stagingSha }] })).state, 'awaiting-tests');
+  assert.equal((await batchFixture({ jobs: [{ ...batchJobs[0], steps: batchJobs[0].steps.slice(0, -1) }] })).state, 'unverified');
+});
+
+test('Update All blockers prevent approval even after combined QA passes and report-only checks distinguish no updates', async () => {
+  const blocked = await batchFixture({ report: { ...preparedReport, blocked: [{ ...batchEntry(excludedProposal), reason: 'Resolve a conflict.' }], excluded: [] } });
+  assert.equal(blocked.state, 'blocked');
+  assert.equal(blocked.qa.state, 'passed');
+  const noUpdates = await batchFixture({ report: { ...preparedReport, included: [] }, open: [excludedProposal] });
+  assert.equal(noUpdates.state, 'no-updates');
+});
+
+test('Update All approval status fails closed for stale candidates, new open requests, and mismatched reports', async () => {
+  assert.equal((await batchFixture({ current: stagingSha })).state, 'stale');
+  assert.equal((await batchFixture({ open: [pull(1, { sha: stagingSha }), excludedProposal] })).state, 'stale');
+  assert.equal((await batchFixture({ open: [proposed, excludedProposal, pull(3)] })).state, 'stale');
+  assert.equal((await batchFixture({ report: { ...preparedReport, runId: batchRunId - 1 } })).state, 'unverified');
+  assert.equal((await batchFixture({ report: { ...preparedReport, runAttempt: 2 } })).state, 'unverified');
+  assert.equal((await batchFixture({ parents: [{ sha: stagingSha }] })).state, 'unverified');
+  assert.equal((await batchFixture({ preparation: [{ ...preparationRun, id: batchRunId + 1, conclusion: 'failure' }, preparationRun] })).state, 'failed');
+});
+
+test('Update All recognizes approval on exact-tree staging history and rejects unrelated staging', async () => {
+  const stage = { state: 'available', sha: stagingSha, mainFreshness: 'current' };
+  const stageCommit = { sha: stagingSha, parents: [{ sha: batchSha }], commit: { message: `Stage Update All candidate\n\nUpdate-All approved: ${batchSha}`, tree: { sha: batchTree } } };
+  assert.equal((await batchFixture({ stage, stageCommit })).state, 'staged');
+  const wrongTree = { ...stageCommit, commit: { ...stageCommit.commit, tree: { sha: stagingSha } } };
+  assert.equal((await batchFixture({ stage, stageCommit: wrongTree })).state, 'ready');
+});
+
 test('build snapshot uses locked package copies and excludes unrelated lock entries', () => {
   const build = systemUpdateBuildFromLock({ packages: {
+    '': { devDependencies: { tinacms: '^3.15.4' } },
     'node_modules/tinacms': { version: '3.15.4' },
     'node_modules/@tinacms/cli/node_modules/tinacms': { version: '3.14.0' },
+    'node_modules/@tinacms/cli/node_modules/@tinacms/tinacms': { version: '4.0.0' },
     'node_modules/zod': { version: '4.6.7' },
     'node_modules/tinacms/node_modules/zod': { version: '3.25.76' },
     'node_modules/@tinacms/cli/node_modules/zod': { version: '3.25.76' },
     'node_modules/other': { version: '9.99.0' },
   } }, { branch: 'cms-updates', commit: stagingSha, context: 'branch-deploy' });
   assert.deepEqual(build.versions.tinacms, ['3.14.0', '3.15.4']);
+  assert.deepEqual(build.coreVersions.tinacms, ['3.15.4']);
+  assert.deepEqual(build.versions['@tinacms/tinacms'], ['4.0.0']);
+  assert.deepEqual(build.coreVersions['@tinacms/tinacms'], []);
   assert.deepEqual(build.zodVersions, ['3.25.76', '4.6.7']);
   assert.equal(build.versions.other, undefined);
   assert.equal(build.commit, stagingSha);
@@ -168,4 +263,112 @@ test('registry and GitHub outages remain unknown, while an unrelated prerelease 
   assert.equal(noBranch.staging.state, 'missing');
   assert.equal(noBranch.staging.url, undefined);
   assert.equal(noBranch.packages.find(pkg => pkg.name === 'tinacms').state, 'unknown');
+});
+
+test('v4 monitor distinguishes missing releases, prereleases, outages and mismatched registry identities', async () => {
+  const build = { ...snapshot, coreVersions: { tinacms: ['3.15.4'], '@tinacms/tinacms': [] } };
+  const absentV4 = await loadSystemUpdateStatus(build, fakeFetch({ branch: false, latest: '3.15.4' }));
+  assert.equal(absentV4.v4.state, 'not-released');
+  assert.deepEqual(absentV4.v4.packages.map(pkg => pkg.state), ['older', 'missing']);
+  assert.equal(absentV4.packages.length, systemUpdatePackages.length);
+  const prerelease = await loadSystemUpdateStatus(build, fakeFetch({ branch: false, latest: '3.15.4', scopedLatest: '4.0.0-beta.1' }));
+  assert.equal(prerelease.v4.state, 'prerelease');
+  assert.deepEqual(prerelease.v4.releases, []);
+  const outage = await loadSystemUpdateStatus(build, fakeFetch({ branch: false, latest: '3.15.4', scopedUnavailable: true }));
+  assert.equal(outage.v4.state, 'unknown');
+  const invalid = evaluateTinaV4ReleaseStatus({
+    tinacms: { state: 'ok', data: { name: '@tinacms/cli', version: '4.0.7' } },
+    '@tinacms/tinacms': { state: 'ok', data: { name: '@tinacms/tinacms', version: '4.01.0' } },
+  });
+  assert.equal(invalid.state, 'unknown');
+  assert.deepEqual(invalid.releases, []);
+});
+
+test('scheduled monitor checks only official latest endpoints and recognizes a stable v4 core in either namespace', async () => {
+  const called = [];
+  const result = await checkTinaV4Release({}, async (raw, options) => {
+    const url = new URL(raw);
+    called.push(url.href);
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.headers.Authorization, undefined);
+    return ok({ name: decodeURIComponent(url.pathname.split('/')[1]), version: '4.1.2' });
+  });
+  assert.deepEqual(called.sort(), [
+    'https://registry.npmjs.org/%40tinacms%2Ftinacms/latest', 'https://registry.npmjs.org/tinacms/latest',
+  ]);
+  assert.equal(result.state, 'available');
+  assert.deepEqual(result.releases.map(({ name, version }) => ({ name, version })), [
+    { name: 'tinacms', version: '4.1.2' }, { name: '@tinacms/tinacms', version: '4.1.2' },
+  ]);
+  const installed = await loadSystemUpdateStatus({ ...snapshot, coreVersions: { '@tinacms/tinacms': ['4.1.3'] } },
+    fakeFetch({ branch: false, latest: '3.15.4', scopedLatest: '4.1.2' }));
+  assert.equal(installed.v4.state, 'installed');
+  const nestedOnly = await loadSystemUpdateStatus({ ...snapshot, versions: { ...snapshot.versions, '@tinacms/tinacms': ['4.1.2'] },
+    coreVersions: { tinacms: ['3.15.4'], '@tinacms/tinacms': [] } }, fakeFetch({ branch: false, latest: '3.15.4', scopedLatest: '4.1.2' }));
+  assert.equal(nestedOnly.v4.state, 'available');
+  assert.deepEqual(nestedOnly.v4.packages[1].installed, []);
+});
+
+test('reviewed migration candidates require their own repository branch, exact core pin, confirmed release and current QA', async () => {
+  const branch = 'cms-migration/v4-4.0.0';
+  const proposal = pull(1, { branch, login: 'dalayon-owner', title: 'Migrate to TinaCMS v4' });
+  const candidateRun = run(101, candidateSha, branch, 'pull_request');
+  const manifest = { devDependencies: { '@tinacms/tinacms': '4.0.0' } };
+  const fixture = options => fakeFetch({ branch: false, latest: '3.15.4', scopedLatest: '4.0.0',
+    pulls: [proposal], pullRuns: [candidateRun], manifests: { [candidateSha]: manifest }, ...options });
+  const ready = await loadSystemUpdateStatus(snapshot, fixture());
+  const candidate = ready.openRequests[0];
+  assert.equal(candidate.candidateType, 'tinacms-v4');
+  assert.equal(candidate.stageEligible, false);
+  assert.equal(candidate.migrationEligible, true);
+  assert.equal(candidate.migrationRelease.version, '4.0.0');
+  assert.equal(candidate.migrationRelease.name, '@tinacms/tinacms');
+  assert.equal(candidate.qa.state, 'passed');
+
+  const stale = await loadSystemUpdateStatus(snapshot, fixture({ candidateBehind: 1 }));
+  assert.equal(stale.openRequests[0].migrationEligible, false);
+  assert.equal(stale.openRequests[0].qa.state, 'stale');
+  const draft = await loadSystemUpdateStatus(snapshot, fixture({ pulls: [{ ...proposal, draft: true }] }));
+  assert.equal(draft.openRequests[0].migrationEligible, false);
+  const fork = await loadSystemUpdateStatus(snapshot, fixture({ pulls: [{ ...proposal, head: { ...proposal.head, repo: { full_name: 'fork/company-portfolio' } } }] }));
+  assert.deepEqual(fork.openRequests, []);
+  const dualCore = await loadSystemUpdateStatus(snapshot, fixture({ manifests: { [candidateSha]: {
+    devDependencies: { '@tinacms/tinacms': '4.0.0', tinacms: '3.15.4' },
+  } } }));
+  assert.equal(dualCore.openRequests[0].migrationEligible, false);
+  const range = await loadSystemUpdateStatus(snapshot, fixture({ manifests: { [candidateSha]: {
+    devDependencies: { '@tinacms/tinacms': '^4.0.0' },
+  } } }));
+  assert.equal(range.openRequests[0].migrationEligible, false);
+  const superseded = await loadSystemUpdateStatus(snapshot, fixture({ scopedLatest: '4.0.1' }));
+  assert.equal(superseded.openRequests[0].migrationEligible, false);
+  const missingManifest = await loadSystemUpdateStatus(snapshot, fixture({ manifests: {} }));
+  assert.equal(missingManifest.openRequests[0].migrationEligible, false);
+  const prerelease = await loadSystemUpdateStatus(snapshot, fixture({ scopedLatest: '4.0.0-beta.1' }));
+  assert.equal(prerelease.openRequests[0].migrationEligible, false);
+  assert.equal(prerelease.v4.state, 'prerelease');
+});
+
+test('ordinary Dependency update controls block explicit v4 transitions and unverified manifests', async () => {
+  const branch = 'dependabot/npm_and_yarn/tinacms-4.0.0';
+  const build = { ...snapshot, coreVersions: { tinacms: ['3.15.4'] } };
+  const fixture = options => fakeFetch({ branch: false, latest: '4.0.0', pulls: [pull(1, { branch })],
+    pullRuns: [run(101, candidateSha, branch, 'pull_request')],
+    manifests: { [candidateSha]: { devDependencies: { tinacms: '^4.0.0' } } }, ...options });
+  const transition = await loadSystemUpdateStatus(build, fixture());
+  assert.equal(transition.openRequests[0].stageEligible, false);
+  assert.equal(transition.openRequests[0].requiresMigrationReview, true);
+  const outage = await loadSystemUpdateStatus(build, fixture({ failedRegistry: true, manifests: {} }));
+  assert.equal(outage.v4.state, 'unknown');
+  assert.equal(outage.openRequests[0].stageEligible, false);
+  assert.match(outage.openRequests[0].migrationReason, /manifest could not be verified/);
+  const missing = await loadSystemUpdateStatus(build, fixture({ manifests: {} }));
+  assert.equal(missing.openRequests[0].stageEligible, false);
+  const ordinary = await loadSystemUpdateStatus(build, fixture({ manifests: { [candidateSha]: { devDependencies: { tinacms: '^3.15.4' } } } }));
+  assert.equal(ordinary.openRequests[0].stageEligible, true);
+  const ambiguous = await loadSystemUpdateStatus(build, fixture({ manifests: { [candidateSha]: { devDependencies: { tinacms: '>=3.15.4' } } } }));
+  assert.equal(ambiguous.openRequests[0].stageEligible, false);
+  assert.match(ambiguous.openRequests[0].migrationReason, /major version could not be confirmed/);
+  const afterMigration = await loadSystemUpdateStatus({ ...build, coreVersions: { tinacms: ['4.0.0'] } }, fixture());
+  assert.equal(afterMigration.openRequests[0].stageEligible, true);
 });

@@ -4,7 +4,7 @@ import { navigateEditorPage } from './editor-pages';
 import { protectEditorNavigation } from './editor-navigation';
 import { installMediaAccessibility } from './media-accessibility';
 import { installCollectionListStyles } from './collection-list-styles';
-import { activeEditorApp, activeEditorTool, editorApps, editorTools, gmailEditorApp, gmailUnreadMessage, klaviyoEditorApp, klaviyoNewSubscribersMessage, systemUpdatesEditor } from '../src/lib/editor-pages';
+import { activeEditorApp, activeEditorTool, editorApps, editorTools, gmailEditorApp, gmailUnreadMessage, klaviyoEditorApp, klaviyoNewSubscribersMessage, policiesEditor, privacyRetentionEditor, systemUpdatesEditor } from '../src/lib/editor-pages';
 import { cloudPreviewReady, renewCloudPreviewSession } from './cloud-preview';
 import type { TinaCMS } from 'tinacms';
 
@@ -57,6 +57,7 @@ function updateCollectionRoute(root: HTMLElement) {
   if (allowed) root.querySelector('form input[name="search"][placeholder="Search..."]')?.setAttribute('aria-label', 'Search documents');
   const activeTool = activeEditorTool(hash);
   if (activeTool) showToolNavigation(root);
+  root.toggleAttribute('data-dalayon-policies-route', activeTool?.id === policiesEditor.id || activeTool?.id === privacyRetentionEditor.id);
   for (const { id } of editorTools) {
     for (const link of root.querySelectorAll(collectionLink(id))) {
       if (activeTool?.id === id) link.setAttribute('aria-current', 'page');
@@ -210,14 +211,38 @@ function showToolNavigation(root: HTMLElement) {
   const emptyPanel = root.querySelector('a[href="https://tina.io/docs/r/visual-editing-setup"]')?.closest('div');
   if (!emptyPanel || emptyPanel.querySelector('[data-dalayon-app-navigation]')) return;
   emptyPanel.dataset.dalayonAppEmpty = '';
+  const globalNavigation = toolNavigation('Global', [policiesEditor, privacyRetentionEditor]);
+  globalNavigation.dataset.dalayonGlobalToolNavigation = '';
+  const settingsLink = document.createElement('a');
+  settingsLink.className = 'flex items-center rounded-md px-2 py-2 text-sm font-medium text-gray-800 hover:bg-gray-100';
+  settingsLink.dataset.dalayonEditorCollection = 'siteSettings';
+  settingsLink.href = '#/~/_cms/settings';
+  settingsLink.textContent = 'Global Settings';
+  globalNavigation.querySelector('a')?.before(settingsLink);
   const systemNavigation = toolNavigation('System', [systemUpdatesEditor]);
   systemNavigation.dataset.dalayonSystemNavigation = '';
   const appNavigation = toolNavigation('Apps', editorApps);
   appNavigation.dataset.dalayonAppNavigation = '';
-  emptyPanel.append(systemNavigation, appNavigation);
+  emptyPanel.append(globalNavigation, systemNavigation, appNavigation);
 }
 
 function groupTools(list: HTMLUListElement) {
+  if (!list.querySelector(collectionLink(policiesEditor.id))) {
+    const settingsRow = list.querySelector(collectionLink('siteSettings'))?.closest('li');
+    if (settingsRow?.parentElement === list) {
+      const policyItem = document.createElement('li');
+      policyItem.append(toolLink(policiesEditor));
+      settingsRow.after(policyItem);
+    }
+  }
+  if (!list.querySelector(collectionLink(privacyRetentionEditor.id))) {
+    const policyRow = list.querySelector(collectionLink(policiesEditor.id))?.closest('li');
+    if (policyRow?.parentElement === list) {
+      const privacyItem = document.createElement('li');
+      privacyItem.append(toolLink(privacyRetentionEditor));
+      policyRow.after(privacyItem);
+    }
+  }
   if (list.querySelector('[data-dalayon-menu-group="apps"]')) return;
   const systemItem = document.createElement('li');
   systemItem.append(toolLink(systemUpdatesEditor));
@@ -259,6 +284,27 @@ export function organizeAdminMenu(cms: TinaCMS) {
   const updateCollectionList = createCollectionListUpdater(root, cms, menuEvents.signal);
   const syncLocation = protectEditorNavigation(root, cms, menuEvents.signal);
   const updateMedia = installMediaAccessibility(root, menuEvents.signal);
+  let clearedToolState: typeof cms.state | undefined;
+  const clearSettledToolForms = () => {
+    const tool = activeEditorTool(location.hash);
+    const previewDocument = root.querySelector<HTMLIFrameElement>('#tina-iframe')?.contentDocument;
+    if (!tool || previewDocument?.readyState !== 'complete') return;
+    const url = new URL(previewDocument.URL);
+    if (url.origin !== location.origin || activeEditorTool('#/~' + url.pathname)?.id !== tool.id) return;
+
+    const state = cms.state;
+    if (!state || state === clearedToolState || (!state.forms.length && !state.formLists.length)) return;
+    if (state.forms.some(({ tinaForm }) => tinaForm.dirty || tinaForm.submitting)) return;
+
+    // Tina's pending preview queries can register a previous page's forms after its URL changes.
+    // Tool dashboards have no editable Tina forms. Wait for the destination iframe to finish loading.
+    clearedToolState = state;
+    cms.removeAllForms();
+    cms.dispatch({ type: 'form-lists:clear' });
+  };
+  root.addEventListener('load', (event) => {
+    if (event.target instanceof HTMLIFrameElement && event.target.id === 'tina-iframe') clearSettledToolForms();
+  }, { capture: true, signal: menuEvents.signal });
   root.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[data-dalayon-editor-collection]');
@@ -274,6 +320,7 @@ export function organizeAdminMenu(cms: TinaCMS) {
   menuObserver?.disconnect();
   menuObserver = new MutationObserver((changes) => {
     syncLocation();
+    clearSettledToolForms();
     updateCollectionRoute(root);
     updateCollectionList();
     updateMedia();
@@ -283,6 +330,7 @@ export function organizeAdminMenu(cms: TinaCMS) {
     }
   });
   menuObserver.observe(root, { childList: true, subtree: true });
+  clearSettledToolForms();
   groupMenus(root);
   if (cms.api.tina && !cms.api.tina.isLocalMode) {
     for (const counter of appCounters) watchAppCounter(counter, root, menuEvents.signal);

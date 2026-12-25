@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   readStageInputs, selectLatestQaRun, stageUpdate, verifyComparison, verifyManifest, verifyPullRequest, verifyQaJobs,
+  verifyMigrationLock, verifyMigrationManifest, verifyOfficialV4Release, verifyRoutineCoreUpdate,
 } from './stage-system-update.mjs';
 
 const repository = 'dalayonwebsite-continuum/company-portfolio';
@@ -12,9 +13,14 @@ const candidateTree = 'd'.repeat(40);
 const staged = 'e'.repeat(40);
 const blob = 'f'.repeat(40);
 const other = '1'.repeat(40);
+const mainTree = '2'.repeat(40);
 const inputs = { number: 17, headSha: candidate, workflowSha: main, reviewedTinaLock: false, actors: ['owner'] };
 const workflowId = 200;
 const candidateBranch = 'dependabot/npm_and_yarn/tinacms';
+const migrationBranch = 'cms-migration/v4-4.0.0';
+const v4 = { reviewed: true, packageName: '@tinacms/tinacms', version: '4.0.0' };
+const migrationInputs = { ...inputs, migration: v4 };
+const integrity = 'sha512-' + 'A'.repeat(86) + '==';
 
 function pullRequest() {
   return {
@@ -57,7 +63,49 @@ function qaJobs() {
 }
 
 function manifest(version = '^3.15.4') {
-  return { name: 'dalayon-website', scripts: { build: 'astro build' }, devDependencies: { tinacms: version } };
+  return { name: 'dalayon-website', version: '1.0.0', scripts: { build: 'astro build' }, devDependencies: { tinacms: version } };
+}
+
+function tarball(name, version) {
+  return `https://registry.npmjs.org/${name}/-/${name.split('/').at(-1)}-${version}.tgz`;
+}
+
+function lockfile(manifest) {
+  const root = { name: manifest.name, version: manifest.version, ...Object.fromEntries(
+    ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].flatMap(field => manifest[field] ? [[field, manifest[field]]] : [])) };
+  const packages = { '': root };
+  for (const [name, spec] of Object.entries({ ...manifest.dependencies, ...manifest.devDependencies })) {
+    const version = spec.replace(/^[~^]/, '');
+    packages['node_modules/' + name] = { version, resolved: tarball(name, version), integrity };
+  }
+  return { name: manifest.name, version: manifest.version, lockfileVersion: 3, packages };
+}
+
+function migrationManifest() {
+  return { ...manifest(), devDependencies: { [v4.packageName]: v4.version } };
+}
+
+function migrationComparison() {
+  return { ...comparison(), files: [...comparison().files, { filename: 'tina/config.ts', status: 'modified' },
+    { filename: 'tina/plugins/dalayon.ts', status: 'added' }] };
+}
+
+function migrationPullRequest() {
+  return { ...pullRequest(), changed_files: migrationComparison().files.length,
+    user: { login: 'developer', type: 'User' }, head: { ...pullRequest().head, ref: migrationBranch } };
+}
+
+function registryRelease(overrides = {}) {
+  const release = { name: v4.packageName, version: v4.version,
+    dist: { tarball: tarball(v4.packageName, v4.version), integrity }, ...overrides };
+  const queries = [];
+  const fetcher = async (url, options) => {
+    queries.push(url);
+    assert.equal(options.redirect, 'error');
+    assert.equal(url, 'https://registry.npmjs.org/' + encodeURIComponent(v4.packageName) + '/latest');
+    return new Response(JSON.stringify(release), { status: 200 });
+  };
+  return { fetcher, queries };
 }
 
 function mockRepository(options = {}) {
@@ -65,6 +113,11 @@ function mockRepository(options = {}) {
   let mainReads = 0;
   let stagingReads = 0;
   let runReads = 0;
+  const pr = options.pr ?? pullRequest();
+  const compare = options.comparison ?? comparison();
+  const before = options.previousManifest ?? manifest();
+  const after = options.manifest ?? manifest('^3.15.5');
+  const treeEntry = path => ({ path, mode: options.packageMode ?? '100644', type: 'blob', sha: blob });
   const calls = [];
   async function request(path, config = {}) {
     calls.push({ path, ...config });
@@ -78,9 +131,10 @@ function mockRepository(options = {}) {
       if (options.stagingAdvances && stagingReads === 2) stageBranch = other;
       return stageBranch ? { ref: 'refs/heads/cms-updates', object: { type: 'commit', sha: stageBranch } } : null;
     }
-    if (path === '/pulls/17') return options.pr ?? pullRequest();
-    if (path.startsWith('/compare/')) return options.comparison ?? comparison();
+    if (path === '/pulls/17') return pr;
+    if (path.startsWith('/compare/')) return compare;
     if (path === '/git/commits/' + candidate) return { sha: candidate, tree: { sha: candidateTree } };
+    if (path === '/git/commits/' + main) return { sha: main, tree: { sha: mainTree } };
     if (path === '/git/commits/' + previousStage) return {
       sha: previousStage,
       tree: { sha: options.previousStageMatches ? candidateTree : other },
@@ -93,14 +147,26 @@ function mockRepository(options = {}) {
         { path: 'package-lock.json', mode: '100644', type: 'blob', sha: blob },
       ],
     };
-    if (path === '/contents/package.json?ref=' + main) return JSON.stringify(manifest());
-    if (path === '/contents/package.json?ref=' + candidate) return JSON.stringify(options.manifest ?? manifest('^3.15.5'));
+    if (path === '/git/trees/' + candidateTree + '?recursive=1') return {
+      truncated: false,
+      tree: compare.files.filter(file => file.status !== 'removed').map(file => treeEntry(file.filename)),
+    };
+    if (path === '/git/trees/' + mainTree + '?recursive=1') return {
+      truncated: false,
+      tree: compare.files.filter(file => file.status === 'removed' || file.status === 'renamed')
+        .map(file => treeEntry(file.previous_filename ?? file.filename)),
+    };
+    if (path === '/contents/package.json?ref=' + main) return JSON.stringify(before);
+    if (path === '/contents/package.json?ref=' + candidate) return JSON.stringify(after);
+    if (path === '/contents/package-lock.json?ref=' + main) return JSON.stringify(options.previousLock ?? lockfile(before));
+    if (path === '/contents/package-lock.json?ref=' + candidate) return JSON.stringify(options.lock ?? lockfile(after));
     if (path === '/actions/workflows/system-updates.yml') return {
       id: workflowId, name: 'System Updates QA', path: '.github/workflows/system-updates.yml',
     };
     if (path.startsWith('/actions/workflows/system-updates.yml/runs?')) {
       runReads += 1;
-      const runs = options.rerun && runReads > 1 ? [qaRun({ run_attempt: 2 })] : options.runs ?? [qaRun()];
+      const run = qaRun({ head_branch: pr.head.ref });
+      const runs = options.rerun && runReads > 1 ? [{ ...run, run_attempt: 2 }] : options.runs ?? [run];
       return { total_count: runs.length, workflow_runs: runs };
     }
     if (/^\/actions\/runs\/\d+\/attempts\/\d+\/jobs\?/.test(path)) return { jobs: options.jobs ?? qaJobs() };
@@ -259,4 +325,135 @@ test('reports a partially completed stage if the read-only QA dispatch fails', a
   assert.deepEqual(writes(api).map(call => call.path), [
     '/git/commits', '/git/refs/heads/cms-updates', '/actions/workflows/system-updates.yml/dispatches',
   ]);
+});
+
+function migrationEnvironment() {
+  return { ...dispatchEnvironment(), CANDIDATE_TYPE: 'tinacms-v4', REVIEWED_MIGRATION: 'true',
+    V4_CORE_PACKAGE: v4.packageName, EXPECTED_V4_VERSION: v4.version };
+}
+
+function mockMigration(options = {}) {
+  return mockRepository({ pr: migrationPullRequest(), comparison: migrationComparison(), manifest: migrationManifest(), ...options });
+}
+
+test('requires a specifically reviewed stable v4 migration dispatch and same-repository migration PR', () => {
+  assert.deepEqual(readStageInputs(migrationEnvironment()), migrationInputs);
+  for (const change of [{ REVIEWED_MIGRATION: 'false' }, { V4_CORE_PACKAGE: 'some-other-package' },
+    { EXPECTED_V4_VERSION: '4.0.0-beta.1' }, { EXPECTED_V4_VERSION: '3.15.4' }, { EXPECTED_V4_VERSION: '^4.0.0' }]) {
+    assert.throws(() => readStageInputs({ ...migrationEnvironment(), ...change }), /review|official|stable/);
+  }
+  verifyPullRequest(migrationPullRequest(), migrationInputs, main);
+  assert.throws(() => verifyPullRequest(migrationPullRequest(), inputs, main), /Dependabot/);
+  assert.throws(() => verifyPullRequest(pullRequest(), migrationInputs, main), /human-authored/);
+  assert.throws(() => verifyPullRequest({ ...migrationPullRequest(), head: { ...migrationPullRequest().head, ref: 'other/v4' } }, migrationInputs, main), /cms-migration/);
+  assert.throws(() => verifyPullRequest({ ...migrationPullRequest(), head: { ...migrationPullRequest().head, repo: { full_name: 'outside/repo' } } }, migrationInputs, main), /same-repository/);
+  assert.throws(() => verifyPullRequest({ ...migrationPullRequest(), base: { ...migrationPullRequest().base, sha: other } }, migrationInputs, main), /current main/);
+});
+
+test('keeps deployment, QA, real content, provider isolation and secrets outside migration scope', () => {
+  assert.deepEqual(verifyComparison(migrationComparison(), migrationPullRequest(), main, false, true), migrationComparison().files);
+  for (const filename of ['.github/workflows/system-updates.yml', 'scripts/qa-update.mjs', 'scripts/build-netlify.mjs',
+    'netlify.toml', 'astro.editor.config.mjs', 'src/editor/cloud-preview-middleware.ts', 'src/editor/privacy-records.ts',
+    'src/lib/update-preview.ts', 'src/content/site-pages/privacy-policy.json', 'tina/.env.ts',
+    'tina/__generated__/client.ts', 'tina/../scripts/qa-update.mjs']) {
+    const compare = migrationComparison();
+    compare.files[3].filename = filename;
+    assert.throws(() => verifyComparison(compare, migrationPullRequest(), main, false, true), /protected files/);
+  }
+  const renamed = migrationComparison();
+  renamed.files[3] = { filename: 'tina/plugins/new.ts', status: 'renamed', previous_filename: 'scripts/qa-update.mjs' };
+  assert.throws(() => verifyComparison(renamed, migrationPullRequest(), main, false, true), /protected files/);
+  const schema = migrationComparison();
+  schema.files[3] = { filename: 'tina/tina-lock.json', status: 'removed' };
+  assert.throws(() => verifyComparison(schema, migrationPullRequest(), main, false, true), /schema lock changes/);
+  assert.equal(verifyComparison(schema, migrationPullRequest(), main, true, true).length, 4);
+});
+
+test('requires exact one-core pins and restricts migration manifest changes', () => {
+  const proposed = migrationManifest();
+  verifyMigrationManifest(manifest(), proposed, v4);
+  assert.throws(() => verifyMigrationManifest(manifest(), { ...proposed, scripts: { build: 'exit 1' } }, v4), /manifest scripts/);
+  assert.throws(() => verifyMigrationManifest(manifest(), { ...proposed, devDependencies: { [v4.packageName]: '^4.0.0' } }, v4), /pin exactly one/);
+  assert.throws(() => verifyMigrationManifest(manifest(), { ...proposed, devDependencies: { [v4.packageName]: 'git+https://example.com/repo' } }, v4), /registry versions/);
+  assert.throws(() => verifyMigrationManifest(manifest(), { ...proposed, devDependencies: { ...proposed.devDependencies, tinacms: '3.15.4' } }, v4), /pin exactly one/);
+  assert.throws(() => verifyMigrationManifest(manifest(), { ...proposed, devDependencies: { ...proposed.devDependencies, unknown: '1.0.0' } }, v4), /TinaCMS packages only/);
+  assert.throws(() => verifyMigrationManifest(manifest(), { ...proposed, dependencies: null }, v4), /Invalid migration/);
+});
+
+test('official stable release must exist and exactly match the selected npm tarball and SHA512 lock resolution', async () => {
+  const official = await verifyOfficialV4Release(v4, registryRelease().fetcher);
+  const lock = lockfile(migrationManifest());
+  verifyMigrationLock(migrationManifest(), lock, v4, official);
+  await assert.rejects(verifyOfficialV4Release(v4, async () => new Response(null, { status: 404 })), /official stable/);
+  for (const release of [{ version: '4.0.0-beta.1' }, { version: '4.0.1' }, { name: 'unknown' },
+    { dist: { tarball: 'https://example.com/v4.tgz', integrity } }]) {
+    await assert.rejects(verifyOfficialV4Release(v4, registryRelease(release).fetcher), /verified latest stable/);
+  }
+  for (const change of [{ version: '4.0.1' }, { resolved: 'https://example.com/v4.tgz' },
+    { integrity: 'sha512-' + 'B'.repeat(86) + '==' }, { link: true }]) {
+    const tampered = lockfile(migrationManifest());
+    Object.assign(tampered.packages['node_modules/' + v4.packageName], change);
+    assert.throws(() => verifyMigrationLock(migrationManifest(), tampered, v4, official), /registry packages|exact official/);
+  }
+  const transitive = lockfile(migrationManifest());
+  transitive.packages['node_modules/some-package'] = { version: '1.0.0', resolved: 'git+https://example.com/repo', integrity };
+  assert.throws(() => verifyMigrationLock(migrationManifest(), transitive, v4, official), /registry packages/);
+  const rootMismatch = lockfile(migrationManifest());
+  rootMismatch.packages[''].devDependencies = { [v4.packageName]: '4.0.1' };
+  assert.throws(() => verifyMigrationLock(migrationManifest(), rootMismatch, v4, official), /does not match/);
+});
+
+test('ordinary Dependabot staging cannot upgrade v3 to v4 or introduce a new v4 core', async () => {
+  const api = mockRepository({ manifest: manifest('^4.0.0') });
+  await assert.rejects(stageUpdate(api, inputs), /explicit reviewed v4 migration/);
+  assert.equal(writes(api).length, 0);
+  assert.throws(() => verifyRoutineCoreUpdate(lockfile(manifest()), lockfile(migrationManifest())), /explicit reviewed/);
+  const inconsistent = mockRepository({ manifest: manifest('^4.0.0'), lock: lockfile(manifest()) });
+  await assert.rejects(stageUpdate(inconsistent, inputs), /direct TinaCMS core declaration/);
+  assert.equal(writes(inconsistent).length, 0);
+  verifyRoutineCoreUpdate(lockfile(manifest('4.0.0')), lockfile(manifest('4.1.0')));
+  verifyRoutineCoreUpdate(lockfile(migrationManifest()), lockfile(migrationManifest()));
+});
+
+test('successfully stages only a verified, reviewed v4 candidate and exact staging QA', async () => {
+  const api = mockMigration();
+  const registry = registryRelease();
+  const result = await stageUpdate(api, migrationInputs, registry.fetcher);
+  assert.equal(result.stagedSha, staged);
+  assert.equal(registry.queries.length, 2);
+  assert.deepEqual(writes(api).map(call => call.path), ['/git/commits', '/git/refs/heads/cms-updates', '/actions/workflows/system-updates.yml/dispatches']);
+  const [commit, ref, dispatch] = writes(api);
+  assert.match(commit.body.message, /Reviewed core release: @tinacms\/tinacms@4\.0\.0/);
+  assert.deepEqual(commit.body.parents, [previousStage, candidate]);
+  assert.equal(commit.body.tree, candidateTree);
+  assert.deepEqual(ref.body, { sha: staged, force: false });
+  assert.deepEqual(dispatch.body, { ref: 'cms-updates', inputs: { expected_head_sha: staged } });
+});
+
+test('blocks unreviewed, unreleased, malicious, stale or unverified v4 candidates before any stage ref write', async () => {
+  const noReview = mockMigration();
+  await assert.rejects(stageUpdate(noReview, { ...migrationInputs, migration: { ...v4, reviewed: false } }), /Explicit review/);
+  assert.equal(writes(noReview).length, 0);
+  const missingRelease = mockMigration();
+  await assert.rejects(stageUpdate(missingRelease, migrationInputs, async () => new Response(null, { status: 404 })), /official stable/);
+  assert.equal(writes(missingRelease).length, 0);
+  const protectedFiles = migrationComparison();
+  protectedFiles.files[3].filename = '.github/workflows/system-updates.yml';
+  const protectedApi = mockMigration({ comparison: protectedFiles });
+  await assert.rejects(stageUpdate(protectedApi, migrationInputs, registryRelease().fetcher), /protected files/);
+  assert.equal(writes(protectedApi).length, 0);
+  const symlink = mockMigration({ packageMode: '120000' });
+  await assert.rejects(stageUpdate(symlink, migrationInputs, registryRelease().fetcher), /regular, non-executable/);
+  assert.equal(writes(symlink).length, 0);
+  const failed = mockMigration({ runs: [qaRun({ head_branch: migrationBranch, conclusion: 'failure' })] });
+  await assert.rejects(stageUpdate(failed, migrationInputs, registryRelease().fetcher), /latest System Updates QA/);
+  assert.equal(writes(failed).length, 0);
+  const stale = mockMigration({ mainAdvances: true });
+  await assert.rejects(stageUpdate(stale, migrationInputs, registryRelease().fetcher), /Main advanced/);
+  assert.deepEqual(writes(stale).map(call => call.path), ['/git/commits']);
+  const changedRelease = mockMigration();
+  let checks = 0;
+  await assert.rejects(stageUpdate(changedRelease, migrationInputs, (...args) =>
+    registryRelease(++checks > 1 ? { version: '4.0.1' } : {}).fetcher(...args)), /verified latest stable/);
+  assert.deepEqual(writes(changedRelease).map(call => call.path), ['/git/commits']);
 });

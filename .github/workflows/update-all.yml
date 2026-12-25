@@ -1,0 +1,49 @@
+name: Update All - Prepare
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# Share the staging lock with the individual and combined approval workflows.
+concurrency:
+  group: stage-system-update
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare combined candidate
+    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: write
+    steps:
+      - name: Load trusted main policy and prepare dependency-only candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'NODE'
+          // Never check out or execute candidate code in a privileged job.
+          const sha = process.env.GITHUB_SHA;
+          if (process.env.GITHUB_REF !== 'refs/heads/main' ||
+              process.env.GITHUB_REPOSITORY !== 'dalayonwebsite-continuum/company-portfolio' ||
+              !/^[a-f0-9]{40}$/.test(sha ?? '')) throw new Error('Dispatch from DALAYON main only.');
+          async function load(file) {
+            const url = 'https://api.github.com/repos/dalayonwebsite-continuum/company-portfolio/contents/scripts/' + file + '?ref=' + sha;
+            const response = await fetch(url, { headers: {
+              Authorization: 'Bearer ' + process.env.GH_TOKEN,
+              Accept: 'application/vnd.github.raw+json',
+              'X-GitHub-Api-Version': '2022-11-28',
+            }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+            if (!response.ok) throw new Error('Unable to retrieve trusted main policy: HTTP ' + response.status);
+            const policy = await response.text();
+            if (!policy.length || policy.length > 100000) throw new Error('Invalid trusted policy response.');
+            return import('data:text/javascript;base64,' + Buffer.from(policy).toString('base64'));
+          }
+          const policy = await load('stage-system-update.mjs');
+          const { runUpdateAll } = await load('update-all.mjs');
+          await runUpdateAll(policy);
+          NODE

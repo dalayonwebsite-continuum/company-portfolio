@@ -1,0 +1,232 @@
+---
+import client from '../../tina/__generated__/client';
+import { policiesEditorRoute, privacyRetentionEditorRoute } from '../lib/editor-pages';
+import { getPolicyReviewIssues, isPolicyReady, policyDefinitions } from '../lib/policies';
+
+export const prerender = false;
+
+Astro.response.headers.set('Cache-Control', 'private, no-store, no-transform');
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+
+type SavedValues = Record<string, unknown>;
+
+function record(value: unknown): SavedValues | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as SavedValues : undefined;
+}
+
+async function readPolicy(id: string) {
+  try {
+    const { data } = await client.request<{ sitePage: { title: string; draft: boolean | null; _values: unknown } | null }>({
+      query: 'query PolicySettingsPage($relativePath: String!) { sitePage(relativePath: $relativePath) { title draft _values } }',
+      variables: { relativePath: `${id}.json` },
+    }, {});
+    const values = record(data.sitePage?._values);
+    return values && data.sitePage ? { ...values, title: data.sitePage.title, draft: data.sitePage.draft } : undefined;
+  } catch {
+    // A missing document or unavailable Tina connection must not be mistaken for readiness.
+    return undefined;
+  }
+}
+
+async function readLegalInformation() {
+  try {
+    const { data } = await client.request<{ siteSettings: { _values: unknown } }>({
+      query: 'query PolicySettingsLegal { siteSettings(relativePath: "site.json") { _values } }',
+      variables: {},
+    }, {});
+    const settings = record(data.siteSettings._values);
+    return settings ? record(settings.legal) ?? {} : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function dateLabel(value: unknown) {
+  const date = typeof value === 'string' && value.match(/^\d{4}-\d{2}-\d{2}$/) ? value : '';
+  const time = date ? Date.parse(`${date}T00:00:00Z`) : NaN;
+  if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== date) return 'Not set';
+  return new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'UTC' }).format(time);
+}
+
+const [legalInformation, documents] = await Promise.all([
+  readLegalInformation(), Promise.all(policyDefinitions.map(({ id }) => readPolicy(id))),
+]);
+
+const policies = policyDefinitions.map((definition, index) => {
+  const document: SavedValues | undefined = documents[index];
+  const metadata = record(document?.policy);
+  const reviewItems = document ? getPolicyReviewIssues(document, legalInformation, definition.id) : [];
+  const ready = Boolean(document && legalInformation && isPolicyReady(document, legalInformation, definition.id));
+  const status = !document ? 'Unavailable' : document.draft !== false ? 'Draft' : ready ? 'Ready to publish' : 'Needs review';
+  const statusStyle = !document ? 'neutral' : ready ? 'good' : 'attention';
+  return { ...definition, document, metadata, reviewItems, status, statusStyle };
+});
+
+const descriptions = {
+  'privacy-policy': 'How DALAYON handles personal information, website inquiries, bookings, and newsletter signups.',
+  terms: 'Conditions for using the DALAYON website and contacting the team about services.',
+};
+
+const legalFields = [
+  { name: 'companyName', label: 'Registered company name' },
+  { name: 'registeredAddress', label: 'Registered address' },
+  { name: 'privacyContact', label: 'Privacy contact' },
+  { name: 'legalContact', label: 'Legal contact' },
+  { name: 'jurisdiction', label: 'Applicable jurisdiction' },
+] as const;
+
+const editorUrl = (route: string) => `/admin/index.html#/~${route}`;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Policies | DALAYON</title>
+  </head>
+  <body>
+    <main>
+      <header class="page-heading">
+        <div>
+          <nav class="breadcrumb" aria-label="Breadcrumb"><a href={editorUrl('/_cms/settings')} target="_top">Global Settings</a><span aria-hidden="true">/</span><span aria-current="page">Policies</span></nav>
+          <h1>Policies</h1>
+          <p>Manage your website's privacy policy, terms and shared legal information.</p>
+        </div>
+        <a class="button secondary" href={policiesEditorRoute}>Refresh status</a>
+      </header>
+
+      <section aria-labelledby="written-policies">
+        <div class="section-heading">
+          <h2 id="written-policies">Written policies</h2>
+          <p>Review each policy before setting its content visibility to Ready to publish. Saving a draft keeps it in the private editor.</p>
+        </div>
+        <div class="policy-list">
+          {policies.map((policy) => (
+            <article class="policy" aria-labelledby={`title-${policy.id}`}>
+              <div class="policy-main">
+                <div class="policy-title">
+                  <h3 id={`title-${policy.id}`}>{policy.label}</h3>
+                  <span class:list={['badge', policy.statusStyle]}>{policy.status}</span>
+                  <span class="required">Required</span>
+                </div>
+                <p>{descriptions[policy.id]}</p>
+                <span class="path">{policy.path}</span>
+                {!policy.document ? (
+                  <p class="notice" role="status">Saved policy details could not be loaded. Refresh the status or open the existing document to inspect it.</p>
+                ) : policy.reviewItems.length ? (
+                  <details class="review">
+                    <summary>{policy.reviewItems.length} review {policy.reviewItems.length === 1 ? 'item' : 'items'}</summary>
+                    <ul>{policy.reviewItems.map((issue) => <li>{issue}</li>)}</ul>
+                  </details>
+                ) : !legalInformation ? <p class="notice" role="status">Shared legal information is unavailable. Refresh before approving this policy.</p> : (
+                  <p class="review-note">{policy.status === 'Draft' ? 'Draft is awaiting owner review.' : 'Review information entered.'}</p>
+                )}
+              </div>
+              <dl class="policy-dates">
+                <div><dt>Effective date</dt><dd>{dateLabel(policy.metadata?.effectiveDate)}</dd></div>
+                <div><dt>Last reviewed</dt><dd>{dateLabel(policy.metadata?.lastReviewedDate)}</dd></div>
+              </dl>
+              <div class="actions">
+                <a class="button primary" href={editorUrl(policy.previewPath)} target="_top" aria-label={`Edit ${policy.label}`}>Edit policy</a>
+                {policy.document && <a class="button secondary" href={`${policy.previewPath}?standalone`} target="_blank" rel="noopener noreferrer" aria-label={`Preview ${policy.label}`}>Preview</a>}
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section class="legal-card" aria-labelledby="privacy-operations">
+        <div class="legal-heading">
+          <div>
+            <h2 id="privacy-operations">Privacy procedures and retention</h2>
+            <p>Review retention candidates, manage privacy requests and document actions across connected systems.</p>
+          </div>
+          <a class="button primary" href={editorUrl(privacyRetentionEditorRoute)} target="_top">Open Privacy &amp; retention</a>
+        </div>
+      </section>
+
+      <section class="legal-card" aria-labelledby="legal-details">
+        <div class="legal-heading">
+          <div>
+            <h2 id="legal-details">Legal and contact information</h2>
+            <p>Confirm the company details shared by both policies in Global Settings. Keep changes under review until approved.</p>
+          </div>
+          <a class="button primary" href={editorUrl('/_cms/settings?group=legal')} target="_top">Manage details</a>
+        </div>
+        {!legalInformation ? <p class="notice" role="status">Legal information is currently unavailable.</p> : (
+          <dl class="legal-fields">
+            {legalFields.map(({ name, label }) => {
+              const value = legalInformation[name];
+              const entered = typeof value === 'string' && Boolean(value.trim());
+              return <div><dt>{label}</dt><dd><span class:list={['badge', entered ? 'good' : 'attention']}>{entered ? 'Entered' : 'Not set'}</span></dd></div>;
+            })}
+          </dl>
+        )}
+      </section>
+    </main>
+  </body>
+</html>
+
+<style>
+  :global(html) { background: #f8f9fc; color: #16243b; font: 14px/1.5 system-ui, sans-serif; }
+  :global(body) { margin: 0; }
+  main { max-width: 1050px; margin: 0 auto; padding: clamp(18px, 4vw, 44px); }
+  h1, h2, h3, p, dl, dd { margin: 0; }
+  h1 { font-size: 28px; line-height: 1.25; font-weight: 700; }
+  h2 { font-size: 17px; font-weight: 650; }
+  h3 { font-size: 16px; font-weight: 650; }
+  p { color: #4c5b70; }
+  a { color: #244f8f; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid #244f8f; outline-offset: 3px; }
+  .page-heading, .legal-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 30px; }
+  .page-heading p, .section-heading p, .legal-heading p { margin-top: 5px; }
+  .page-heading > .button { margin-top: 26px; }
+  .breadcrumb { display: flex; align-items: center; gap: 7px; color: #66748a; font-size: 13px; margin-bottom: 9px; }
+  .breadcrumb a { text-decoration: none; }
+  .breadcrumb a:hover { text-decoration: underline; }
+  .section-heading { margin-bottom: 12px; }
+  .policy-list { display: grid; gap: 12px; }
+  .policy, .legal-card { background: white; border: 1px solid #dbe1e8; border-radius: 12px; box-shadow: 0 2px 6px rgb(22 36 59 / 4%); }
+  .policy { display: grid; grid-template-columns: minmax(0, 1fr) minmax(126px, .4fr) auto; gap: 24px; align-items: start; padding: 20px; }
+  .policy-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 7px; }
+  .path { display: inline-block; font-size: 12px; color: #65748a; margin-top: 5px; overflow-wrap: anywhere; }
+  .badge, .required { font-size: 12px; font-weight: 600; border-radius: 5px; padding: 3px 8px; white-space: nowrap; }
+  .badge.neutral { color: #485e75; background: #eaf0f5; }
+  .badge.attention { color: #794600; background: #fff1da; }
+  .badge.good { color: #136342; background: #e0f6e9; }
+  .required { color: #4c5b70; background: #edf0f4; }
+  .policy-dates { display: grid; gap: 9px; }
+  dt { font-size: 12px; color: #66748a; }
+  dd { font-size: 13px; color: #16243b; margin-top: 3px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .button { display: inline-flex; justify-content: center; align-items: center; gap: 6px; min-height: 36px; box-sizing: border-box; text-decoration: none; white-space: nowrap; padding: 8px 13px; border-radius: 7px; font-size: 13px; font-weight: 620; transition: background-color .15s; }
+  .primary { color: white; background: #244f8f; border: 1px solid #244f8f; }
+  .primary:hover { background: #193d70; }
+  .secondary { background: white; color: #244f8f; border: 1px solid #cbd4e0; }
+  .secondary:hover { background: #f0f5fb; }
+  .review, .review-note, .notice { margin-top: 12px; color: #4c5b70; font-size: 13px; }
+  .review summary { color: #794600; font-weight: 620; cursor: pointer; width: fit-content; }
+  .review ul { padding-left: 22px; margin: 8px 0 0; }
+  .review li + li { margin-top: 4px; }
+  .legal-card { margin-top: 25px; padding: 20px; }
+  .legal-heading { margin-bottom: 18px; }
+  .legal-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding-top: 16px; border-top: 1px solid #e5e9ee; }
+  .legal-fields dd { margin-top: 7px; }
+  @media (max-width: 760px) {
+    .policy { grid-template-columns: minmax(0, 1fr) minmax(120px, .4fr); gap: 16px; }
+    .actions { grid-column: 1 / -1; }
+    .legal-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 440px) {
+    .page-heading, .legal-heading { display: grid; gap: 12px; }
+    .page-heading > .button { margin-top: 0; justify-self: start; }
+    .legal-heading > .button { justify-self: start; }
+    .policy { grid-template-columns: 1fr; padding: 16px; gap: 14px; }
+    .policy-dates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
+    .legal-card { padding: 16px; }
+    .legal-fields { grid-template-columns: 1fr; }
+  }
+</style>

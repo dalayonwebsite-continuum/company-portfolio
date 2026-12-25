@@ -1,0 +1,707 @@
+---
+import { bookingsEditorRoute, klaviyoEditorRoute, netlifyFormsEditorRoute, policiesEditorRoute, privacyRetentionEditorRoute, websiteActivityEditorRoute } from '../lib/editor-pages';
+import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
+
+export const prerender = false;
+
+const hosted = !import.meta.env.DEV;
+const qa = Astro.url.searchParams.get('qa') === '1';
+const session = Astro.cookies.get(previewCookie)?.value;
+const user = hosted && session ? await getPreviewUser('Bearer ' + session) : undefined;
+const authorized = !hosted || isEditorProjectAdmin(user);
+Astro.response.headers.set('Cache-Control', 'private, no-store, no-transform');
+Astro.response.headers.set('X-Robots-Tag', 'noindex,nofollow');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+if (!authorized) Astro.response.status = user ? 403 : 401;
+
+const editorUrl = (route: string) => '/admin/index.html#/~' + route;
+const rules = [
+  ['Unsuccessful inquiries', '12 months', 'From the last relevant activity, after checking any related client work.'],
+  ['Inactive bookings', '12 months', 'From the last relevant activity, including closure and later follow-up.'],
+  ['Unconfirmed newsletter signups', '90 days', 'Review actual consent and remove unnecessary records only after verification.'],
+  ['Confirmed subscribers', 'Active consent', 'Keep minimum suppression information to honor opt-outs after withdrawal.'],
+  ['Client, financial, contractual, logs and backups', 'Case-specific', 'Document the applicable retention period, purpose and disposal method. Preserve records under legal hold.'],
+];
+const systemLinks = [
+  { id: 'netlify-forms', label: 'Netlify Forms', url: editorUrl(netlifyFormsEditorRoute), guide: 'Check the precise submission IDs and related Verified/Spam records. Verify any approved action in the Netlify dashboard.' },
+  { id: 'gmail', label: 'Gmail', url: editorUrl(websiteActivityEditorRoute), guide: 'Review linked threads, messages and attachments. Confirm any permanent deletion and related Trash items.' },
+  { id: 'netlify-blobs', label: 'Netlify Blobs', url: 'https://docs.netlify.com/build/data-and-storage/netlify-blobs/', guide: 'Map scoped keys from verified related records and check the results after synchronization. Preserve shared state.' },
+  { id: 'cal-google', label: 'Cal.com and Google Calendar/Meet', url: editorUrl(bookingsEditorRoute), guide: 'Review exact booking and calendar IDs, related follow-up and separately verify any approved data erasure.' },
+  { id: 'klaviyo', label: 'Klaviyo', url: editorUrl(klaviyoEditorRoute), guide: 'Verify consent, suppression, profile status and related signup copies. Preserve required opt-out information.' },
+  { id: 'exports-backups', label: 'Exports, logs and backups', url: 'https://github.com/dalayonwebsite-continuum/company-portfolio/blob/main/README.md#netlify-blob-records-for-targeted-removal', guide: 'Review applicable retention, expiry and restoration controls. Record provider limits and verified outcomes.' },
+] as const;
+const kinds = [
+  ['access', 'Access'],
+  ['correction', 'Correction'],
+  ['objection', 'Objection'],
+  ['withdrawal', 'Consent withdrawal'],
+  ['erasure', 'Erasure'],
+  ['portability', 'Data portability'],
+  ['information', 'Information'],
+  ['retention-review', 'Retention review'],
+  ['other', 'Other'],
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Privacy &amp; retention | DALAYON</title>
+  </head>
+  <body>
+    <main id="privacy-workspace" data-qa={qa ? 'true' : 'false'} data-hosted={hosted ? 'true' : 'false'}>
+      <header class="page-heading">
+        <div>
+          <nav class="breadcrumb" aria-label="Breadcrumb"><a href={editorUrl('/_cms/settings')} target="_top">Global Settings</a><span aria-hidden="true">/</span><a href={editorUrl(policiesEditorRoute)} target="_top">Policies</a><span aria-hidden="true">/</span><span aria-current="page">Privacy &amp; retention</span></nav>
+          <h1>Privacy &amp; retention</h1>
+          <p>Review records against the approved retention schedule and manage privacy requests.</p>
+        </div>
+        {authorized && <button type="button" class="button secondary" id="privacy-refresh">Refresh data</button>}
+      </header>
+      {!authorized ? <section class="card" aria-labelledby="access-title"><h2 id="access-title">Administrator access required</h2><p>Sign in to TinaCMS using an authorized DALAYON project administrator account and reload this page.</p></section> : (
+        <>
+          <aside class="mode-notice" id="privacy-mode" aria-label="Operating mode">
+            <div>
+              <strong id="mode-title">{qa || !hosted ? 'Synthetic test workspace' : 'Restricted privacy workspace'}</strong>
+              <p id="mode-message">{qa || !hosted ? 'Use fictional QA references and notes only. This workspace is isolated from actual privacy records.' : 'Review records in restricted DALAYON systems. Enter only minimal opaque references and evidence descriptions in this register.'}</p>
+            </div>
+            {hosted && <a class="button secondary" id="privacy-toggle-qa" href={privacyRetentionEditorRoute + (qa ? '' : '?qa=1')}>{qa ? 'Return to managed records' : 'Open synthetic test mode'}</a>}
+          </aside>
+          <div class="summary-grid" aria-label="Workspace overview">
+            <div class="stat"><span id="metric-candidates">—</span><h2>Retention candidates</h2><p>Records flagged for review</p></div>
+            <div class="stat"><span id="metric-open">—</span><h2>Open cases</h2><p>Requests and retention reviews</p></div>
+            <div class="stat"><span id="metric-due">—</span><h2>Due for review</h2><p>Based on assigned review dates</p></div>
+            <div class="stat"><span id="metric-holds">—</span><h2>On hold</h2><p>Preservation remains in effect</p></div>
+          </div>
+          <section class="card" aria-labelledby="privacy-workflow-title">
+            <div class="section-heading">
+              <div><h2 id="privacy-workflow-title">Privacy request procedure</h2><p>Monitor the privacy mailbox and review open cases regularly. Complete and verify actual actions directly in the relevant provider.</p></div>
+              <div class="heading-actions">
+                <a href="https://github.com/dalayonwebsite-continuum/company-portfolio/blob/main/README.md#privacy-requests-and-data-retention" target="_blank" rel="noopener noreferrer">Open procedure and provider guide ↗</a>
+              </div>
+            </div>
+            <ol class="workflow">
+              <li><strong>Identify</strong><span>Log requests from the privacy mailbox and verify identity or authorization when required.</span></li>
+              <li><strong>Review</strong><span>Find related records, confirm relevant activity and check consent, client obligations and legal holds.</span></li>
+              <li><strong>Decide</strong><span>Record approved action, scope and justification. Assign a follow-up review date.</span></li>
+              <li><strong>Verify</strong><span>Record each provider outcome and communicate the resolution securely when required.</span></li>
+            </ol>
+            <p class="contact">Privacy contact <a href="mailto:dalayonwebsite@gmail.com">dalayonwebsite@gmail.com</a></p>
+          </section>
+          <section class="card" aria-labelledby="retention-schedule-title">
+            <div class="section-heading"><div><h2 id="retention-schedule-title">Approved retention schedule</h2><p>These rules determine when to review data, including records with an ongoing justified purpose or hold.</p></div></div>
+            <dl class="rules">
+              {rules.map(([record, period, description]) => <div><dt>{record}</dt><dd><strong>{period}</strong><span>{description}</span></dd></div>)}
+            </dl>
+          </section>
+          <section class="card" aria-labelledby="retention-inventory-title">
+            <div class="section-heading"><div><h2 id="retention-inventory-title">Retention review queue</h2><p>Read-only signals from connected systems. Check related activity, consent, and legal obligations before approving disposal. Automated or cross-provider deletion is unavailable here.</p></div></div>
+            <p class="status-line" id="inventory-status" role="status">Loading the retention inventory…</p>
+            <div id="retention-sources" class="source-grid"></div>
+          </section>
+          <section class="card" id="privacy-register" aria-labelledby="privacy-register-title">
+            <div class="section-heading">
+              <div><h2 id="privacy-register-title">Privacy request register</h2><p>Maintain a restricted history of reviewed actions. Follow applicable response requirements for each request and choose review dates individually.</p></div>
+              <button type="button" class="button primary" id="new-privacy-request" disabled>New privacy request</button>
+            </div>
+            <p class="status-line" id="register-status" role="status">Loading requests…</p>
+            <p id="register-notice" class="muted" hidden></p>
+            <div id="privacy-records" class="record-list"></div>
+
+            <form id="privacy-create-form" class="form-panel" method="post" hidden>
+              <div class="section-heading"><div><h3 id="create-title">New privacy request</h3><p>Use an opaque internal request or provider reference. Keep personal details, messages and identity documents in the appropriate restricted system.</p></div><button type="button" class="button secondary" id="cancel-create">Cancel</button></div>
+              <div class="form-grid">
+                <label for="case-kind">Request type<select id="case-kind" required>{kinds.map(([id,label]) => <option value={id}>{label}</option>)}</select></label>
+                <label for="case-reference">Record reference<input id="case-reference" type="text" autocomplete="off" maxlength="180" required placeholder="Internal reference" /></label>
+                <label for="case-received">Received date<input id="case-received" type="date" required /></label>
+                <label for="case-review-date">Review date (optional)<input id="case-review-date" type="date" /></label>
+              </div>
+              <p class="status-line" id="create-status" role="status"></p>
+              <button type="submit" class="button primary" id="create-privacy-case">Create request</button>
+            </form>
+
+            <form id="privacy-edit-form" method="post" class="form-panel" hidden>
+              <div class="section-heading case-heading"><div><h3 id="case-title"></h3><p id="case-summary"></p></div><span id="case-state" class="badge neutral"></span></div>
+              <p class="status-line" id="edit-status" role="status"></p>
+              <fieldset id="privacy-case-fields">
+                <legend class="visually-hidden">Request details and decisions</legend>
+                <div class="form-grid">
+                  <label for="edit-identity">Identity and authorization<select id="edit-identity"><option value="pending">Pending verification</option><option value="verified">Verified</option><option value="not-required">Not required (retention review)</option></select></label>
+                  <label for="edit-review-date">Next review date<input id="edit-review-date" type="date" /></label>
+                  <label for="edit-decision">Owner or authorized administrator decision<select id="edit-decision"><option value="pending">Pending</option><option value="approved">Approved action</option><option value="retain">Retain with justification</option></select></label>
+                  <label for="edit-hold-reason">Preservation or legal hold reason<input id="edit-hold-reason" type="text" maxlength="400" autocomplete="off" placeholder="Empty when no active hold applies" /></label>
+                  <label class="full-width" for="edit-decision-note">Decision note and authorized scope<textarea id="edit-decision-note" rows="3" maxlength="400" placeholder="Scope, justification and relevant opaque authorization reference"></textarea></label>
+                </div>
+                <h4>Connected system verification</h4>
+                <p class="muted">Record a verified outcome or justified inapplicability. Use an exception only for a documented justified outcome with an appropriate follow-up. Keep a task pending when the necessary action or verification remains unresolved.</p>
+                <div class="task-list">
+                  {systemLinks.map((system) => <div class="task" data-system={system.id}>
+                    <div class="task-info"><h5>{system.label}</h5><p>{system.guide}</p>{(!system.url.startsWith('/') || (hosted && !qa)) && <a href={system.url} target={system.url.startsWith('/') ? '_top' : '_blank'} rel="noopener noreferrer">{system.url.startsWith('/') ? 'Open management app' : 'Open guide'} ↗</a>}</div>
+                    <label for={'task-status-' + system.id}>Outcome<span class="visually-hidden"> for {system.label}</span><select id={'task-status-' + system.id}><option value="pending">Pending</option><option value="completed">Verified completed</option><option value="not-applicable">Not applicable</option><option value="exception">Documented exception</option></select></label>
+                    <label for={'task-evidence-' + system.id}>Evidence or justification<span class="visually-hidden"> for {system.label}</span><textarea id={'task-evidence-' + system.id} rows="2" maxlength="400" placeholder="Minimal verification reference or justification"></textarea></label>
+                  </div>)}
+                </div>
+              </fieldset>
+              <div id="case-actions" class="form-actions">
+                <button type="submit" class="button secondary" id="save-privacy-case">Save changes</button>
+                <button type="button" class="button primary" id="complete-privacy-case" aria-expanded="false" aria-controls="completion-confirmation">Mark complete</button>
+                <p class="muted">Completion requires a resolution decision, required identity verification, no active hold and documented outcomes for every system. Completed cases are read-only.</p>
+                <div id="completion-confirmation" class="completion-confirmation" role="group" aria-labelledby="completion-confirmation-title" hidden>
+                  <strong id="completion-confirmation-title">Confirm the case completion</strong>
+                  <p>Verify that the authorized decision and all system outcomes are recorded. The completed case will become read-only.</p>
+                  <button type="button" class="button primary" id="confirm-privacy-completion">Confirm completion</button>
+                  <button type="button" class="button secondary" id="cancel-privacy-completion">Cancel</button>
+                </div>
+              </div>
+              <details class="audit"><summary>Activity history</summary><ol id="case-events"></ol></details>
+            </form>
+          </section>
+        </>
+      )}
+    </main>
+  </body>
+</html>
+
+<script>
+  import type { PrivacyCase } from '../lib/privacy-records';
+  import type { RetentionCandidate, RetentionInventory } from '../lib/privacy-retention';
+  import { bookingsEditorRoute, klaviyoEditorRoute, privacyRetentionEditorRoute, websiteActivityEditorRoute } from '../lib/editor-pages';
+
+  const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const button = (id: string) => get<HTMLButtonElement>(id);
+  const input = (id: string) => get<HTMLInputElement>(id);
+  const select = (id: string) => get<HTMLSelectElement>(id);
+  const textarea = (id: string) => get<HTMLTextAreaElement>(id);
+  const createForm = get<HTMLFormElement>('privacy-create-form');
+  const editForm = get<HTMLFormElement>('privacy-edit-form');
+  const workspace = get<HTMLElement>('privacy-workspace');
+  const qa = workspace?.dataset.qa === 'true';
+  const hosted = workspace?.dataset.hosted === 'true';
+  type Mode = 'hosted' | 'fixture' | 'qa' | 'isolated';
+  type RecordResponse = { records: PrivacyCase[]; mode: Mode; notice?: string };
+  type MutationResponse = { record: PrivacyCase; mode: Mode };
+  const kindLabels = new Map(Array.from(select('case-kind')?.options ?? [], option => [option.value, option.text]));
+  const sourceLinks = { inquiries: websiteActivityEditorRoute, bookings: bookingsEditorRoute, newsletter: klaviyoEditorRoute };
+  let records: PrivacyCase[] = [];
+  let inventory: RetentionInventory | undefined;
+  let recordReady = false;
+  let inventoryReady = false;
+  let recordMode: Mode | undefined;
+  let selectedId: string | undefined;
+  let selectedVersion: number | undefined;
+  let createAttemptId: string | undefined;
+  let busy = false;
+  let dirty = false;
+
+  function dateToday() {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    const part = (type: string) => parts.find(item => item.type === type)?.value;
+    return part('year') + '-' + part('month') + '-' + part('day');
+  }
+
+  function dateLabel(value?: string) {
+    if (!value) return 'Unknown';
+    const date = new Date(value.length === 10 ? value + 'T00:00:00+08:00' : value);
+    if (!Number.isFinite(date.getTime())) return 'Unknown';
+    return new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(date);
+  }
+
+  function message(id: string, value: string, problem = false) {
+    const line = get(id);
+    line.textContent = value;
+    line.classList.toggle('problem', problem);
+  }
+
+  function make<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    if (className) element.className = className;
+    return element;
+  }
+
+  function action(label: string, callback: () => void, disabled = false) {
+    const control = make('button', label, 'button secondary');
+    control.type = 'button';
+    control.disabled = disabled;
+    control.addEventListener('click', callback);
+    return control;
+  }
+
+  function caseLabel(record: PrivacyCase) {
+    if (record.status === 'completed') return 'Completed';
+    return record.holdReason ? 'On hold' : 'Open';
+  }
+
+  function candidateReference(candidate: RetentionCandidate) {
+    return inventory?.mode === 'hosted'
+      ? candidate.source + ':' + candidate.reference
+      : 'QA-' + candidate.source + '-' + candidate.reference;
+  }
+
+  function canWrite() {
+    return recordReady && recordMode !== 'isolated' && !busy;
+  }
+
+  function updateActions() {
+    button('privacy-refresh').disabled = busy;
+    button('new-privacy-request').disabled = !canWrite();
+    button('create-privacy-case').disabled = !canWrite();
+    const selected = records.find(record => record.id === selectedId);
+    const editable = selected?.status === 'open' && canWrite();
+    get<HTMLFieldSetElement>('privacy-case-fields').disabled = !editable;
+    button('save-privacy-case').disabled = !editable;
+    button('complete-privacy-case').disabled = !editable;
+    button('confirm-privacy-completion').disabled = !editable;
+    button('cancel-privacy-completion').disabled = !editable;
+  }
+
+  function resetCompletion() {
+    get('completion-confirmation').hidden = true;
+    button('complete-privacy-case').setAttribute('aria-expanded', 'false');
+  }
+
+  function promptCompletion() {
+    if (!canWrite()) return;
+    get('completion-confirmation').hidden = false;
+    button('complete-privacy-case').setAttribute('aria-expanded', 'true');
+    button('confirm-privacy-completion').focus();
+  }
+
+  function modeLabel() {
+    if (recordMode === 'isolated' || inventory?.mode === 'isolated') {
+      get('mode-title').textContent = 'Isolated update preview';
+      get('mode-message').textContent = 'The update preview contains no live privacy data. Management actions are disabled.';
+    } else if (recordMode === 'qa' || recordMode === 'fixture' || qa || !hosted) {
+      get('mode-title').textContent = 'Synthetic test workspace';
+      get('mode-message').textContent = 'Use fictional QA- references and notes only. Test records are separate from actual privacy records. Provider actions are unavailable in this test workflow.';
+    }
+  }
+
+  function metrics() {
+    get('metric-candidates').textContent = inventoryReady && inventory ? String(inventory.sources.reduce((sum, source) => sum + source.candidates.length, 0)) : '—';
+    get('metric-open').textContent = recordReady ? String(records.filter(record => record.status === 'open').length) : '—';
+    get('metric-due').textContent = recordReady ? String(records.filter(record => record.status === 'open' && record.reviewOn && record.reviewOn <= dateToday()).length) : '—';
+    get('metric-holds').textContent = recordReady ? String(records.filter(record => record.status === 'open' && record.holdReason).length) : '—';
+  }
+
+  function safeToNavigate() {
+    return !dirty || window.confirm('Discard unsaved changes in the current case?');
+  }
+
+  async function request<T>(path: string, payload?: object): Promise<T> {
+    const response = await fetch(privacyRetentionEditorRoute + path + (qa ? '?qa=1' : ''), {
+      method: payload ? 'POST' : 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { Accept: 'application/json', ...(payload ? { 'Content-Type': 'application/json' } : {}) },
+      ...(payload ? { body: JSON.stringify(payload) } : {}),
+    });
+    const result = await response.json().catch(() => undefined);
+    if (!response.ok || !result) {
+      if (response.status === 409) throw new Error(result?.message || 'The record changed in another session. Refresh data before continuing.');
+      if (response.status === 401 || response.status === 403) throw new Error('Administrator access is required. Reopen this page after signing in.');
+      throw new Error(result?.message || 'Unable to connect. Refresh and try again.');
+    }
+    return result as T;
+  }
+
+  function setBusy(value: boolean) {
+    busy = value;
+    workspace.setAttribute('aria-busy', String(value));
+    updateActions();
+    renderInventory();
+    renderRecords();
+  }
+
+  function renderInventory() {
+    const container = get('retention-sources');
+    container.replaceChildren();
+    if (!inventory) return;
+    inventory.sources.forEach(source => {
+      const card = make('article', '', 'source-card');
+      const heading = make('div', '', 'source-heading');
+      heading.append(make('h3', source.label), make('span', source.status === 'available' ? 'Available' : source.status === 'partial' ? 'Partial' : 'Unavailable', 'badge ' + (source.status === 'available' ? 'good' : 'attention')));
+      const scan = make('p', source.scanned + ' scanned · ' + source.candidates.length + ' candidate' + (source.candidates.length === 1 ? '' : 's'), 'scan-summary');
+      const link = make('a', 'Open management app ↗');
+      link.href = '/admin/index.html#/~' + sourceLinks[source.id];
+      link.target = '_top';
+      card.append(heading, scan, make('p', source.message, 'muted'));
+      if (inventory?.mode === 'hosted') card.append(link);
+      if (source.candidates.length) {
+        const list = make('ul', '', 'candidate-list');
+        source.candidates.forEach(candidate => {
+          const row = make('li', '', 'candidate');
+          const details = make('div', '', 'candidate-info');
+          const reference = candidateReference(candidate);
+          const existing = records.find(record => record.kind === 'retention-review' && record.reference === reference && record.status === 'open');
+          details.append(
+            make('strong', reference),
+            make('span', 'Last activity ' + dateLabel(candidate.lastActivity)),
+            make('span', 'Review date ' + dateLabel(candidate.reviewAt)),
+            make('p', candidate.reason),
+            make('span', candidate.certainty === 'verify' ? 'Activity or eligibility needs verification' : 'Review candidate', 'badge attention'),
+          );
+          row.append(details, action(existing ? 'Open existing review' : 'Start review', () => existing ? openRecord(existing.id) : openCreate(candidate), !canWrite() || !inventoryReady));
+          list.append(row);
+        });
+        card.append(list);
+      } else if (source.status === 'available') {
+        card.append(make('p', 'No candidates flagged in the records scanned.', 'empty'));
+      }
+      container.append(card);
+    });
+  }
+
+  function renderRecords() {
+    const container = get('privacy-records');
+    container.replaceChildren();
+    if (!records.length) {
+      if (recordReady) container.append(make('p', 'No privacy requests or retention reviews recorded.', 'empty'));
+      return;
+    }
+    const ordered = [...records].sort((a, b) => Number(a.status === 'completed') - Number(b.status === 'completed') || b.updatedAt.localeCompare(a.updatedAt));
+    ordered.forEach(record => {
+      const row = make('div', '', 'record-row');
+      const info = make('div', '', 'record-info');
+      const summary = make('p', 'Received ' + dateLabel(record.receivedOn) + (record.reviewOn ? ' · Review ' + dateLabel(record.reviewOn) : ''), 'muted');
+      const status = caseLabel(record);
+      info.append(make('strong', record.reference), make('span', kindLabels.get(record.kind) ?? record.kind), summary);
+      row.append(info, make('span', status, 'badge ' + (status === 'Completed' ? 'good' : status === 'On hold' ? 'attention' : 'neutral')));
+      if (record.status === 'open' && record.reviewOn && record.reviewOn <= dateToday()) row.append(make('span', 'Due', 'badge attention'));
+      const open = action(record.id === selectedId && !editForm.hidden ? 'Viewing case' : 'Open case', () => openRecord(record.id), busy);
+      if (record.id === selectedId && !editForm.hidden) open.setAttribute('aria-current', 'true');
+      row.append(open);
+      container.append(row);
+    });
+  }
+
+  function openCreate(candidate?: RetentionCandidate) {
+    if (!canWrite() || !safeToNavigate()) return;
+    resetCompletion();
+    dirty = false;
+    editForm.hidden = true;
+    selectedId = undefined;
+    selectedVersion = undefined;
+    createAttemptId = undefined;
+    createForm.hidden = false;
+    createForm.reset();
+    select('case-kind').value = candidate ? 'retention-review' : 'access';
+    input('case-reference').value = candidate ? candidateReference(candidate) : '';
+    input('case-reference').placeholder = recordMode === 'qa' || recordMode === 'fixture' ? 'QA-EXAMPLE-01' : 'Internal reference';
+    input('case-received').value = dateToday();
+    input('case-review-date').min = input('case-received').value;
+    input('case-review-date').value = candidate ? dateToday() : '';
+    message('create-status', '');
+    updateCreateLabel();
+    renderRecords();
+    createForm.scrollIntoView({ block: 'nearest' });
+    if (candidate) button('create-privacy-case').focus();
+    else select('case-kind').focus();
+  }
+
+  function updateCreateLabel() {
+    const review = select('case-kind').value === 'retention-review';
+    get('create-title').textContent = review ? 'New retention review' : 'New privacy request';
+    button('create-privacy-case').textContent = review ? 'Create review' : 'Create request';
+  }
+
+  function openRecord(id: string, skipPrompt = false, scroll = true) {
+    if (id === selectedId && !editForm.hidden && !skipPrompt) {
+      editForm.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (!skipPrompt && !safeToNavigate()) return;
+    const record = records.find(item => item.id === id);
+    if (!record) return;
+    resetCompletion();
+    dirty = false;
+    selectedId = id;
+    selectedVersion = record.version;
+    createForm.hidden = true;
+    editForm.hidden = false;
+    get('case-title').textContent = (kindLabels.get(record.kind) ?? record.kind) + ' · ' + record.reference;
+    get('case-summary').textContent = 'Received ' + dateLabel(record.receivedOn) + ' · Updated ' + dateLabel(record.updatedAt);
+    const state = caseLabel(record);
+    get('case-state').textContent = state;
+    get('case-state').className = 'badge ' + (state === 'Completed' ? 'good' : state === 'On hold' ? 'attention' : 'neutral');
+    select('edit-identity').value = record.identity;
+    select('edit-identity').querySelector<HTMLOptionElement>('option[value="not-required"]')!.disabled = record.kind !== 'retention-review';
+    input('edit-review-date').value = record.reviewOn ?? '';
+    input('edit-review-date').min = record.receivedOn;
+    select('edit-decision').value = record.decision;
+    input('edit-hold-reason').value = record.holdReason;
+    textarea('edit-decision-note').value = record.decisionNote;
+    record.tasks.forEach(task => {
+      select('task-status-' + task.system).value = task.status;
+      textarea('task-evidence-' + task.system).value = task.evidence;
+    });
+    const events = get('case-events');
+    events.replaceChildren();
+    record.events.forEach(event => events.append(make('li', dateLabel(event.at) + ' · ' + event.action + ' · ' + event.actor)));
+    get('case-actions').hidden = record.status === 'completed';
+    message('edit-status', record.status === 'completed' ? 'This case has been completed.' : '');
+    updateActions();
+    renderRecords();
+    if (scroll) editForm.scrollIntoView({ block: 'nearest' });
+  }
+
+  async function refresh() {
+    if (busy || !safeToNavigate()) return;
+    resetCompletion();
+    if (dirty && !createForm.hidden) createForm.hidden = true;
+    dirty = false;
+    setBusy(true);
+    message('inventory-status', 'Checking retention sources…');
+    message('register-status', 'Loading requests…');
+    const [inventoryResult, registerResult] = await Promise.allSettled([
+      request<RetentionInventory>('/inventory'),
+      request<RecordResponse>('/records'),
+    ]);
+    if (inventoryResult.status === 'fulfilled') {
+      inventory = inventoryResult.value;
+      inventoryReady = true;
+      const partial = inventory.sources.some(source => source.status !== 'available');
+      const scanTime = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(inventory.generatedAt));
+      message('inventory-status', 'Checked ' + scanTime + (partial ? ' · Some sources are incomplete or unavailable.' : ' · Review signals loaded.'));
+    } else {
+      inventoryReady = false;
+      message('inventory-status', 'Inventory unavailable. ' + (inventoryResult.reason instanceof Error ? inventoryResult.reason.message : 'Refresh and try again.'), true);
+    }
+    if (registerResult.status === 'fulfilled') {
+      const result = registerResult.value;
+      records = result.records;
+      recordMode = result.mode;
+      recordReady = true;
+      const notice = get('register-notice');
+      notice.textContent = result.notice ?? '';
+      notice.hidden = !result.notice;
+      message('register-status', records.length + ' case' + (records.length === 1 ? '' : 's') + ' · ' + records.filter(record => record.status === 'completed').length + ' completed');
+      if (selectedId && records.some(record => record.id === selectedId)) openRecord(selectedId, true, false);
+      else if (selectedId) {
+        selectedId = undefined;
+        editForm.hidden = true;
+      }
+    } else {
+      recordReady = false;
+      message('register-status', 'Register unavailable. ' + (registerResult.reason instanceof Error ? registerResult.reason.message : 'Refresh and try again.'), true);
+    }
+    modeLabel();
+    metrics();
+    setBusy(false);
+  }
+
+  function replaceRecord(record: PrivacyCase) {
+    records = [record, ...records.filter(item => item.id !== record.id)];
+    metrics();
+    openRecord(record.id, true);
+    message('register-status', records.length + ' case' + (records.length === 1 ? '' : 's') + ' · ' + records.filter(item => item.status === 'completed').length + ' completed');
+  }
+
+  async function createRecord(event: SubmitEvent) {
+    event.preventDefault();
+    if (!canWrite()) return;
+    const kind = select('case-kind').value;
+    const reference = input('case-reference').value.trim();
+    if ((recordMode === 'qa' || recordMode === 'fixture') && !/^QA-[a-z\d._-]{1,96}$/i.test(reference)) {
+      message('create-status', 'Use a fictional QA- reference with letters, numbers, dots, underscores or hyphens.', true);
+      return;
+    }
+    if (kind === 'retention-review' && records.some(record => record.reference === reference && record.kind === kind && record.status === 'open')) {
+      message('create-status', 'An open retention review already exists for this reference. Open the existing case from the register.', true);
+      return;
+    }
+    const id = createAttemptId ??= crypto.randomUUID();
+    const payload = { action: 'create', id, kind, reference, receivedOn: input('case-received').value, reviewOn: input('case-review-date').value };
+    setBusy(true);
+    message('create-status', 'Creating case…');
+    try {
+      const { record } = await request<MutationResponse>('/records', payload);
+      replaceRecord(record);
+      createAttemptId = undefined;
+      message('edit-status', 'Case created.');
+    } catch (error) {
+      message('create-status', error instanceof Error ? error.message : 'Unable to create the case.', true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveRecord(complete: boolean) {
+    if (!canWrite() || !selectedId || selectedVersion === undefined) return;
+    const record = records.find(item => item.id === selectedId);
+    if (!record || record.status !== 'open') return;
+    const tasks = record.tasks.map(task => ({
+      system: task.system,
+      status: select('task-status-' + task.system).value,
+      evidence: textarea('task-evidence-' + task.system).value.trim(),
+    }));
+    const payload = {
+      action: 'update',
+      id: selectedId,
+      version: selectedVersion,
+      reviewOn: input('edit-review-date').value,
+      identity: select('edit-identity').value,
+      holdReason: input('edit-hold-reason').value.trim(),
+      decision: select('edit-decision').value,
+      decisionNote: textarea('edit-decision-note').value.trim(),
+      tasks,
+      status: complete ? 'completed' : 'open',
+    };
+    resetCompletion();
+    setBusy(true);
+    message('edit-status', complete ? 'Completing case…' : 'Saving changes…');
+    try {
+      const { record: saved } = await request<MutationResponse>('/records', payload);
+      replaceRecord(saved);
+      message('edit-status', complete ? 'Case completed and recorded.' : 'Changes saved.');
+    } catch (error) {
+      message('edit-status', error instanceof Error ? error.message : 'Unable to save the case.', true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (createForm && editForm) {
+    button('new-privacy-request').addEventListener('click', () => openCreate());
+    button('privacy-refresh').addEventListener('click', () => void refresh());
+    button('cancel-create').addEventListener('click', () => { createForm.hidden = true; dirty = false; createAttemptId = undefined; });
+    select('case-kind').addEventListener('change', updateCreateLabel);
+    createForm.addEventListener('input', () => {
+      dirty = true;
+      createAttemptId = undefined;
+      input('case-review-date').min = input('case-received').value;
+    });
+    createForm.addEventListener('submit', event => void createRecord(event));
+    editForm.addEventListener('input', () => { dirty = true; });
+    editForm.addEventListener('submit', event => { event.preventDefault(); void saveRecord(false); });
+    button('complete-privacy-case').addEventListener('click', promptCompletion);
+    button('confirm-privacy-completion').addEventListener('click', () => void saveRecord(true));
+    button('cancel-privacy-completion').addEventListener('click', () => {
+      resetCompletion();
+      button('complete-privacy-case').focus();
+    });
+    void refresh();
+  }
+</script>
+
+<style is:global>
+  html { background: #f8f9fc; color: #16243b; font: 14px/1.5 system-ui, sans-serif; }
+  body { margin: 0; }
+  [hidden] { display: none !important; }
+  * { box-sizing: border-box; }
+  main { max-width: 1160px; margin: 0 auto; padding: 26px 24px 48px; }
+  h1, h2, h3, h4, h5, p, ol, ul, dl, dd { margin: 0; }
+  h1 { font-size: clamp(25px, 4vw, 31px); letter-spacing: -.02em; line-height: 1.2; margin: 7px 0 6px; }
+  h2 { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+  h3 { font-size: 15px; line-height: 1.4; font-weight: 650; }
+  h4 { font-size: 15px; margin: 21px 0 4px; }
+  h5 { font-size: 14px; line-height: 1.4; }
+  p { color: #4c5b70; overflow-wrap: anywhere; }
+  a { color: #244f8f; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  a:hover { color: #173d72; }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid #2c6cc0; outline-offset: 2px; }
+  button, input, textarea, select { font: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: .5; }
+  .page-heading, .section-heading, .mode-notice { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  .page-heading { margin-bottom: 20px; }
+  .breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #526176; font-size: 12px; }
+  .breadcrumb a { text-decoration: none; }
+  .button { display: inline-flex; align-items: center; justify-content: center; min-height: 37px; padding: 7px 12px; border-radius: 7px; font-weight: 620; font-size: 13px; line-height: 1.3; text-decoration: none; text-align: center; white-space: nowrap; }
+  .primary { color: #fff; background: #244f8f; border: 1px solid #244f8f; }
+  .primary:hover:not(:disabled) { background: #193d70; color: #fff; }
+  .secondary { background: #fff; color: #244f8f; border: 1px solid #cbd4e0; }
+  .secondary:hover:not(:disabled) { background: #edf4fc; }
+  .mode-notice { padding: 16px 19px; margin-bottom: 17px; border: 1px solid #cad8ea; border-radius: 10px; background: #edf4fd; align-items: center; }
+  .mode-notice strong { color: #244f8f; }
+  .mode-notice p { margin-top: 3px; }
+  .summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .stat, .card { border: 1px solid #dbe1e8; border-radius: 11px; background: #fff; }
+  .stat { padding: 15px 17px; }
+  .stat > span { display: block; font-variant-numeric: tabular-nums; color: #234d8c; font-size: 27px; line-height: 1.15; font-weight: 675; margin-bottom: 5px; }
+  .stat h2 { font-size: 14px; }
+  .stat p, .muted { font-size: 13px; }
+  .card { margin-top: 19px; padding: 20px; }
+  .section-heading { margin-bottom: 17px; }
+  .section-heading p { margin-top: 4px; }
+  .heading-actions { flex-shrink: 0; font-size: 13px; }
+  .workflow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding: 0; list-style: none; }
+  .workflow li { border-top: 2px solid #d4e1f2; padding-top: 10px; }
+  .workflow strong { display: block; color: #244f8f; margin-bottom: 4px; }
+  .workflow span { font-size: 13px; color: #4c5b70; display: block; }
+  .contact { margin-top: 16px; padding-top: 12px; border-top: 1px solid #edf0f4; font-size: 13px; }
+  .rules > div { display: grid; grid-template-columns: minmax(180px, .7fr) minmax(0, 1.5fr); gap: 10px; padding: 10px 0; border-top: 1px solid #e9edf2; }
+  .rules dt { font-weight: 600; }
+  .rules dd { display: grid; grid-template-columns: minmax(90px, .4fr) minmax(0, 1fr); gap: 12px; color: #4c5b70; font-size: 13px; }
+  .rules dd strong { color: #213b64; }
+  .status-line { font-size: 13px; margin: 8px 0 12px; }
+  .status-line:empty { display: none; }
+  .problem { color: #a43138; font-weight: 600; }
+  .source-grid { display: grid; gap: 11px; }
+  .source-card { background: #fbfcfe; border: 1px solid #e1e6ec; border-radius: 8px; padding: 15px; }
+  .source-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .source-card > p { margin-top: 5px; }
+  .source-card > a { display: inline-block; font-size: 13px; margin-top: 7px; }
+  .scan-summary { font-size: 13px; color: #233f68; font-weight: 600; }
+  .badge { display: inline-block; padding: 3px 8px; border-radius: 5px; font-size: 12px; font-weight: 625; line-height: 1.4; width: fit-content; }
+  .badge.good { color: #17643d; background: #e7f4ed; }
+  .badge.attention { color: #794600; background: #fff1d9; }
+  .badge.neutral { color: #3c4d64; background: #e8edf3; }
+  .candidate-list { padding: 0; list-style: none; margin-top: 11px; }
+  .candidate { border-top: 1px solid #e1e6ec; padding: 10px 0 2px; display: flex; gap: 12px; justify-content: space-between; align-items: center; }
+  .candidate + .candidate { margin-top: 8px; }
+  .candidate-info { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+  .candidate-info > span, .candidate-info > p { font-size: 12px; }
+  .record-list { display: grid; gap: 7px; }
+  .record-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid #e1e6ec; border-radius: 8px; padding: 10px 13px; }
+  .record-info { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+  .record-info > span { font-size: 13px; }
+  .record-row [aria-current] { border-color: #244f8f; background: #edf4fd; }
+  .empty { color: #526176; font-size: 13px; padding: 10px 0 4px; }
+  .form-panel { margin-top: 17px; padding: 17px; background: #f9fbfe; border: 1px solid #d5deeb; border-radius: 9px; }
+  fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+  .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; margin-bottom: 13px; }
+  label { display: grid; align-content: start; gap: 5px; font-size: 13px; font-weight: 600; min-width: 0; }
+  input, textarea, select { border: 1px solid #cbd4e0; border-radius: 6px; padding: 8px 9px; min-height: 37px; width: 100%; min-width: 0; background: white; color: #16243b; }
+  textarea { resize: vertical; min-height: 58px; }
+  input:disabled, textarea:disabled, select:disabled { background: #f1f4f8; }
+  .full-width { grid-column: 1 / -1; }
+  .task-list { display: grid; margin-top: 9px; gap: 8px; }
+  .task { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, .7fr) minmax(0, 1fr); gap: 13px; border: 1px solid #e0e7ef; border-radius: 7px; background: white; padding: 12px; }
+  .task-info p { font-size: 12px; margin: 4px 0; }
+  .task-info a { font-size: 12px; }
+  .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 17px; }
+  .form-actions p { flex-basis: 100%; }
+  .completion-confirmation { flex-basis: 100%; border: 1px solid #cad8ea; border-radius: 7px; background: #edf4fd; padding: 12px; }
+  .completion-confirmation p { margin: 4px 0 10px; font-size: 13px; }
+  .completion-confirmation button + button { margin-left: 5px; }
+  .case-heading { margin-bottom: 12px; }
+  .case-heading > div { min-width: 0; overflow-wrap: anywhere; }
+  .audit { margin-top: 16px; border-top: 1px solid #d5deeb; padding-top: 13px; font-size: 13px; color: #445571; }
+  .audit summary { cursor: pointer; width: fit-content; font-weight: 600; }
+  .audit ol { margin-top: 6px; padding-inline-start: 22px; overflow-wrap: anywhere; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+  @media (max-width: 800px) {
+    .summary-grid, .workflow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .task { grid-template-columns: 1fr 1fr; }
+    .task-info { grid-column: 1 / -1; }
+    .heading-actions { flex-shrink: 1; }
+  }
+  @media (max-width: 560px) {
+    main { padding: 19px 12px 32px; }
+    .page-heading, .section-heading, .mode-notice { display: grid; gap: 10px; }
+    .page-heading .button, .section-heading .button, .mode-notice .button { justify-self: start; }
+    .card, .stat, .mode-notice { padding: 13px; }
+    .workflow { gap: 11px; }
+    .rules > div, .rules dd { grid-template-columns: 1fr; gap: 3px; }
+    .record-row, .candidate { flex-wrap: wrap; justify-content: flex-start; }
+    .record-info, .candidate-info { flex-basis: 100%; }
+    .form-grid, .task { grid-template-columns: 1fr; }
+    .form-panel, .source-card { padding: 11px; }
+    .task-info { grid-column: auto; }
+    .form-actions .button { flex: 1; }
+  }
+</style>

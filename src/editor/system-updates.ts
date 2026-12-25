@@ -1,51 +1,20 @@
 import {
   compareStableVersions, gitCommit, stableVersion, systemUpdateBranch, systemUpdatePackages,
-  systemUpdatePreview, systemUpdateRepository, systemUpdateWorkflow, type SystemUpdateBuild,
+  systemUpdatePreview, systemUpdateRepository, systemUpdateWorkflow, systemUpdateBatchBranch,
+  systemUpdateBatchWorkflow, type SystemUpdateBuild,
 } from '../lib/system-updates';
+import { Buffer } from 'node:buffer';
+import {
+  evaluateTinaV4ReleaseStatus, isTinaV4Stable, readSystemUpdateJson, tinaV4CorePackages, tinaV4RegistryUrl,
+  type V4RegistryResult, type V4ReleaseStatus, type V4Release,
+} from '../lib/tinacms-v4';
 
 const githubApi = `https://api.github.com/repos/${systemUpdateRepository}`;
 const github = `https://github.com/${systemUpdateRepository}`;
-const maxResponseBytes = 2_000_000;
 export const systemUpdateCacheMinutes = 5;
 
-type JsonResult = { state: 'ok'; data: unknown } | { state: 'missing' | 'unavailable' };
+type JsonResult = V4RegistryResult;
 type Reader = (url: string) => Promise<JsonResult>;
-
-async function readJson(url: string, fetcher: typeof fetch): Promise<JsonResult> {
-  try {
-    const response = await fetcher(url, {
-      headers: { Accept: 'application/json', 'User-Agent': 'DALAYON-System-Updates' },
-      signal: AbortSignal.timeout(5_000), redirect: 'error',
-    });
-    if (response.status === 404) return { state: 'missing' };
-    if (!response.ok || !response.body) return { state: 'unavailable' };
-    if (Number(response.headers.get('Content-Length')) > maxResponseBytes) {
-      await response.body.cancel();
-      return { state: 'unavailable' };
-    }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let bytes = 0;
-    let body = '';
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        bytes += value.byteLength;
-        if (bytes > maxResponseBytes) {
-          await reader.cancel();
-          return { state: 'unavailable' };
-        }
-        body += decoder.decode(value, { stream: true });
-      }
-      return { state: 'ok', data: JSON.parse(body + decoder.decode()) };
-    } finally {
-      reader.releaseLock();
-    }
-  } catch {
-    return { state: 'unavailable' };
-  }
-}
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -131,6 +100,11 @@ function qaStatus(runs: JsonResult, sha: string, branch: string, pull?: { number
 export type UpdateRequest = {
   number: number; title: string; state: 'open' | 'closed' | 'merged'; url: string;
   sha: string; branch: string; stageEligible: boolean; updatedAt?: string; qa?: QaStatus;
+  candidateType?: 'tinacms-v4';
+  migrationEligible?: boolean;
+  migrationRelease?: V4Release;
+  migrationReason?: string;
+  requiresMigrationReview?: boolean;
 };
 
 function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string): { state: 'available' | 'unavailable'; requests: UpdateRequest[] } {
@@ -141,14 +115,20 @@ function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string):
     const number = integer(pull.number);
     const sha = gitCommit(head.sha);
     const branch = typeof head.ref === 'string' && /^[\w./-]{1,150}$/.test(head.ref) ? head.ref : undefined;
-    const login = object(pull.user).login;
+    const author = object(pull.user);
+    const login = author.login;
     const title = typeof pull.title === 'string' ? pull.title.trim().slice(0, 160) : '';
     if (!number || !sha || !branch || !title || (pull.state !== 'open' && pull.state !== 'closed')) return [];
     const ownRepository = object(head.repo).full_name === systemUpdateRepository;
     const stageEligible = login === 'dependabot[bot]' && branch.startsWith('dependabot/npm_and_yarn/');
-    if (!ownRepository || !(stageEligible || branch === systemUpdateBranch)) return [];
+    const migration = author.type === 'User' && typeof login === 'string' && /^[\w.-]{1,100}$/.test(login) &&
+      object(object(pull.base).repo).full_name === systemUpdateRepository && object(pull.base).ref === 'main' &&
+      /^cms-migration\/v4(?:[-/][A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*)?$/.test(branch);
+    if (!ownRepository || !(stageEligible || migration || branch === systemUpdateBranch)) return [];
     const state: UpdateRequest['state'] = pull.state === 'open' ? 'open' : date(pull.merged_at) ? 'merged' : 'closed';
     return [{ number, title, state, url: `${github}/pull/${number}`, sha, branch, stageEligible, updatedAt: date(pull.updated_at),
+      ...(migration ? { candidateType: 'tinacms-v4' as const, migrationEligible: false,
+        migrationReason: pull.draft !== false ? 'The migration PR must be open and ready for owner review.' : undefined } : {}),
       qa: state === 'open' ? qaStatus(runs, sha, branch, { number, base: object(pull.base), mainSha }) : undefined }];
   });
   return { state: 'available', requests };
@@ -156,11 +136,12 @@ function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string):
 
 async function verifyCandidateAncestry(requests: UpdateRequest[], mainSha: string | undefined, read: Reader): Promise<UpdateRequest[]> {
   if (!mainSha) return requests;
-  // Dependabot is limited to ten open requests; cap extra public API requests if that changes.
-  const candidates = requests.filter(request => request.stageEligible && request.qa?.state === 'passed');
+  // Dependabot is limited to ten open requests. Cap extra public API requests,
+  // and verify migration PRs using the same current-main ancestry check.
+  const candidates = requests.filter(request => (request.stageEligible || request.candidateType === 'tinacms-v4') && request.qa?.state === 'passed');
   const checked = new Set(candidates.slice(0, 12).map(request => request.number));
   return Promise.all(requests.map(async request => {
-    if (!request.stageEligible || request.qa?.state !== 'passed') return request;
+    if (!(request.stageEligible || request.candidateType === 'tinacms-v4') || request.qa?.state !== 'passed') return request;
     const result = checked.has(request.number) ? await read(`${githubApi}/compare/${mainSha}...${request.sha}?per_page=1`) : { state: 'unavailable' };
     const comparison = result.state === 'ok' && 'data' in result ? object(result.data) : {};
     const base = gitCommit(object(comparison.base_commit).sha);
@@ -175,6 +156,80 @@ async function verifyCandidateAncestry(requests: UpdateRequest[], mainSha: strin
       return { ...request, qa: { ...request.qa, state: 'stale', reason: 'The candidate does not contain current main. Update the branch and rerun QA.' } };
     }
     return request;
+  }));
+}
+
+function candidateCoreDependencies(manifest: Record<string, unknown>) {
+  return ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].flatMap(section => {
+    const deps = object(manifest[section]);
+    return tinaV4CorePackages.filter(name => Object.hasOwn(deps, name)).map(name => ({ name, section, version: deps[name] }));
+  });
+}
+
+async function readCandidateManifest(request: UpdateRequest, read: Reader) {
+  const result = await read(`${githubApi}/contents/package.json?ref=${request.sha}`);
+  if (result.state !== 'ok') return undefined;
+  const file = object(result.data);
+  if (file.type !== 'file' || file.path !== 'package.json' || file.encoding !== 'base64' ||
+      typeof file.content !== 'string' || file.content.length > 100_000 || typeof file.size !== 'number' || file.size > 64_000) return undefined;
+  try {
+    const content = file.content.replace(/\s/g, '');
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(content)) return undefined;
+    const decoded = Buffer.from(content, 'base64');
+    if (decoded.length !== file.size) return undefined;
+    const manifest: unknown = JSON.parse(decoded.toString('utf8'));
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return undefined;
+    return object(manifest);
+  } catch {
+    return undefined;
+  }
+}
+
+async function verifyMigrationCandidates(requests: UpdateRequest[], v4: V4ReleaseStatus, build: SystemUpdateBuild, read: Reader) {
+  // Stable v4 availability can trigger a normal Dependabot proposal under the
+  // original package name. Screen ready ordinary candidates for explicit major
+  // transitions once there is a release to migrate to.
+  const screenOrdinary = v4.releases.length > 0 || v4.state === 'unknown';
+  const check = requests.filter(request => request.qa?.state === 'passed' &&
+    (request.candidateType === 'tinacms-v4' && !request.migrationReason && v4.releases.length > 0 ||
+     request.stageEligible && screenOrdinary));
+  const checked = new Set(check.slice(0, 12).map(request => request.number));
+  return Promise.all(requests.map(async request => {
+    const migration = request.candidateType === 'tinacms-v4';
+    if (migration) {
+      if (request.migrationReason) return request;
+      if (v4.releases.length === 0) return { ...request,
+        migrationReason: 'No official stable TinaCMS v4 release is confirmed. Check the release monitor.' };
+      if (request.qa?.state !== 'passed') return { ...request,
+        migrationReason: request.qa?.reason ?? 'The exact migration candidate and current main must pass System Updates QA.' };
+    }
+    if (!migration && !(request.stageEligible && request.qa?.state === 'passed' && screenOrdinary)) return request;
+    const manifest = checked.has(request.number) ? await readCandidateManifest(request, read) : undefined;
+    if (!manifest) return { ...request, ...(migration ? {} : { stageEligible: false }),
+      migrationReason: 'The exact candidate manifest could not be verified. Recheck before staging.' };
+    const dependencies = candidateCoreDependencies(manifest);
+    if (migration) {
+      const core = dependencies[0];
+      const release = dependencies.length === 1 && core && ['dependencies', 'devDependencies'].includes(core.section) && isTinaV4Stable(core.version)
+        ? v4.releases.find(release => release.name === core.name && release.version === core.version) : undefined;
+      if (!release) return { ...request,
+        migrationReason: 'Pin exactly one direct TinaCMS core package to a confirmed stable upstream v4 release, then rerun QA.' };
+      return { ...request, migrationEligible: true, migrationRelease: release };
+    }
+    const core = dependencies[0];
+    const spec = core && typeof core.version === 'string' ? core.version.trim() : '';
+    const majorPattern = /^[~^]?\s*(0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8}|x|X|\*)){0,2}$/;
+    const match = majorPattern.exec(spec);
+    if (dependencies.length !== 1 || !core || !['dependencies', 'devDependencies'].includes(core.section) || !match) {
+      return { ...request, stageEligible: false,
+        migrationReason: 'A single direct TinaCMS core dependency and its major version could not be confirmed. Review before staging.' };
+    }
+    const major = Number(match[1]);
+    const directCoreNames = tinaV4CorePackages.filter(name => (build.coreVersions?.[name] ?? []).length > 0);
+    const requiresMigrationReview = directCoreNames.length > 0 && !directCoreNames.includes(core.name) ||
+      major >= 4 && !(build.coreVersions?.[core.name] ?? []).some(version => Number(version.split('.')[0]) === major);
+    return requiresMigrationReview ? { ...request, stageEligible: false, requiresMigrationReview: true,
+      migrationReason: 'A new TinaCMS core major needs the dedicated reviewed migration workflow.' } : request;
   }));
 }
 
@@ -236,42 +291,186 @@ async function stagingStatus(branch: JsonResult, build: SystemUpdateBuild, read:
   return { state: 'available', sha, qa, mainFreshness, mainSha, preview: verified ? 'verified' : 'unverified', url: systemUpdatePreview };
 }
 
+type BatchRequest = { number: number; sha: string; title: string; qaRunId: number; qaAttempt: number; ancestorSha: string; reapplied: boolean };
+type BatchNotice = { number: number; sha: string; title: string; reason: string };
+type BatchReport = { runId: number; runAttempt: number; mainSha: string; included: BatchRequest[]; blocked: BatchNotice[]; excluded: BatchNotice[] };
+export type SystemUpdateBatchStatus = {
+  state: 'not-run' | 'preparing' | 'awaiting-tests' | 'testing' | 'failed' | 'blocked' | 'stale' | 'unverified' | 'ready' | 'staged' | 'no-updates';
+  reason?: string;
+  sha?: string;
+  report?: BatchReport;
+  preparationUrl?: string;
+  qa?: QaStatus;
+};
+
+function workflowRuns(result: JsonResult, name: string, branch: string, history = false): Record<string, unknown>[] | undefined {
+  if (result.state !== 'ok') return undefined;
+  const data = object(result.data);
+  const count = data.total_count;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 || !Array.isArray(data.workflow_runs) ||
+    data.workflow_runs.length < Math.min(count, 100) || (!history && count > 100)) return undefined;
+  return data.workflow_runs.map(object).filter(run => run.event === 'workflow_dispatch' && run.name === name &&
+    run.head_branch === branch && object(run.head_repository).full_name === systemUpdateRepository && integer(run.id)).sort((a, b) =>
+      (Date.parse(date(b.created_at) ?? '') || 0) - (Date.parse(date(a.created_at) ?? '') || 0) || (integer(b.id) ?? 0) - (integer(a.id) ?? 0));
+}
+
+function readBatchReport(message: unknown): BatchReport | undefined {
+  if (typeof message !== 'string' || message.length > 64_000) return undefined;
+  const lines = message.split(/\r?\n/);
+  const prefix = 'Update-All: ';
+  const reports = lines.filter(line => line.startsWith(prefix));
+  if (lines[0] !== 'Prepare Update All candidate' || reports.length !== 1) return undefined;
+  try {
+    const raw = object(JSON.parse(reports[0].slice(prefix.length)));
+    const runId = integer(raw.runId);
+    const runAttempt = integer(raw.runAttempt);
+    const mainSha = gitCommit(raw.mainSha);
+    if (raw.version !== 1 || !runId || !runAttempt || !mainSha || !Array.isArray(raw.included) || !Array.isArray(raw.blocked) || !Array.isArray(raw.excluded)) return undefined;
+    const entries = [...raw.included, ...raw.blocked, ...raw.excluded].map(object);
+    if (entries.length > 100 || entries.some(entry => !integer(entry.number)) || new Set(entries.map(entry => entry.number)).size !== entries.length) return undefined;
+    const included = raw.included.map(object).flatMap(entry => {
+      const number = integer(entry.number);
+      const sha = gitCommit(entry.sha);
+      const qaRunId = integer(entry.qaRunId);
+      const qaAttempt = integer(entry.qaAttempt);
+      const ancestorSha = gitCommit(entry.ancestorSha);
+      return number && sha && qaRunId && qaAttempt && ancestorSha && typeof entry.reapplied === 'boolean' && entry.reapplied === (ancestorSha !== mainSha) && typeof entry.title === 'string' && entry.title.trim() ?
+        [{ number, sha, qaRunId, qaAttempt, ancestorSha, reapplied: entry.reapplied, title: entry.title.trim().slice(0, 160) }] : [];
+    });
+    const notices = (values: unknown[]): BatchNotice[] => values.map(object).flatMap(entry => {
+      const number = integer(entry.number);
+      const sha = gitCommit(entry.sha);
+      return number && sha && typeof entry.title === 'string' && entry.title.trim() && typeof entry.reason === 'string' && entry.reason.trim() ?
+        [{ number, sha, title: entry.title.trim().slice(0, 160), reason: entry.reason.trim().slice(0, 600) }] : [];
+    });
+    const blocked = notices(raw.blocked);
+    const excluded = notices(raw.excluded);
+    if (included.length !== raw.included.length || blocked.length !== raw.blocked.length || excluded.length !== raw.excluded.length) return undefined;
+    return { runId, runAttempt, mainSha, included, blocked, excluded };
+  } catch {
+    return undefined;
+  }
+}
+
+function batchSnapshotMatches(report: BatchReport, pulls: JsonResult) {
+  if (pulls.state !== 'ok' || !Array.isArray(pulls.data) || pulls.data.length >= 50) return false;
+  const requests = pulls.data.map(object);
+  const byNumber = new Map(requests.map(request => [integer(request.number), request]));
+  const listed = [...report.included, ...report.blocked, ...report.excluded];
+  if (!listed.every(entry => {
+    const request = byNumber.get(entry.number);
+    return request?.state === 'open' && gitCommit(object(request.head).sha) === entry.sha;
+  })) return false;
+  const tracked = new Set(listed.map(entry => entry.number));
+  return requests.filter(request => object(object(request.base).repo).full_name === systemUpdateRepository && object(request.base).ref === 'main' &&
+    (object(request.user).login === 'dependabot[bot]' || String(object(request.head).ref ?? '').startsWith('cms-migration/v4')))
+    .every(request => tracked.has(Number(request.number)));
+}
+
+export async function loadSystemUpdateBatchStatus(currentMain: string | undefined, pulls: JsonResult, staging: StagingStatus, read: Reader): Promise<SystemUpdateBatchStatus> {
+  const [prepareRuns, branch] = await Promise.all([
+    read(`${githubApi}/actions/workflows/${systemUpdateBatchWorkflow}/runs?branch=main&event=workflow_dispatch&per_page=100`),
+    read(`${githubApi}/branches/${systemUpdateBatchBranch}`),
+  ]);
+  const runs = workflowRuns(prepareRuns, 'Update All - Prepare', 'main', true);
+  if (!runs) return { state: 'unverified', reason: 'The Update All workflow status could not be verified.' };
+  const run = runs[0];
+  if (!run) return branch.state === 'missing' ? { state: 'not-run' } : { state: 'unverified', reason: 'No matching preparation run could be confirmed.' };
+  const runId = integer(run.id);
+  const preparationUrl = `${github}/actions/runs/${runId}`;
+  if (!currentMain || gitCommit(run.head_sha) !== currentMain) return { state: 'stale', preparationUrl, reason: 'Main has changed or could not be verified. Prepare a new batch against current main.' };
+  if (run.status !== 'completed') return { state: 'preparing', preparationUrl };
+  const sha = branch.state === 'ok' && object(branch.data).name === systemUpdateBatchBranch ? gitCommit(object(object(branch.data).commit).sha) : undefined;
+  if (!sha) return { state: run.conclusion === 'success' ? 'unverified' : 'failed', preparationUrl, reason: 'No report from the latest preparation could be verified.' };
+  const commitResult = await read(`${githubApi}/commits/${sha}`);
+  const commit = commitResult.state === 'ok' ? object(commitResult.data) : {};
+  const report = gitCommit(commit.sha) === sha ? readBatchReport(object(commit.commit).message) : undefined;
+  const parents = list(commit.parents).map(object);
+  if (!report || report.runId !== runId || report.runAttempt !== integer(run.run_attempt) || report.mainSha !== currentMain || parents.length < 1 || parents.length > 2 ||
+    !parents.some(parent => gitCommit(parent.sha) === currentMain)) return { state: run.conclusion === 'success' ? 'unverified' : 'failed', preparationUrl, reason: 'The candidate report does not match the latest preparation and current main.' };
+  const details = { sha, report, preparationUrl };
+  if (!batchSnapshotMatches(report, pulls)) return { state: 'stale', ...details, reason: 'The open update requests changed or could not be checked. Prepare a new batch.' };
+  if (run.conclusion !== 'success') return { state: 'failed', ...details, reason: 'The preparation workflow did not complete successfully.' };
+  if (!report.included.length) return { state: report.blocked.length ? 'blocked' : 'no-updates', ...details };
+  const qaResult = await read(`${githubApi}/actions/workflows/${systemUpdateWorkflow}/runs?branch=${systemUpdateBatchBranch}&event=workflow_dispatch&head_sha=${sha}&per_page=100`);
+  const qaRuns = workflowRuns(qaResult, 'System Updates QA', systemUpdateBatchBranch);
+  const exactRuns = qaRuns?.filter(candidate => gitCommit(candidate.head_sha) === sha);
+  let qa: QaStatus = exactRuns ? qaStatus({ state: 'ok', data: { workflow_runs: exactRuns } }, sha, systemUpdateBatchBranch) : { state: 'unknown' };
+  if (qa.state === 'passed') {
+    const latest = exactRuns?.[0];
+    const id = integer(latest?.id);
+    const attempt = integer(latest?.run_attempt);
+    const jobs = id && attempt ? await read(`${githubApi}/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100`) : undefined;
+    const requiredSteps = ['Verify checked-out revision', 'Install locked dependencies', 'Test the security policy', 'Test the staging policy',
+      'Evaluate production and development advisories', 'Install Chromium for browser checks', 'Run isolated update compatibility tests'];
+    const jobData = jobs?.state === 'ok' ? object(jobs.data) : {};
+    const job = list(jobData.jobs).map(object).find(item => item.name === 'Compatibility and security');
+    if (!job || job.conclusion !== 'success' || !requiredSteps.every(name => list(job.steps).map(object).some(step => step.name === name && step.conclusion === 'success'))) {
+      qa = { ...qa, state: 'unknown', reason: 'Every required compatibility and security step could not be confirmed for this exact test attempt.' };
+    }
+  }
+  if (report.blocked.length) return { state: 'blocked', ...details, qa };
+  const candidate = { ...details, qa };
+  if (qa.state !== 'passed') return { ...candidate, state: qa.state === 'not-run' ? 'awaiting-tests' : qa.state === 'running' ? 'testing' : qa.state === 'failed' ? 'failed' : 'unverified' };
+  if (staging.sha && staging.mainFreshness === 'current') {
+    if (staging.sha === sha) return { ...candidate, state: 'staged' };
+    const stageResult = await read(`${githubApi}/commits/${staging.sha}`);
+    const stageCommit = stageResult.state === 'ok' ? object(stageResult.data) : {};
+    const stageMessage = object(stageCommit.commit).message;
+    const candidateTree = gitCommit(object(object(commit.commit).tree).sha);
+    if (gitCommit(stageCommit.sha) === staging.sha && typeof stageMessage === 'string' &&
+      stageMessage.split(/\r?\n/).includes(`Update-All approved: ${sha}`) && candidateTree &&
+      gitCommit(object(object(stageCommit.commit).tree).sha) === candidateTree &&
+      list(stageCommit.parents).map(object).some(parent => gitCommit(parent.sha) === sha)) return { ...candidate, state: 'staged' };
+  }
+  return { ...candidate, state: 'ready' };
+}
+
 export type SystemUpdateStatus = {
   checkedAt: string;
   packages: PackageStatus[];
+  v4: V4ReleaseStatus;
   openRequests: UpdateRequest[];
   history: UpdateRequest[];
   githubState: 'available' | 'unavailable';
   githubHistoryState: 'available' | 'unavailable';
   staging: StagingStatus;
+  batch: SystemUpdateBatchStatus;
   affectedZodVersions: string[];
 };
 
 export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: typeof fetch = fetch): Promise<SystemUpdateStatus> {
-  const read: Reader = url => readJson(url, fetcher);
+  const read: Reader = url => readSystemUpdateJson(url, fetcher);
   const checkedAt = new Date().toISOString();
-  const [packages, pulls, closed, runs, branch, main] = await Promise.all([
-    Promise.all(systemUpdatePackages.map(async pkg => packageStatus(build, pkg,
-      await read(`https://registry.npmjs.org/${encodeURIComponent(pkg.name)}/latest`)))),
+  const [packageResults, scoped, pulls, closed, runs, branch, main] = await Promise.all([
+    Promise.all(systemUpdatePackages.map(async pkg => ({ pkg, result: await read(`https://registry.npmjs.org/${encodeURIComponent(pkg.name)}/latest`) }))),
+    read(tinaV4RegistryUrl('@tinacms/tinacms')),
     read(`${githubApi}/pulls?state=open&sort=updated&direction=desc&per_page=50`),
     read(`${githubApi}/pulls?state=closed&sort=updated&direction=desc&per_page=40`),
     read(`${githubApi}/actions/workflows/${systemUpdateWorkflow}/runs?event=pull_request&per_page=40`),
     read(`${githubApi}/branches/${systemUpdateBranch}`),
     read(`${githubApi}/branches/main`),
   ]);
+  const packages = packageResults.map(({ pkg, result }) => packageStatus(build, pkg, result));
+  const v4 = evaluateTinaV4ReleaseStatus({
+    tinacms: packageResults.find(({ pkg }) => pkg.name === 'tinacms')?.result ?? { state: 'unavailable' },
+    '@tinacms/tinacms': scoped,
+  }, build.coreVersions ?? {}, checkedAt);
   const currentMain = main.state === 'ok' && object(main.data).name === 'main' ? gitCommit(object(object(main.data).commit).sha) : undefined;
   const updates = updateRequests(pulls, runs, currentMain);
   const history = updateRequests(closed, runs);
   const [staging, openRequests] = await Promise.all([
     stagingStatus(branch, build, read),
-    verifyCandidateAncestry(updates.requests.filter(pr => pr.state === 'open'), currentMain, read),
+    verifyCandidateAncestry(updates.requests.filter(pr => pr.state === 'open'), currentMain, read)
+      .then(requests => verifyMigrationCandidates(requests, v4, build, read)),
   ]);
   const affectedZodVersions = build.zodVersions.filter(version => {
     const stable = stableVersion(version);
     return !stable || compareStableVersions(stable, '4.6.6') < 0;
   });
-  return { checkedAt, packages, openRequests,
-    history: history.requests.filter(pr => pr.state !== 'open').slice(0, 8), githubState: updates.state, githubHistoryState: history.state, staging, affectedZodVersions };
+  const batch = await loadSystemUpdateBatchStatus(currentMain, pulls, staging, read);
+  return { checkedAt, packages, v4, openRequests,
+    history: history.requests.filter(pr => pr.state !== 'open').slice(0, 8), githubState: updates.state, githubHistoryState: history.state, staging, batch, affectedZodVersions };
 }
 
 let cache: { key: string; checkedAt: number; expires: number; value: Promise<SystemUpdateStatus> } | undefined;

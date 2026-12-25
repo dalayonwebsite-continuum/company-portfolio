@@ -9,7 +9,7 @@ import { cp } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { editorContentUpdates } from './src/editor/content-updates.mjs';
-import { bookingsEditorRoute, klaviyoEditorRoute, legacySystemUpdatesEditorRoute, netlifyFormsEditorRoute, systemUpdatesEditorRoute, websiteActivityEditorRoute } from './src/lib/editor-pages.ts';
+import { bookingsEditorRoute, klaviyoEditorRoute, legacySystemUpdatesEditorRoute, netlifyFormsEditorRoute, policiesEditorRoute, privacyRetentionEditorRoute, systemUpdatesEditorRoute, websiteActivityEditorRoute } from './src/lib/editor-pages.ts';
 import { systemUpdateBuildFromLock } from './src/lib/system-updates.ts';
 import publicConfig from './astro.config.mjs';
 
@@ -32,6 +32,10 @@ export default defineConfig({
           injectRoute({ pattern: '/_cms/header', entrypoint: './src/editor/HomePreview.astro' });
           injectRoute({ pattern: '/_cms/footer', entrypoint: './src/editor/HomePreview.astro' });
           injectRoute({ pattern: '/_cms/settings', entrypoint: './src/editor/SettingsPreview.astro' });
+          injectRoute({ pattern: policiesEditorRoute, entrypoint: './src/editor/PoliciesSettings.astro' });
+          injectRoute({ pattern: privacyRetentionEditorRoute, entrypoint: './src/editor/PrivacyRetention.astro' });
+          injectRoute({ pattern: `${privacyRetentionEditorRoute}/inventory`, entrypoint: './src/editor/privacy-retention-api.ts' });
+          injectRoute({ pattern: `${privacyRetentionEditorRoute}/records`, entrypoint: './src/editor/privacy-records.ts' });
           injectRoute({ pattern: klaviyoEditorRoute, entrypoint: './src/editor/KlaviyoApp.astro' });
           injectRoute({ pattern: `${klaviyoEditorRoute}/status`, entrypoint: './src/editor/klaviyo-status.ts' });
           injectRoute({ pattern: `${klaviyoEditorRoute}/new-subscribers`, entrypoint: './src/editor/klaviyo-new-subscribers.ts' });

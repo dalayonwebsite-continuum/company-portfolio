@@ -1,0 +1,34 @@
+name: Monitor TinaCMS v4 release
+
+on:
+  schedule:
+    - cron: '25 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitor-tinacms-v4
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check official stable release
+    if: github.repository == 'dalayonwebsite-continuum/company-portfolio' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out trusted monitor
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Check the npm registry
+        run: node scripts/check-tinacms-v4.mjs

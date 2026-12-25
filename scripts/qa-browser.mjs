@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { access, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { chromium } from 'playwright';
 
 const [, , mode, baseUrl, graphqlPort] = process.argv;
-assert.ok(['public', 'editor'].includes(mode) && baseUrl?.startsWith('http://127.0.0.1:'), 'Use an isolated QA server.');
+assert.ok(['public', 'editor', 'privacy'].includes(mode) && baseUrl?.startsWith('http://127.0.0.1:'), 'Use an isolated QA server.');
 const origin = new URL(baseUrl).origin;
 const allowedOrigins = new Set([origin, `http://localhost:${new URL(origin).port}`]);
 if (graphqlPort) {
@@ -66,9 +67,11 @@ async function publicChecks() {
   assert.ok(!routeKeys.has('/qa-update-fixture'), 'Disposable draft leaked into the public build.');
   const draftFiles = await readdir('src/content/site-pages');
   let policyIsDraft = false;
+  const policyStates = new Map();
   for (const file of draftFiles.filter((item) => item.endsWith('.json'))) {
     const content = JSON.parse(await readFile(join('src/content/site-pages', file), 'utf8'));
     if (file === 'privacy-policy.json') policyIsDraft = content.draft ?? true;
+    if (['privacy-policy.json', 'terms.json'].includes(file)) policyStates.set('/' + file.slice(0, -5) + '/', content.draft ?? true);
     if (content.draft ?? true) assert.ok(!routeKeys.has('/' + file.slice(0, -5)), 'A draft page was exported publicly.');
   }
   const sitemapFiles = (await readdir(dist)).filter((file) => /^sitemap-\d+\.xml$/.test(file));
@@ -77,6 +80,10 @@ async function publicChecks() {
   const sitemap = (await Promise.all(sitemapFiles.map((file) => readFile(join(dist, file), 'utf8')))).join('');
   assert.ok(!sitemap.includes('qa-update-fixture') && !sitemap.includes('/_cms/') && !sitemap.includes('/admin/'),
     'The sitemap includes a private URL.');
+  for (const [path, draft] of policyStates) {
+    assert.equal(sitemap.includes('https://qa.dalayon.invalid' + path), !draft, 'Policy sitemap visibility is incorrect.');
+    assert.equal(routeKeys.has(pathKey(path)), !draft, 'Policy route visibility is incorrect.');
+  }
 
   const destinationIds = new Map();
   const checkedLinks = [];
@@ -103,8 +110,11 @@ async function publicChecks() {
         destinationIds.set(pathKey(route), new Set(info.ids));
         for (const href of info.links) checkedLinks.push({ href, route });
       }
-      if (policyIsDraft) assert.ok(!info.links.some((href) => href && new URL(href, origin + route).pathname === '/privacy-policy/'),
-        `Draft Privacy Policy exposed on ${route}.`);
+      for (const [path, draft] of policyStates) {
+        if (draft) assert.ok(!info.links.some((href) => href && new URL(href, origin + route).pathname === path),
+          `Draft policy ${path} exposed on ${route}.`);
+        else assert.equal(await page.locator(`footer a[href="${path}"]`).count(), 1, `Approved policy ${path} must have one footer link on ${route}.`);
+      }
     }
     await context.close();
     console.log(`[QA] ${routes.length} public pages at ${viewport.width}px, layout, canonical, sitemap, metadata and local images verified.`);
@@ -155,6 +165,16 @@ async function publicChecks() {
   await visit(page, '/book/');
   assert.ok(await page.locator('a[href^="https://cal.com/"]').count(), 'Calendar fallback link is missing.');
   assert.ok(await page.locator('a[href="/contact/#contact"]').count(), 'Booking contact fallback is missing.');
+  if (!policyIsDraft) assert.ok(await page.locator('.booking-links a[href="/privacy-policy/"]').count(), 'Booking privacy notice missing.');
+  for (const [path, draft] of policyStates) {
+    if (draft) await visit(page, path, 404);
+    else {
+      await visit(page, path);
+      if (process.env.QA_APPROVED_POLICY_FIXTURE) assert.ok(await page.getByText('Synthetic approved QA legal copy.', { exact: true }).count(), 'Approved fixture policy body missing.');
+      assert.ok(await page.locator('.policy-details').getByText('Effective date').count(), 'Policy effective date missing.');
+      assert.ok(await page.locator('.policy-details a[href^="mailto:"]').count(), 'Policy contact missing.');
+    }
+  }
   await visit(page, '/qa-update-fixture/', 404);
   await context.close();
   console.log('[QA] Form registration, required fields, privacy rules, services selection, booking fallbacks and public draft denial passed.');
@@ -170,12 +190,46 @@ async function editorChecks() {
     if (/^http:\/\/(?:127\.0\.0\.1|localhost):/.test(request.url())) errors.push(request.url() + ' ' + request.failure()?.errorText);
   });
   const fixtureFile = resolve('src/content/site-pages/qa-update-fixture.json');
+  const privacyFile = resolve('src/content/site-pages/privacy-policy.json');
+  const legalSettingsFile = resolve('src/content/settings/site.json');
   const original = await readFile(fixtureFile, 'utf8');
+  const originalPrivacy = await readFile(privacyFile, 'utf8');
+  const originalLegalSettings = await readFile(legalSettingsFile, 'utf8');
   const title = 'QA saved title ' + Date.now();
+  async function waitForSavedDocument(file, matches) {
+    const deadline = Date.now() + 30_000;
+    let pendingRead;
+    for (;;) {
+      let data;
+      try {
+        data = JSON.parse(await readFile(file, 'utf8'));
+        pendingRead = undefined;
+      } catch (error) {
+        if (!(error instanceof SyntaxError) && error?.code !== 'ENOENT') throw error;
+        pendingRead = error;
+      }
+      if (data && matches(data)) return data;
+      if (Date.now() >= deadline) throw new Error('TinaCMS did not persist the expected disposable document: ' + file, { cause: pendingRead });
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+  }
   try {
     await visit(page, '/_cms/pages/qa-update-fixture?standalone');
     assert.equal(await page.title(), 'QA update fixture | DALAYON');
     assert.ok(await page.locator('[data-standalone-preview]').count(), 'Saved draft preview is missing.');
+    const draftHero = page.locator('[data-standalone-preview] .hero');
+    const draftLink = draftHero.getByRole('link', { name: 'QA service link', exact: true });
+    assert.equal(await draftLink.getAttribute('href'), '/services/', 'Custom button destination did not render.');
+    assert.ok(await draftLink.evaluate(link => link.classList.contains('button-link')), 'Custom link-style button did not render.');
+    const heroMargins = () => draftHero.evaluate(hero => {
+      const style = getComputedStyle(hero);
+      return [style.getPropertyValue('--hero-margin-top').trim(), style.marginBlockEnd];
+    });
+    assert.deepEqual(await heroMargins(), ['17px', '80px'], 'Custom desktop section margins did not render.');
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.deepEqual(await heroMargins(), ['17px', '0px'], 'Mobile section margin inheritance or explicit zero is broken.');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    console.log('[QA] Custom responsive section margins and button style/destination verified.');
     await visit(page, '/admin/index.html#/~/_cms/home');
     const enter = page.getByRole('button', { name: 'Enter Edit Mode', exact: true });
     await enter.waitFor({ state: 'visible' });
@@ -189,10 +243,118 @@ async function editorChecks() {
     assert.ok((await page.locator('#tina-iframe').boundingBox()).width <= 430, 'Mobile TinaCMS preview did not resize.');
     await page.locator('[data-dalayon-preview-modes]').getByRole('button', { name: 'Desktop', exact: true }).click();
 
+    const policiesHash = '#/~/_cms/policies';
+    const policiesLink = page.locator(`a[href="${policiesHash}"]:visible`).first();
+    if (!(await policiesLink.isVisible())) await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    await policiesLink.waitFor({ state: 'visible' });
+    assert.ok(await policiesLink.evaluate(link => Boolean(link.closest('li')?.previousElementSibling?.querySelector('a[data-dalayon-editor-collection="siteSettings"]'))),
+      'Policies must be next to Global Settings in the main menu.');
+    await policiesLink.click();
+    const waitForPolicies = async () => {
+      await page.waitForFunction(target => location.hash.split('?')[0] === target, policiesHash);
+      await frame.getByRole('heading', { name: 'Policies', exact: true }).waitFor({ state: 'visible' });
+      await page.locator('nav[data-dalayon-global-tool-navigation]:visible').locator(`a[aria-current="page"][href="${policiesHash}"]`).waitFor({ state: 'visible' });
+    };
+    await waitForPolicies();
+    const privacyLink = page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Privacy & retention', exact: true });
+    await privacyLink.click();
+    await frame.getByRole('heading', { name: 'Privacy & retention', exact: true }).waitFor();
+    assert.equal(await privacyLink.getAttribute('aria-current'), 'page');
+    await page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Policies', exact: true }).click();
+    await waitForPolicies();
+    const policyEntries = frame.locator('article.policy');
+    assert.equal(await policyEntries.count(), 2, 'The dedicated policy list must contain exactly the two existing documents.');
+    const policyRoutes = [['Privacy Policy', '/_cms/pages/privacy-policy'], ['Terms & Conditions', '/_cms/pages/terms']];
+    for (const [label, route] of policyRoutes) {
+      const card = policyEntries.filter({ has: frame.getByRole('heading', { name: label, exact: true }) });
+      await card.getByText('Draft', { exact: true }).waitFor({ state: 'visible' });
+      await card.getByText('Required', { exact: true }).waitFor({ state: 'visible' });
+      assert.equal(await card.getByRole('link', { name: `Edit ${label}` }).getAttribute('href'), `/admin/index.html#/~${route}`);
+      await card.locator('summary').click();
+      assert.ok((await card.locator('details ul').innerText()).includes('Confirm'), `${label} missing shared legal review issues.`);
+      await card.locator('summary').click();
+      const [preview] = await Promise.all([page.waitForEvent('popup'), card.getByRole('link', { name: `Preview ${label}` }).click()]);
+      await preview.locator('[data-standalone-preview]').waitFor({ state: 'visible' });
+      assert.equal(new URL(preview.url()).pathname, route);
+      await preview.getByRole('heading', { name: label, exact: true }).first().waitFor({ state: 'visible' });
+      await preview.close();
+    }
+    await frame.getByRole('link', { name: 'Refresh status' }).click();
+    await waitForPolicies();
+    await frame.getByRole('link', { name: 'Edit Privacy Policy' }).click();
+    await page.waitForFunction(() => location.hash.split('?')[0] === '#/~/_cms/pages/privacy-policy');
+    const policySettings = page.getByRole('button', { name: 'Page settings', exact: true });
+    await policySettings.waitFor({ state: 'visible' });
+    if ((await policySettings.getAttribute('aria-expanded')) !== 'true') await policySettings.click();
+    await page.getByRole('group', { name: 'Policy information', exact: true }).waitFor({ state: 'visible' });
+    await page.getByLabel('Effective date', { exact: true }).waitFor({ state: 'visible' });
+    await page.getByLabel('Last reviewed date', { exact: true }).waitFor({ state: 'visible' });
+    const testEffectiveDate = '2026-08-10';
+    await page.getByLabel('Effective date', { exact: true }).fill(testEffectiveDate);
+    const savePolicy = page.getByRole('button', { name: /^Save(?: page)?$/i }).first();
+    await savePolicy.click();
+    const savedPolicy = await waitForSavedDocument(privacyFile, data => data.policy?.effectiveDate === testEffectiveDate);
+    assert.equal(savedPolicy.draft, true, 'Editing policy metadata must preserve its draft state.');
+    if (!(await policiesLink.isVisible())) await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    await policiesLink.click();
+    await waitForPolicies();
+    const dateText = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(testEffectiveDate + 'T00:00:00Z'));
+    await policyEntries.filter({ has: frame.getByRole('heading', { name: 'Privacy Policy', exact: true }) }).getByText(dateText, { exact: true }).waitFor({ state: 'visible' });
+    await frame.getByRole('link', { name: 'Manage details' }).click();
+    await page.waitForFunction(() => location.hash === '#/~/_cms/settings?group=legal');
+    await page.getByLabel('Registered company or legal entity name', { exact: true }).waitFor({ state: 'visible' });
+    await page.getByLabel('Privacy contact email', { exact: true }).waitFor({ state: 'visible' });
+    await page.getByLabel('Legal contact email', { exact: true }).waitFor({ state: 'visible' });
+    const testCompanyName = 'QA Legal Settings Fixture';
+    await page.getByLabel('Registered company or legal entity name', { exact: true }).fill(testCompanyName);
+    await Promise.all([
+      page.locator('[data-dalayon-save-status]').filter({ hasText: /^Changes saved$/ }).waitFor({ state: 'visible' }),
+      page.getByRole('button', { name: /^Save(?: settings)?$/i }).first().click(),
+    ]);
+    await waitForSavedDocument(legalSettingsFile, data => data.legal?.companyName === testCompanyName);
+    await page.getByRole('button', { name: 'Policies', exact: true }).click();
+    await waitForPolicies();
+    await frame.locator('.legal-fields > div').filter({ hasText: 'Registered company name' }).getByText('Entered', { exact: true }).waitFor({ state: 'visible' });
+    assert.equal(await frame.getByText('Draft', { exact: true }).count(), 2, 'Saving shared legal information prematurely changed policy readiness.');
+    const mobileHub = await context.newPage();
+    await mobileHub.setViewportSize({ width: 390, height: 844 });
+    await visit(mobileHub, '/_cms/policies');
+    assert.ok(await mobileHub.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Policies dashboard scrolls horizontally at mobile width.');
+    await mobileHub.getByRole('link', { name: 'Edit Privacy Policy' }).waitFor({ state: 'visible' });
+    await mobileHub.getByRole('link', { name: 'Manage details' }).waitFor({ state: 'visible' });
+    await mobileHub.close();
+    console.log('[QA] Policies hub navigation, draft statuses, private previews, native policy and legal settings, and responsive dashboard verified.');
+
+    // Fixed policy documents retain their canonical URLs in the generic Pages collection and native Admin routes.
+    await page.evaluate(() => { location.hash = '#/collections/sitePage/~'; });
+    const normalPageActions = page.getByRole('button', { name: 'Actions for QA update fixture', exact: true });
+    await normalPageActions.waitFor({ state: 'visible' });
+    assert.equal(await normalPageActions.isDisabled(), false, 'Normal page actions were disabled by policy protection.');
+    for (const [label] of policyRoutes) {
+      assert.equal(await page.getByRole('button', { name: `Actions for ${label}`, exact: true }).isDisabled(), true,
+        `${label} can be renamed or deleted via generic page actions.`);
+    }
+    for (const [duplicate, route] of [['#/collections/duplicate/sitePage/~/privacy-policy', '/_cms/pages/privacy-policy'], ['#/collections/duplicate/sitePage/terms', '/_cms/pages/terms']]) {
+      await page.evaluate(hash => { location.hash = hash; }, duplicate);
+      await page.waitForFunction(expected => location.hash.split('?')[0] === '#/~' + expected, route);
+      await frame.locator('main').first().waitFor();
+    }
+    await page.evaluate(() => { location.hash = '#/collections/edit/sitePage/~/privacy-policy'; });
+    await page.getByLabel('Effective date', { exact: true }).waitFor({ state: 'visible' });
+    await page.evaluate(() => { location.hash = '#/collections/edit/sitePage/~/qa-update-fixture'; });
+    await page.getByRole('button', { name: /^Save(?: page)?$/i }).first().waitFor({ state: 'visible' });
+    await page.getByLabel('Effective date', { exact: true }).waitFor({ state: 'hidden' });
+    await visit(page, '/admin/index.html#/~/_cms/policies');
+    await waitForPolicies();
+    console.log('[QA] Fixed policy document actions and native Admin metadata verified.');
+
     // System Updates is a main menu utility with its own navigation, separate from the integration Apps.
     const apps = [['website-activity', 'Inquiries'], ['klaviyo', 'Klaviyo'], ['netlify-forms', 'Netlify Forms'], ['bookings', 'Bookings']];
     const systemHash = '#/~/_cms/system-updates';
     const initialLink = page.locator(`a[href="${systemHash}"]:visible`).first();
+    // Return to an editable page to verify the main navigation placement of System Updates.
+    await page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Global Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Policies', exact: true }).waitFor({ state: 'visible' });
     if (!(await initialLink.isVisible())) await page.getByRole('button', { name: 'Open navigation menu' }).click();
     await initialLink.waitFor({ state: 'visible' });
     assert.equal(await initialLink.evaluate(link => link.closest('li')?.previousElementSibling?.getAttribute('data-dalayon-menu-group')), 'system',
@@ -213,6 +375,37 @@ async function editorChecks() {
     assert.deepEqual(await appNav.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href'))), apps.map(([path]) => `#/~/_cms/apps/${path}`),
       'Only the four integration Apps should appear in Apps navigation.');
     assert.equal(await systemNav.locator('a').count(), 1, 'System navigation should contain its standalone System Updates entry.');
+    const v4Section = frame.locator('section[data-v4-release-state]');
+    await v4Section.getByRole('heading', { name: 'TinaCMS v4 readiness', exact: true }).waitFor({ state: 'visible' });
+    const v4State = await v4Section.getAttribute('data-v4-release-state');
+    assert.ok(['not-released', 'prerelease', 'available', 'installed', 'unknown'].includes(v4State), 'Unknown v4 release state.');
+    await v4Section.getByRole('heading', { name: 'Required checks before a major upgrade', exact: true }).waitFor();
+    assert.ok(await v4Section.locator('.v4-checklist li').count() >= 4, 'The migration compatibility checklist is incomplete.');
+    const monitor = v4Section.getByRole('link', { name: 'View scheduled release checks' });
+    assert.match(await monitor.getAttribute('href'), /\/actions\/workflows\/monitor-tinacms-v4\.yml$/);
+    if (v4State === 'available') {
+      assert.match(await v4Section.getByRole('link', { name: 'Prepare TinaCMS v4 migration' }).getAttribute('href'), /\/actions\/workflows\/prepare-tinacms-v4\.yml$/);
+    } else if (v4State !== 'installed') {
+      assert.ok(await v4Section.getByRole('button', { name: 'Prepare TinaCMS v4 migration' }).isDisabled(), 'Unverified release must not enable preparation.');
+    }
+    const batchSection = frame.locator('section[data-batch-update-state]');
+    await batchSection.getByRole('heading', { name: 'Update All', exact: true }).waitFor({ state: 'visible' });
+    const batchState = await batchSection.getAttribute('data-batch-update-state');
+    assert.ok(['not-run', 'preparing', 'awaiting-tests', 'testing', 'failed', 'blocked', 'stale', 'unverified', 'ready', 'staged', 'no-updates'].includes(batchState), 'Unknown combined update status.');
+    assert.match(await batchSection.getByRole('link', { name: 'Update All', exact: true }).getAttribute('href'), /\/actions\/workflows\/update-all\.yml$/);
+    if (batchState === 'ready') {
+      assert.match(await batchSection.getByRole('link', { name: 'Approve tested batch', exact: true }).getAttribute('href'), /\/actions\/workflows\/approve-update-all\.yml$/);
+    } else {
+      assert.ok(await batchSection.getByRole('button', { name: 'Approve tested batch', exact: true }).isDisabled(), 'An unverified combined update must not enable approval.');
+    }
+    const mobileSystem = await context.newPage();
+    await mobileSystem.setViewportSize({ width: 390, height: 844 });
+    await visit(mobileSystem, '/_cms/system-updates');
+    await mobileSystem.getByRole('heading', { name: 'TinaCMS v4 readiness', exact: true }).waitFor();
+    await mobileSystem.getByRole('heading', { name: 'Update All', exact: true }).waitFor();
+    assert.ok(await mobileSystem.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), 'System Updates dashboard scrolls horizontally on mobile.');
+    await mobileSystem.close();
+    console.log('[QA] TinaCMS v4 readiness, Update All controls, guarded approval and mobile dashboard verified.');
 
     // Tina's collection menu can remain mounted during transitions. Use the dedicated visible tool navigation.
     for (let cycle = 0; cycle < 2; cycle++) {
@@ -243,6 +436,7 @@ async function editorChecks() {
     const settings = page.getByRole('button', { name: 'Page settings', exact: true });
     await settings.waitFor({ state: 'visible' });
     if ((await settings.getAttribute('aria-expanded')) !== 'true') await settings.click();
+    assert.equal(await page.getByRole('group', { name: 'Policy information', exact: true }).count(), 0, 'Policy dates appeared on a non-policy page.');
     const field = page.getByRole('textbox', { name: 'Page title', exact: true });
     await field.waitFor({ state: 'visible' });
     await field.fill(title);
@@ -279,10 +473,109 @@ async function editorChecks() {
     throw error;
   } finally {
     await writeFile(fixtureFile, original);
+    await writeFile(privacyFile, originalPrivacy);
+    await writeFile(legalSettingsFile, originalLegalSettings);
     await context.close();
   }
 }
 
+async function privacyChecks() {
+  const route = '/_cms/privacy-retention';
+  const context = await isolatedContext({ width: 1440, height: 900 });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  try {
+    await visit(page, route + '?qa=1');
+    await page.getByRole('heading', { name: 'Privacy & retention', exact: true }).waitFor();
+    await page.waitForFunction(() => {
+      const button = document.querySelector('#new-privacy-request');
+      return button instanceof HTMLButtonElement && !button.disabled;
+    });
+    const inventoryResponse = await context.request.get(origin + route + '/inventory?qa=1');
+    assert.equal(inventoryResponse.status(), 200);
+    assert.match(inventoryResponse.headers()['cache-control'], /no-store/);
+    const inventory = await inventoryResponse.json();
+    assert.ok(['qa', 'fixture'].includes(inventory.mode));
+    assert.deepEqual(inventory.sources.map(source => source.id).sort(), ['bookings', 'inquiries', 'newsletter']);
+    assert.ok(inventory.sources.every(source => source.candidates.length > 0));
+    const endpoint = origin + route + '/records?qa=1';
+    const post = async (data, status = 200, requestOrigin = origin) => {
+      const response = await context.request.post(endpoint, { data, headers: { Origin: requestOrigin } });
+      assert.equal(response.status(), status, await response.text());
+      return response.json();
+    };
+    const id = randomUUID();
+    const create = { action: 'create', id, kind: 'erasure', reference: 'QA-browser-' + id, receivedOn: '2026-12-01', reviewOn: '2026-12-25' };
+    await post(create, 403, 'https://example.invalid');
+    await post({ ...create, reference: 'ordinary-reference' }, 400);
+    const created = (await post(create)).record;
+    assert.equal(created.version, 1);
+    assert.deepEqual((await post(create)).record, created);
+    const update = { action: 'update', id, version: created.version, reviewOn: created.reviewOn, identity: 'verified', holdReason: 'Synthetic hold', decision: 'approved', decisionNote: 'Synthetic authorized review', tasks: created.tasks, status: 'open' };
+    const held = (await post(update)).record;
+    assert.equal(held.holdReason, 'Synthetic hold');
+    const completedTasks = held.tasks.map(task => ({ ...task, status: 'completed', evidence: 'Synthetic provider evidence' }));
+    await post({ ...update, version: held.version, tasks: completedTasks, status: 'completed' }, 400);
+    await post({ ...update, version: held.version, holdReason: '', status: 'completed' }, 400);
+    const closed = (await post({ ...update, version: held.version, holdReason: '', tasks: completedTasks, status: 'completed' })).record;
+    assert.equal(closed.status, 'completed');
+    await post({ ...update, version: closed.version, holdReason: 'Reopen attempt' }, 409);
+    const persisted = await (await context.request.get(endpoint)).json();
+    assert.deepEqual(persisted.records.find(record => record.id === id), closed);
+    await page.locator('#privacy-refresh').click();
+    await page.getByText(create.reference, { exact: true }).first().waitFor();
+    await page.getByRole('button', { name: 'Start review', exact: true }).first().click();
+    const candidateReference = await page.locator('#case-reference').inputValue();
+    assert.match(candidateReference, /^QA-/);
+    assert.equal(await page.locator('#case-kind').inputValue(), 'retention-review');
+    await page.locator('#create-privacy-case').click();
+    await page.getByText('Case created.', { exact: true }).waitFor();
+    await page.locator('#edit-hold-reason').fill('Synthetic preservation check');
+    await page.locator('#save-privacy-case').click();
+    await page.getByText('Changes saved.', { exact: true }).waitFor();
+    assert.equal(await page.locator('#case-state').innerText(), 'On hold');
+    await page.reload();
+    await page.locator('.record-row').filter({ hasText: candidateReference }).getByRole('button', { name: 'Open case' }).click();
+    assert.equal(await page.locator('#edit-hold-reason').inputValue(), 'Synthetic preservation check');
+    assert.equal(await page.locator('#edit-identity').inputValue(), 'not-required');
+    await page.locator('#edit-hold-reason').fill('');
+    await page.locator('#edit-decision').selectOption('retain');
+    await page.locator('#edit-decision-note').fill('Synthetic retention decision');
+    for (const task of created.tasks) {
+      await page.locator('#task-status-' + task.system).selectOption('not-applicable');
+      await page.locator('#task-evidence-' + task.system).fill('Synthetic no-record verification');
+    }
+    await page.locator('#complete-privacy-case').click();
+    const confirmation = page.getByRole('button', { name: 'Confirm completion', exact: true });
+    await confirmation.waitFor();
+    const [result] = await Promise.all([
+      page.waitForResponse(response => response.url().includes('/privacy-retention/records') && response.request().method() === 'POST', { timeout: 15_000 }),
+      confirmation.click(),
+    ]);
+    assert.equal(result.status(), 200, await result.text());
+    await page.getByText('Case completed and recorded.', { exact: true }).waitFor();
+    assert.equal(await page.locator('#case-state').innerText(), 'Completed');
+    assert.equal(await page.locator('#case-actions').isVisible(), false);
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2);
+      assert.equal(overflow, false, 'Privacy & retention dashboard overflows at ' + width + 'px.');
+    }
+    console.log('[QA] Privacy inventory, synthetic case persistence, same-origin guard, legal hold, required evidence, completion and responsive dashboard verified.');
+  } catch (error) {
+    console.error('[QA] Privacy dashboard diagnostic:', {
+      errors,
+      inventory: await page.locator('#inventory-status').innerText().catch(() => ''),
+      register: await page.locator('#register-status').innerText().catch(() => ''),
+      caseStatus: await page.locator('#edit-status').innerText().catch(() => ''),
+    });
+    throw error;
+  } finally { await context.close(); }
+}
+
 try {
-  if (mode === 'public') await publicChecks(); else await editorChecks();
+  if (mode === 'public') await publicChecks();
+  else if (mode === 'privacy') await privacyChecks();
+  else { await privacyChecks(); await editorChecks(); }
 } finally { await browser.close(); }
