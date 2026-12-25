@@ -86,25 +86,45 @@ function packageStatus(build: SystemUpdateBuild, pkg: typeof systemUpdatePackage
   return { ...pkg, installed, latest, state, releaseUrl: latest ? `https://www.npmjs.com/package/${pkg.name}/v/${latest}` : undefined };
 }
 
-export type QaStatus = { state: 'passed' | 'failed' | 'running' | 'not-run' | 'unknown'; url?: string; checkedAt?: string };
+export type QaStatus = { state: 'passed' | 'failed' | 'running' | 'not-run' | 'stale' | 'unknown'; url?: string; checkedAt?: string; reason?: string };
 
-function qaStatus(runs: JsonResult, sha: string, branch: string, pullNumber?: number): QaStatus {
+function qaStatus(runs: JsonResult, sha: string, branch: string, pull?: { number: number; base: Record<string, unknown>; mainSha: string | undefined }): QaStatus {
   if (runs.state !== 'ok' || !Array.isArray(object(runs.data).workflow_runs)) return { state: 'unknown' };
   const matching = list(object(runs.data).workflow_runs).map(object).filter(run => {
-    if (pullNumber) {
+    if (pull) {
       if (run.event !== 'pull_request') return false;
-      const association = list(run.pull_requests).map(object).some(pr => pr.number === pullNumber && gitCommit(object(pr.head).sha) === sha);
+      const association = list(run.pull_requests).map(object).some(pr => pr.number === pull.number && gitCommit(object(pr.head).sha) === sha);
       return association || (gitCommit(run.head_sha) === sha && run.head_branch === branch);
     }
     return gitCommit(run.head_sha) === sha && run.head_branch === branch && run.event !== 'pull_request';
   });
-  matching.sort((a, b) => (Date.parse(date(b.created_at) ?? '') || 0) - (Date.parse(date(a.created_at) ?? '') || 0));
+  matching.sort((a, b) => (Date.parse(date(b.created_at) ?? '') || 0) - (Date.parse(date(a.created_at) ?? '') || 0) || (integer(b.id) ?? 0) - (integer(a.id) ?? 0));
   const run = matching[0];
   if (!run) return { state: 'not-run' };
   const id = integer(run.id);
   const checkedAt = date(run.updated_at);
   const url = id ? `${github}/actions/runs/${id}` : undefined;
   const state = run.status === 'completed' ? run.conclusion === 'success' ? 'passed' : 'failed' : 'running';
+  if (pull && state === 'passed') {
+    const pullBaseSha = gitCommit(pull.base.sha);
+    const verifiedPullBase = pull.base.ref === 'main' && object(pull.base.repo).full_name === systemUpdateRepository && pullBaseSha;
+    if (!pull.mainSha || !verifiedPullBase) {
+      return { state: 'unknown', url, checkedAt, reason: 'The current main commit or candidate base could not be verified.' };
+    }
+    if (pullBaseSha !== pull.mainSha) {
+      return { state: 'stale', url, checkedAt, reason: 'The candidate base has changed. Update the branch from current main and rerun QA.' };
+    }
+    const association = list(run.pull_requests).map(object).find(pr => pr.number === pull.number && gitCommit(object(pr.head).sha) === sha);
+    const runBase = object(association?.base);
+    const runBaseSha = gitCommit(runBase.sha);
+    if (gitCommit(run.head_sha) !== sha || run.head_branch !== branch || object(run.head_repository).full_name !== systemUpdateRepository ||
+      run.name !== 'System Updates QA' || !association || runBase.ref !== 'main' || !runBaseSha) {
+      return { state: 'unknown', url, checkedAt, reason: 'The successful QA run could not be tied to this candidate and its main base.' };
+    }
+    if (runBaseSha !== pull.mainSha) {
+      return { state: 'stale', url, checkedAt, reason: 'This QA run tested an older main commit. Update the branch and rerun QA.' };
+    }
+  }
   return { state, url, checkedAt };
 }
 
@@ -113,7 +133,7 @@ export type UpdateRequest = {
   sha: string; branch: string; stageEligible: boolean; updatedAt?: string; qa?: QaStatus;
 };
 
-function updateRequests(result: JsonResult, runs: JsonResult): { state: 'available' | 'unavailable'; requests: UpdateRequest[] } {
+function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string): { state: 'available' | 'unavailable'; requests: UpdateRequest[] } {
   if (result.state !== 'ok' || !Array.isArray(result.data)) return { state: 'unavailable', requests: [] };
   const requests = list(result.data).flatMap(value => {
     const pull = object(value);
@@ -129,9 +149,33 @@ function updateRequests(result: JsonResult, runs: JsonResult): { state: 'availab
     if (!ownRepository || !(stageEligible || branch === systemUpdateBranch)) return [];
     const state: UpdateRequest['state'] = pull.state === 'open' ? 'open' : date(pull.merged_at) ? 'merged' : 'closed';
     return [{ number, title, state, url: `${github}/pull/${number}`, sha, branch, stageEligible, updatedAt: date(pull.updated_at),
-      qa: state === 'open' ? qaStatus(runs, sha, branch, number) : undefined }];
+      qa: state === 'open' ? qaStatus(runs, sha, branch, { number, base: object(pull.base), mainSha }) : undefined }];
   });
   return { state: 'available', requests };
+}
+
+async function verifyCandidateAncestry(requests: UpdateRequest[], mainSha: string | undefined, read: Reader): Promise<UpdateRequest[]> {
+  if (!mainSha) return requests;
+  // Dependabot is limited to ten open requests; cap extra public API requests if that changes.
+  const candidates = requests.filter(request => request.stageEligible && request.qa?.state === 'passed');
+  const checked = new Set(candidates.slice(0, 12).map(request => request.number));
+  return Promise.all(requests.map(async request => {
+    if (!request.stageEligible || request.qa?.state !== 'passed') return request;
+    const result = checked.has(request.number) ? await read(`${githubApi}/compare/${mainSha}...${request.sha}?per_page=1`) : { state: 'unavailable' };
+    const comparison = result.state === 'ok' && 'data' in result ? object(result.data) : {};
+    const base = gitCommit(object(comparison.base_commit).sha);
+    const mergeBase = gitCommit(object(comparison.merge_base_commit).sha);
+    const behind = comparison.behind_by;
+    const ahead = comparison.ahead_by;
+    if (!base || !mergeBase || typeof behind !== 'number' || !Number.isSafeInteger(behind) || behind < 0 ||
+      typeof ahead !== 'number' || !Number.isSafeInteger(ahead) || ahead < 0 || base !== mainSha) {
+      return { ...request, qa: { ...request.qa, state: 'unknown', reason: 'Current main ancestry could not be verified. Recheck before staging.' } };
+    }
+    if (comparison.status !== 'ahead' || behind !== 0 || ahead === 0 || mergeBase !== mainSha) {
+      return { ...request, qa: { ...request.qa, state: 'stale', reason: 'The candidate does not contain current main. Update the branch and rerun QA.' } };
+    }
+    return request;
+  }));
 }
 
 export type StagingStatus = {
@@ -206,22 +250,27 @@ export type SystemUpdateStatus = {
 export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: typeof fetch = fetch): Promise<SystemUpdateStatus> {
   const read: Reader = url => readJson(url, fetcher);
   const checkedAt = new Date().toISOString();
-  const [packages, pulls, closed, runs, branch] = await Promise.all([
+  const [packages, pulls, closed, runs, branch, main] = await Promise.all([
     Promise.all(systemUpdatePackages.map(async pkg => packageStatus(build, pkg,
       await read(`https://registry.npmjs.org/${encodeURIComponent(pkg.name)}/latest`)))),
     read(`${githubApi}/pulls?state=open&sort=updated&direction=desc&per_page=50`),
     read(`${githubApi}/pulls?state=closed&sort=updated&direction=desc&per_page=40`),
     read(`${githubApi}/actions/workflows/${systemUpdateWorkflow}/runs?event=pull_request&per_page=40`),
     read(`${githubApi}/branches/${systemUpdateBranch}`),
+    read(`${githubApi}/branches/main`),
   ]);
-  const updates = updateRequests(pulls, runs);
+  const currentMain = main.state === 'ok' && object(main.data).name === 'main' ? gitCommit(object(object(main.data).commit).sha) : undefined;
+  const updates = updateRequests(pulls, runs, currentMain);
   const history = updateRequests(closed, runs);
-  const staging = await stagingStatus(branch, build, read);
+  const [staging, openRequests] = await Promise.all([
+    stagingStatus(branch, build, read),
+    verifyCandidateAncestry(updates.requests.filter(pr => pr.state === 'open'), currentMain, read),
+  ]);
   const affectedZodVersions = build.zodVersions.filter(version => {
     const stable = stableVersion(version);
     return !stable || compareStableVersions(stable, '4.6.6') < 0;
   });
-  return { checkedAt, packages, openRequests: updates.requests.filter(pr => pr.state === 'open'),
+  return { checkedAt, packages, openRequests,
     history: history.requests.filter(pr => pr.state !== 'open').slice(0, 8), githubState: updates.state, githubHistoryState: history.state, staging, affectedZodVersions };
 }
 
