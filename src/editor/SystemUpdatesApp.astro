@@ -21,10 +21,10 @@ const status = authorized ? await getSystemUpdateStatus(build, Astro.url.searchP
 const dateFormat = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' });
 const github = `https://github.com/${systemUpdateRepository}`;
 const stageWorkflow = `${github}/actions/workflows/stage-system-update.yml`;
-const qaLabels = { passed: 'Tests passed', failed: 'Tests failed', running: 'Testing', 'not-run': 'Awaiting tests', unknown: 'Status unavailable' };
+const qaLabels = { passed: 'Tests passed', failed: 'Tests failed', running: 'Testing', 'not-run': 'Awaiting tests', stale: 'QA needs refresh', unknown: 'Status unavailable' };
 const packageLabels = { current: 'Current', available: 'Update available', ahead: 'Ahead of stable', unknown: 'Not verified' };
 const historyLabels = { closed: 'Closed', merged: 'Merged' };
-const statusClass = (qa: QaStatus | undefined) => !qa ? 'neutral' : qa.state === 'passed' ? 'good' : qa.state === 'failed' ? 'bad' : qa.state === 'running' || qa.state === 'not-run' ? 'attention' : 'neutral';
+const statusClass = (qa: QaStatus | undefined) => !qa ? 'neutral' : qa.state === 'passed' ? 'good' : qa.state === 'failed' ? 'bad' : qa.state === 'running' || qa.state === 'not-run' || qa.state === 'stale' ? 'attention' : 'neutral';
 const updateCount = status?.packages.filter(pkg => pkg.state === 'available').length ?? 0;
 const unknownCount = status?.packages.filter(pkg => pkg.state === 'unknown').length ?? 0;
 const tinaVersion = build.versions.tinacms?.join(', ') || 'Unavailable';
@@ -98,6 +98,7 @@ const formatted = (value?: string) => value ? dateFormat.format(new Date(value))
               {status.openRequests.map(request => <li>
                 <div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {request.sha.slice(0, 7)} · {formatted(request.updatedAt)}</p></div>
                 <div class="request-actions"><span class:list={['badge', statusClass(request.qa)]}>{qaLabels[request.qa?.state ?? 'unknown']}</span>{request.qa?.url && <a href={request.qa.url} target="_blank" rel="noopener noreferrer">View tests</a>}<a href={request.url} target="_blank" rel="noopener noreferrer">Review update</a></div>
+                {request.qa?.reason && <p class="request-notice">{request.qa.reason}</p>}
                 {request.stageEligible && request.qa?.state === 'passed' && <details class="stage-candidate"><summary>Prepare private staging</summary><p>After reviewing this update, run the trusted staging workflow from main for pull request #{request.number}. Review any Tina schema and lockfile changes first.</p><label for={`stage-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open staging workflow</a></details>}
               </li>)}
             </ul>}
@@ -183,6 +184,7 @@ const formatted = (value?: string) => value ? dateFormat.format(new Date(value))
   .secondary { font-size: .82rem; }
   .request-actions, .staging-check, .link-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .request-actions { font-size: .85rem; }
+  .request-notice { flex-basis: 100%; color: #52627a; font-size: .85rem; }
   .stage-candidate { flex-basis: 100%; border: 1px solid #d9dfe9; border-radius: 8px; padding: 10px; min-width: 0; }
   .stage-candidate summary { cursor: pointer; width: fit-content; color: #244f8f; font-weight: 650; }
   .stage-candidate p { color: #43516a; margin-block: 8px; }
