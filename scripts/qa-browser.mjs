@@ -66,9 +66,11 @@ async function publicChecks() {
   assert.ok(!routeKeys.has('/qa-update-fixture'), 'Disposable draft leaked into the public build.');
   const draftFiles = await readdir('src/content/site-pages');
   let policyIsDraft = false;
+  const policyStates = new Map();
   for (const file of draftFiles.filter((item) => item.endsWith('.json'))) {
     const content = JSON.parse(await readFile(join('src/content/site-pages', file), 'utf8'));
     if (file === 'privacy-policy.json') policyIsDraft = content.draft ?? true;
+    if (['privacy-policy.json', 'terms.json'].includes(file)) policyStates.set('/' + file.slice(0, -5) + '/', content.draft ?? true);
     if (content.draft ?? true) assert.ok(!routeKeys.has('/' + file.slice(0, -5)), 'A draft page was exported publicly.');
   }
   const sitemapFiles = (await readdir(dist)).filter((file) => /^sitemap-\d+\.xml$/.test(file));
@@ -77,6 +79,10 @@ async function publicChecks() {
   const sitemap = (await Promise.all(sitemapFiles.map((file) => readFile(join(dist, file), 'utf8')))).join('');
   assert.ok(!sitemap.includes('qa-update-fixture') && !sitemap.includes('/_cms/') && !sitemap.includes('/admin/'),
     'The sitemap includes a private URL.');
+  for (const [path, draft] of policyStates) {
+    assert.equal(sitemap.includes('https://qa.dalayon.invalid' + path), !draft, 'Policy sitemap visibility is incorrect.');
+    assert.equal(routeKeys.has(pathKey(path)), !draft, 'Policy route visibility is incorrect.');
+  }
 
   const destinationIds = new Map();
   const checkedLinks = [];
@@ -103,8 +109,11 @@ async function publicChecks() {
         destinationIds.set(pathKey(route), new Set(info.ids));
         for (const href of info.links) checkedLinks.push({ href, route });
       }
-      if (policyIsDraft) assert.ok(!info.links.some((href) => href && new URL(href, origin + route).pathname === '/privacy-policy/'),
-        `Draft Privacy Policy exposed on ${route}.`);
+      for (const [path, draft] of policyStates) {
+        if (draft) assert.ok(!info.links.some((href) => href && new URL(href, origin + route).pathname === path),
+          `Draft policy ${path} exposed on ${route}.`);
+        else assert.equal(await page.locator(`footer a[href="${path}"]`).count(), 1, `Approved policy ${path} must have one footer link on ${route}.`);
+      }
     }
     await context.close();
     console.log(`[QA] ${routes.length} public pages at ${viewport.width}px, layout, canonical, sitemap, metadata and local images verified.`);
@@ -155,6 +164,16 @@ async function publicChecks() {
   await visit(page, '/book/');
   assert.ok(await page.locator('a[href^="https://cal.com/"]').count(), 'Calendar fallback link is missing.');
   assert.ok(await page.locator('a[href="/contact/#contact"]').count(), 'Booking contact fallback is missing.');
+  if (!policyIsDraft) assert.ok(await page.locator('.booking-links a[href="/privacy-policy/"]').count(), 'Booking privacy notice missing.');
+  for (const [path, draft] of policyStates) {
+    if (draft) await visit(page, path, 404);
+    else {
+      await visit(page, path);
+      if (process.env.QA_APPROVED_POLICY_FIXTURE) assert.ok(await page.getByText('Synthetic approved QA legal copy.', { exact: true }).count(), 'Approved fixture policy body missing.');
+      assert.ok(await page.locator('.policy-details').getByText('Effective date').count(), 'Policy effective date missing.');
+      assert.ok(await page.locator('.policy-details a[href^="mailto:"]').count(), 'Policy contact missing.');
+    }
+  }
   await visit(page, '/qa-update-fixture/', 404);
   await context.close();
   console.log('[QA] Form registration, required fields, privacy rules, services selection, booking fallbacks and public draft denial passed.');
@@ -170,8 +189,29 @@ async function editorChecks() {
     if (/^http:\/\/(?:127\.0\.0\.1|localhost):/.test(request.url())) errors.push(request.url() + ' ' + request.failure()?.errorText);
   });
   const fixtureFile = resolve('src/content/site-pages/qa-update-fixture.json');
+  const privacyFile = resolve('src/content/site-pages/privacy-policy.json');
+  const legalSettingsFile = resolve('src/content/settings/site.json');
   const original = await readFile(fixtureFile, 'utf8');
+  const originalPrivacy = await readFile(privacyFile, 'utf8');
+  const originalLegalSettings = await readFile(legalSettingsFile, 'utf8');
   const title = 'QA saved title ' + Date.now();
+  async function waitForSavedDocument(file, matches) {
+    const deadline = Date.now() + 30_000;
+    let pendingRead;
+    for (;;) {
+      let data;
+      try {
+        data = JSON.parse(await readFile(file, 'utf8'));
+        pendingRead = undefined;
+      } catch (error) {
+        if (!(error instanceof SyntaxError) && error?.code !== 'ENOENT') throw error;
+        pendingRead = error;
+      }
+      if (data && matches(data)) return data;
+      if (Date.now() >= deadline) throw new Error('TinaCMS did not persist the expected disposable document: ' + file, { cause: pendingRead });
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+  }
   try {
     await visit(page, '/_cms/pages/qa-update-fixture?standalone');
     assert.equal(await page.title(), 'QA update fixture | DALAYON');
@@ -189,10 +229,109 @@ async function editorChecks() {
     assert.ok((await page.locator('#tina-iframe').boundingBox()).width <= 430, 'Mobile TinaCMS preview did not resize.');
     await page.locator('[data-dalayon-preview-modes]').getByRole('button', { name: 'Desktop', exact: true }).click();
 
+    const policiesHash = '#/~/_cms/policies';
+    const policiesLink = page.locator(`a[href="${policiesHash}"]:visible`).first();
+    if (!(await policiesLink.isVisible())) await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    await policiesLink.waitFor({ state: 'visible' });
+    assert.ok(await policiesLink.evaluate(link => Boolean(link.closest('li')?.previousElementSibling?.querySelector('a[data-dalayon-editor-collection="siteSettings"]'))),
+      'Policies must be next to Global Settings in the main menu.');
+    await policiesLink.click();
+    const waitForPolicies = async () => {
+      await page.waitForFunction(target => location.hash.split('?')[0] === target, policiesHash);
+      await frame.getByRole('heading', { name: 'Policies', exact: true }).waitFor({ state: 'visible' });
+      await page.locator('nav[data-dalayon-global-tool-navigation]:visible').locator(`a[aria-current="page"][href="${policiesHash}"]`).waitFor({ state: 'visible' });
+    };
+    await waitForPolicies();
+    const policyEntries = frame.locator('article.policy');
+    assert.equal(await policyEntries.count(), 2, 'The dedicated policy list must contain exactly the two existing documents.');
+    const policyRoutes = [['Privacy Policy', '/_cms/pages/privacy-policy'], ['Terms & Conditions', '/_cms/pages/terms']];
+    for (const [label, route] of policyRoutes) {
+      const card = policyEntries.filter({ has: frame.getByRole('heading', { name: label, exact: true }) });
+      await card.getByText('Draft', { exact: true }).waitFor({ state: 'visible' });
+      await card.getByText('Required', { exact: true }).waitFor({ state: 'visible' });
+      assert.equal(await card.getByRole('link', { name: `Edit ${label}` }).getAttribute('href'), `/admin/index.html#/~${route}`);
+      await card.locator('summary').click();
+      assert.ok((await card.locator('details ul').innerText()).includes('Confirm'), `${label} missing shared legal review issues.`);
+      await card.locator('summary').click();
+      const [preview] = await Promise.all([page.waitForEvent('popup'), card.getByRole('link', { name: `Preview ${label}` }).click()]);
+      await preview.locator('[data-standalone-preview]').waitFor({ state: 'visible' });
+      assert.equal(new URL(preview.url()).pathname, route);
+      await preview.getByRole('heading', { name: label, exact: true }).first().waitFor({ state: 'visible' });
+      await preview.close();
+    }
+    await frame.getByRole('link', { name: 'Refresh status' }).click();
+    await waitForPolicies();
+    await frame.getByRole('link', { name: 'Edit Privacy Policy' }).click();
+    await page.waitForFunction(() => location.hash.split('?')[0] === '#/~/_cms/pages/privacy-policy');
+    const policySettings = page.getByRole('button', { name: 'Page settings', exact: true });
+    await policySettings.waitFor({ state: 'visible' });
+    if ((await policySettings.getAttribute('aria-expanded')) !== 'true') await policySettings.click();
+    await page.getByRole('group', { name: 'Policy information', exact: true }).waitFor({ state: 'visible' });
+    await page.getByLabel('Effective date', { exact: true }).waitFor({ state: 'visible' });
+    await page.getByLabel('Last reviewed date', { exact: true }).waitFor({ state: 'visible' });
+    const testEffectiveDate = '2026-08-10';
+    await page.getByLabel('Effective date', { exact: true }).fill(testEffectiveDate);
+    const savePolicy = page.getByRole('button', { name: /^Save(?: page)?$/i }).first();
+    await savePolicy.click();
+    const savedPolicy = await waitForSavedDocument(privacyFile, data => data.policy?.effectiveDate === testEffectiveDate);
+    assert.equal(savedPolicy.draft, true, 'Editing policy metadata must preserve its draft state.');
+    if (!(await policiesLink.isVisible())) await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    await policiesLink.click();
+    await waitForPolicies();
+    const dateText = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(testEffectiveDate + 'T00:00:00Z'));
+    await policyEntries.filter({ has: frame.getByRole('heading', { name: 'Privacy Policy', exact: true }) }).getByText(dateText, { exact: true }).waitFor({ state: 'visible' });
+    await frame.getByRole('link', { name: 'Manage details' }).click();
+    await page.waitForFunction(() => location.hash === '#/~/_cms/settings?group=legal');
+    await page.getByLabel('Registered company or legal entity name', { exact: true }).waitFor({ state: 'visible' });
+    await page.getByLabel('Privacy contact email', { exact: true }).waitFor({ state: 'visible' });
+    await page.getByLabel('Legal contact email', { exact: true }).waitFor({ state: 'visible' });
+    const testCompanyName = 'QA Legal Settings Fixture';
+    await page.getByLabel('Registered company or legal entity name', { exact: true }).fill(testCompanyName);
+    await page.getByRole('button', { name: /^Save(?: settings)?$/i }).first().click();
+    await waitForSavedDocument(legalSettingsFile, data => data.legal?.companyName === testCompanyName);
+    await page.getByRole('button', { name: 'Policies', exact: true }).click();
+    await waitForPolicies();
+    await frame.locator('.legal-fields > div').filter({ hasText: 'Registered company name' }).getByText('Entered', { exact: true }).waitFor({ state: 'visible' });
+    assert.equal(await frame.getByText('Draft', { exact: true }).count(), 2, 'Saving shared legal information prematurely changed policy readiness.');
+    const mobileHub = await context.newPage();
+    await mobileHub.setViewportSize({ width: 390, height: 844 });
+    await visit(mobileHub, '/_cms/policies');
+    assert.ok(await mobileHub.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Policies dashboard scrolls horizontally at mobile width.');
+    await mobileHub.getByRole('link', { name: 'Edit Privacy Policy' }).waitFor({ state: 'visible' });
+    await mobileHub.getByRole('link', { name: 'Manage details' }).waitFor({ state: 'visible' });
+    await mobileHub.close();
+    console.log('[QA] Policies hub navigation, draft statuses, private previews, native policy and legal settings, and responsive dashboard verified.');
+
+    // Fixed policy documents retain their canonical URLs in the generic Pages collection and native Admin routes.
+    await page.evaluate(() => { location.hash = '#/collections/sitePage/~'; });
+    const normalPageActions = page.getByRole('button', { name: 'Actions for QA update fixture', exact: true });
+    await normalPageActions.waitFor({ state: 'visible' });
+    assert.equal(await normalPageActions.isDisabled(), false, 'Normal page actions were disabled by policy protection.');
+    for (const [label] of policyRoutes) {
+      assert.equal(await page.getByRole('button', { name: `Actions for ${label}`, exact: true }).isDisabled(), true,
+        `${label} can be renamed or deleted via generic page actions.`);
+    }
+    for (const [duplicate, route] of [['#/collections/duplicate/sitePage/~/privacy-policy', '/_cms/pages/privacy-policy'], ['#/collections/duplicate/sitePage/terms', '/_cms/pages/terms']]) {
+      await page.evaluate(hash => { location.hash = hash; }, duplicate);
+      await page.waitForFunction(expected => location.hash.split('?')[0] === '#/~' + expected, route);
+      await frame.locator('main').first().waitFor();
+    }
+    await page.evaluate(() => { location.hash = '#/collections/edit/sitePage/~/privacy-policy'; });
+    await page.getByLabel('Effective date', { exact: true }).waitFor({ state: 'visible' });
+    await page.evaluate(() => { location.hash = '#/collections/edit/sitePage/~/qa-update-fixture'; });
+    await page.getByRole('button', { name: /^Save(?: page)?$/i }).first().waitFor({ state: 'visible' });
+    await page.getByLabel('Effective date', { exact: true }).waitFor({ state: 'hidden' });
+    await visit(page, '/admin/index.html#/~/_cms/policies');
+    await waitForPolicies();
+    console.log('[QA] Fixed policy document actions and native Admin metadata verified.');
+
     // System Updates is a main menu utility with its own navigation, separate from the integration Apps.
     const apps = [['website-activity', 'Inquiries'], ['klaviyo', 'Klaviyo'], ['netlify-forms', 'Netlify Forms'], ['bookings', 'Bookings']];
     const systemHash = '#/~/_cms/system-updates';
     const initialLink = page.locator(`a[href="${systemHash}"]:visible`).first();
+    // Return to an editable page to verify the main navigation placement of System Updates.
+    await page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Global Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Policies', exact: true }).waitFor({ state: 'visible' });
     if (!(await initialLink.isVisible())) await page.getByRole('button', { name: 'Open navigation menu' }).click();
     await initialLink.waitFor({ state: 'visible' });
     assert.equal(await initialLink.evaluate(link => link.closest('li')?.previousElementSibling?.getAttribute('data-dalayon-menu-group')), 'system',
@@ -243,6 +382,7 @@ async function editorChecks() {
     const settings = page.getByRole('button', { name: 'Page settings', exact: true });
     await settings.waitFor({ state: 'visible' });
     if ((await settings.getAttribute('aria-expanded')) !== 'true') await settings.click();
+    assert.equal(await page.getByRole('group', { name: 'Policy information', exact: true }).count(), 0, 'Policy dates appeared on a non-policy page.');
     const field = page.getByRole('textbox', { name: 'Page title', exact: true });
     await field.waitFor({ state: 'visible' });
     await field.fill(title);
@@ -279,6 +419,8 @@ async function editorChecks() {
     throw error;
   } finally {
     await writeFile(fixtureFile, original);
+    await writeFile(privacyFile, originalPrivacy);
+    await writeFile(legalSettingsFile, originalLegalSettings);
     await context.close();
   }
 }

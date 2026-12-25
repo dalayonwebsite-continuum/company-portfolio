@@ -35,6 +35,30 @@ const buttonFields: TinaField[] = [
   { type: 'string', name: 'radius', label: 'Corner radius', options: options(siteStyleOptions.buttonRadius) },
 ];
 
+function legalContactField(name: 'privacyContact' | 'legalContact', label: string): TinaField {
+  return {
+    type: 'string', name, label,
+    description: 'Enter the confirmed official email address for these requests.',
+    ui: {
+      validate: (value: unknown) => typeof value !== 'string' || !value.trim() || isInquiryEmail(value.trim())
+        ? undefined
+        : 'Enter a valid email address.',
+    },
+  };
+}
+
+const legalInformationField: TinaField = {
+  type: 'object', name: 'legal', label: 'Legal information',
+  description: 'Confirm the legal entity and contact details used in the website policies. Leave unconfirmed details blank.',
+  fields: [
+    { type: 'string', name: 'companyName', label: 'Registered company or legal entity name' },
+    { type: 'string', name: 'registeredAddress', label: 'Registered or official business address', ui: { component: 'textarea' } },
+    legalContactField('privacyContact', 'Privacy contact email'),
+    legalContactField('legalContact', 'Legal contact email'),
+    { type: 'string', name: 'jurisdiction', label: 'Applicable jurisdiction', description: 'Enter the confirmed governing jurisdiction for the website terms.' },
+  ],
+};
+
 export const settingsCollection: Collection = {
   name: 'siteSettings',
   label: 'Global Settings',
@@ -64,6 +88,7 @@ export const settingsCollection: Collection = {
       ],
     },
     globalSeoField,
+    legalInformationField,
     articleCategoryManagementField,
     {
       type: 'object',

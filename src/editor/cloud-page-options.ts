@@ -2,6 +2,7 @@ import client from '../../tina/__generated__/client';
 import { visibleArticleCategory } from '../lib/article-categories';
 import { homeDocument, publishedPath, templatePreviewPath, type EditorialCollection, type EditorPage } from '../lib/editor-pages';
 import { getPublishedAnchors, hasTemplateContent } from '../lib/publish-readiness';
+import { getPolicyDefinition, getPolicyLegalIssues, getPolicyReviewIssues, isPolicyReady } from '../lib/policies';
 import { getSiteSettings } from './data';
 
 type CloudDocument = {
@@ -51,13 +52,24 @@ export async function getCloudPageOptions(collection: EditorialCollection | null
     removed: siteSettings.removedArticleCategories,
   };
 
+  const policyDocument = (entry: CloudDocument) => ({
+    ...(entry._values && typeof entry._values === 'object' ? entry._values : {}),
+    draft: entry.draft,
+  });
+  const isPublished = (entry: CloudDocument) => getPolicyDefinition(entry._sys.path)
+    ? isPolicyReady(policyDocument(entry), siteSettings.legal, entry._sys.path)
+    : entry.draft === false;
   const publishedPaths = new Set(['/', ...groups.flatMap(({ name, documents }) => documents
-    .filter((entry) => entry.draft === false).map((entry) => publishedPath(name, entry._sys.relativePath)))]);
+    .filter(isPublished).map((entry) => publishedPath(name, entry._sys.relativePath)))]);
   const documents = groups.flatMap(({ name, documents }): EditorPage[] => documents.flatMap((entry) => {
     const path = entry._sys.path;
     const url = templatePreviewPath(path);
     return url ? [{ name: entry.title, path, url, hideTitle: entry.hideTitle,
-      publishedUrl: entry.draft === false ? publishedPath(name, entry._sys.relativePath) : undefined,
+      publishedUrl: isPublished(entry) ? publishedPath(name, entry._sys.relativePath) : undefined,
+      ...(getPolicyDefinition(path) && {
+        policyLegalIssues: getPolicyLegalIssues(siteSettings.legal, path),
+        policyReviewIssues: getPolicyReviewIssues(policyDocument(entry), siteSettings.legal, path),
+      }),
       showInNavigation: entry.showInNavigation ?? undefined,
       hasContent: name === 'sitePage' ? hasTemplateContent(entry._values) : undefined,
       anchors: anchors && entry._values ? getPublishedAnchors(entry._values, publishedPath(name, entry._sys.relativePath), publishedPaths) : undefined,

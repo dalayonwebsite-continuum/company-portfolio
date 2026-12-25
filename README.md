@@ -80,7 +80,7 @@ Press **Ctrl+Z** to undo and **Ctrl+Y** to redo builder edits from the preview o
 
 The **Preview inspector** is on by default. Click an outlined section or block to open its settings. Use the pointer icon beside **Desktop / Mobile** or press **Ctrl+Shift+I** to turn the inspector off and try links and controls in the preview.
 
-The main menu groups Homepage under **Main page**, Pages, Case studies, and Blogs under **Pages**, and Header, Footer, and Global Settings under **Global**. The **Site** menu holds the Media Manager. Use **Search** in the Pages, Case studies, or Blogs collection to find documents.
+The main menu groups Homepage under **Main page**, Pages, Case studies, and Blogs under **Pages**, and Header, Footer, Global Settings, and Policies under **Global**. The **Site** menu holds the Media Manager. Use **Search** in the Pages, Case studies, or Blogs collection to find documents.
 
 ## Edit a page template
 
@@ -184,7 +184,7 @@ Open **Header** or **Footer** from a page preview to edit the group across the s
 
 In regular link fields, enter `#` to jump to the top of the current page. Use an anchor such as `#contact` to jump to a section with that ID on the same page. Use `/#contact` to reach the homepage contact form from another page.
 
-Under **Footer → Main footer**, edit **Brand**, **Explore**, and **Contact**, or add another Menu or Text block. Brand uses the logo or site name from Global Settings. Contact uses its own link or email, then the default inquiry email. Under **Policies and links**, edit the copyright notice and policy links. The copyright notice defaults to the current year and site name. The public footer shows Contact and link blocks once they have usable destinations.
+Under **Footer → Main footer**, edit **Brand**, **Explore**, and **Contact**, or add another Menu or Text block. Brand uses the logo or site name from Global Settings. Contact uses its own link or email, then the default inquiry email. Under **Policies and links**, edit the copyright notice and any additional footer links. The copyright notice defaults to the current year and site name. The public footer shows Contact and link blocks once they have usable destinations. The Privacy Policy and Terms & Conditions links are managed automatically from **Policies**.
 
 To connect DALAYON’s accounts, expand **Footer → Policies and links → Social media links → Profiles** and choose **Add profile**. Paste the full HTTPS profile URL or save `#` as a placeholder until the URL is ready. For a placeholder, enter a platform name such as `Instagram` or `Facebook` in **Link label** to show its dimmed icon in the visual editor. Other labels use a generic link icon. The public footer hides placeholders. Recognized profile URLs supply the link label automatically, and you can customize it in **Link label**. Drag to change the order and use **Hide on site** to keep a profile off the website. Check the desktop and mobile previews, then choose **Save footer**. Complete, visible profiles appear in the shared footer after deployment. **Publish readiness** flags incomplete profiles and invalid URLs.
 
@@ -195,6 +195,26 @@ In **Header → Announcement bar**, add and reorder messages and give them optio
 Enable **Preview only** for internal notices that should appear in local development and TinaCMS previews. For a public announcement, add approved copy and turn off **Preview only** before saving the header.
 
 The header lists your links first, followed by published pages opted into **Show in main navigation**. The outline marks those pages **Automatic**. Choose **Add to list** to edit the link or reorder it, then save the Header group. To remove an automatic link, turn off **Show in main navigation** for that page. Links to draft or missing site pages stay hidden. Set the default inquiry email under **Global Settings → Contact**. The Contact form section can show a direct email link beneath the form. Its own email takes precedence over the global inquiry email.
+
+## Manage website policies
+
+Open **Global → Policies** in TinaCMS, or use **Global Settings → Policies**. This is a global website setting. The Apps area manages integrations. The policy overview lists the two required written policies and their saved status, review items, dates, and fixed public URLs.
+
+| Policy | Public URL | Saved editor preview |
+| --- | --- | --- |
+| Privacy Policy | `/privacy-policy/` | `/_cms/pages/privacy-policy?standalone` |
+| Terms & Conditions | `/terms/` | `/_cms/pages/terms?standalone` |
+
+The policies use the existing visual page editor and have fixed document names and routes. Manage their text through **Edit policy**, using the section and rich-text controls. Keep the document on **Draft** while reviewing it.
+
+1. Under **Legal and contact information**, click **Manage details**. In **Global Settings → Legal information**, enter the confirmed registered company or legal entity name, official business address, privacy contact email, legal contact email, and applicable jurisdiction. Save the settings. These details appear automatically on the policies and can be maintained in one place.
+2. Open **Edit policy** for each document. Complete the written policy, resolve all owner-review placeholders and internal drafting notes, and review the policy against DALAYON's actual services, data practices, and approved business information. In **Page settings → Policy information**, enter the confirmed **Effective date** and **Last reviewed date**. Save the page.
+3. Check **Publish readiness** in the page editor and the review items in the Policies overview. Use the overview's **Preview** button or the editor's **Open saved preview** to inspect the saved document. Use the Desktop and Mobile preview controls to review layout, readable text, section links, and contact links. Click **Refresh status** on the overview after saving.
+4. Once the site owner has approved the final legal wording, details and dates, set **Content visibility** to **Ready to publish** and save. The policy overview shows **Draft** for work in progress, **Needs review** if an approval toggle has been set but review items remain, or **Ready to publish** when the policy also passes the required checks. Leave unapproved policies on **Draft**.
+
+The policy dates, applicable contact, legal entity, address, and jurisdiction are displayed automatically on each policy. The public build includes a policy route only when the document is marked **Ready to publish** and its required legal information, dates and written body pass the review checks. The shared footer adds the available policy links automatically and suppresses duplicate links. Contact, booking and newsletter signup sections automatically link to the available Privacy Policy. Draft policies remain available in the editor preview for review.
+
+To review locally, start `npm run dev` as described under [Run the site and visual editor](#run-the-site-and-visual-editor), open the local visual editor, and select **Policies**. For hosted review, open TinaCMS on the owner-approved private Netlify preview, sign in, and use the same Policies workflow. An online save writes to GitHub and can initiate a Netlify build. Saving a policy or making it ready in TinaCMS does not publish the website. The site owner must review the matching **Ready** build in Netlify and authorize publication separately.
 
 ## Create standalone pages
 

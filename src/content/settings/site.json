@@ -5,6 +5,13 @@
   "seo": {
     "description": "DALAYON builds and improves Shopify storefronts and provides ongoing technical support for ecommerce teams."
   },
+  "legal": {
+    "companyName": "",
+    "registeredAddress": "",
+    "privacyContact": "",
+    "legalContact": "",
+    "jurisdiction": ""
+  },
   "theme": {
     "defaultMode": "light",
     "showToggle": true

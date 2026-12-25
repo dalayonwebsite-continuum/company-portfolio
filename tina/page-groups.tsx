@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { FieldMeta, FieldsBuilder, Input, Select, useCMS, type AnyField, type FieldRenderProps, type Form, type TinaCMS } from 'tinacms';
-import { contentPath, footerDocument, headerDocument, homeDocument, settingsDocument, templatePreviewPath } from '../src/lib/editor-pages';
+import { contentPath, footerDocument, headerDocument, homeDocument, policiesEditorRoute, settingsDocument, templatePreviewPath } from '../src/lib/editor-pages';
 import { getHeroImagePosition } from '../src/lib/page-sections';
 import { normalizeSectionPadding, sectionMarginMax, sectionMarginNames, sectionPaddingMax, sectionPaddingNames, sectionTypographyNames } from '../src/lib/section-layout';
 import { sectionImagePath } from '../src/lib/section-media';
@@ -22,7 +22,7 @@ const pageGroupIslands = {
   Footer: ['footer-group'],
 };
 const globalSettingsIcons: Partial<Record<string, OutlineIconName>> = {
-  brand: 'image', seo: 'document', removedArticleCategories: 'article', breadcrumbs: 'link', colors: 'icon',
+  brand: 'image', seo: 'document', legal: 'document', removedArticleCategories: 'article', breadcrumbs: 'link', colors: 'icon',
   typography: 'text', layout: 'rows', buttons: 'button', navigation: 'mail',
 };
 
@@ -78,6 +78,7 @@ function usePreviewHover(forms: { tinaForm: Form }[]) {
 type GroupDraft = { values?: Record<string, unknown> };
 let previewState: {
   route: string; drafts: Map<string, GroupDraft>; disclosures: Map<string, boolean>; outlineScroll: number;
+  initialSettingsGroupApplied?: boolean;
 } | undefined;
 let lastOutlinePage: string | undefined;
 
@@ -371,6 +372,15 @@ function GlobalSettingsControls({ tinaForm }: { tinaForm: Form }) {
     cms.dispatch({ type: 'forms:set-active-field-name', value: { formId: form.id, fieldName: field } });
   };
 
+  useEffect(() => {
+    if (state.initialSettingsGroupApplied || activeFormId !== tinaForm.id) return;
+    state.initialSettingsGroupApplied = true;
+    const requested = new URLSearchParams(state.route.split('?')[1]).get('group');
+    if (requested === 'legal') {
+      cms.dispatch({ type: 'forms:set-active-field-name', value: { formId: tinaForm.id, fieldName: 'legal' } });
+    }
+  }, [activeFormId, cms, state, tinaForm.id]);
+
   useLayoutEffect(() => {
     if (slot?.isConnected && content.current?.parentElement === slot) {
       revealEditorOutline(state.route, content.current, activeFormId, true);
@@ -393,6 +403,12 @@ function GlobalSettingsControls({ tinaForm }: { tinaForm: Form }) {
                   </button>
                 </li>
               ))}
+              <li className="dalayon-outline-row">
+                <button type="button" className="dalayon-outline-edit" onClick={() => navigateEditorPage({ url: policiesEditorRoute })}>
+                  <OutlineIcon name="document" />
+                  <span>Policies</span>
+                </button>
+              </li>
             </ul>
           </div>
         </nav>

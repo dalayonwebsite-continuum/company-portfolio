@@ -11,9 +11,18 @@ type SiteBrand = {
   favicon?: string | null;
 };
 
+export type PolicyLegalSettings = {
+  companyName?: string | null;
+  registeredAddress?: string | null;
+  privacyContact?: string | null;
+  legalContact?: string | null;
+  jurisdiction?: string | null;
+};
+
 export type SiteSettings = SiteAppearance & {
   brand?: SiteBrand | null;
   seo?: SeoDefaults | null;
+  legal?: PolicyLegalSettings | null;
   theme?: { defaultMode?: string | null; showToggle?: boolean | null } | null;
   breadcrumbs?: { show?: boolean | null; position?: string | null } | null;
   navigation?: { inquiryEmail?: string | null } | null;

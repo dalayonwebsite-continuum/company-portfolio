@@ -1,0 +1,45 @@
+---
+import { getPolicyDefinition } from '../lib/policies';
+import { siteSettings, type SiteSettings } from '../lib/site-settings';
+
+interface Props {
+  id?: string;
+  data: unknown;
+  settings?: SiteSettings;
+}
+
+const { id, data, settings = siteSettings } = Astro.props;
+const definition = getPolicyDefinition(id);
+const legal = settings.legal;
+const contact = definition && legal?.[definition.contactField];
+const dates = (data as { policy?: { effectiveDate?: string | null; lastReviewedDate?: string | null } | null })?.policy;
+function dateLabel(date?: string | null) {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;
+  const value = new Date(date + 'T00:00:00Z');
+  if (!Number.isFinite(value.getTime())) return undefined;
+  return new Intl.DateTimeFormat('en-PH', { dateStyle: 'long', timeZone: 'UTC' }).format(value);
+}
+---
+
+{definition && (
+  <section class="section policy-details" aria-label="Policy information">
+    <dl>
+      {dateLabel(dates?.effectiveDate) && <div><dt>Effective date</dt><dd>{dateLabel(dates?.effectiveDate)}</dd></div>}
+      {dateLabel(dates?.lastReviewedDate) && <div><dt>Last reviewed</dt><dd>{dateLabel(dates?.lastReviewedDate)}</dd></div>}
+      {legal?.companyName && <div><dt>Registered company</dt><dd>{legal.companyName}</dd></div>}
+      {legal?.registeredAddress && <div><dt>Registered address</dt><dd>{legal.registeredAddress}</dd></div>}
+      {contact && <div><dt>{definition.id === 'terms' ? 'Legal contact' : 'Privacy contact'}</dt><dd><a href={'mailto:' + contact}>{contact}</a></dd></div>}
+      {legal?.jurisdiction && <div><dt>Jurisdiction</dt><dd>{legal.jurisdiction}</dd></div>}
+    </dl>
+  </section>
+)}
+
+<style>
+  .policy-details { max-width: 760px; margin-inline: auto; }
+  .policy-details:has(dl:empty) { display: none; }
+  dl { display: grid; gap: .6rem; margin: 0; }
+  dl div { display: grid; gap: .2rem; grid-template-columns: minmax(8rem, 1fr) 2fr; }
+  dt { font-weight: 600; }
+  dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+  @media (max-width: 520px) { dl div { grid-template-columns: 1fr; } }
+</style>

@@ -2,6 +2,7 @@ export const headerDocument = 'src/content/header/header.json';
 export const footerDocument = 'src/content/footer/footer.json';
 export const homeDocument = 'src/content/pages/home.json';
 export const settingsDocument = 'src/content/settings/site.json';
+export const policiesEditorRoute = '/_cms/policies';
 export const klaviyoEditorRoute = '/_cms/apps/klaviyo';
 export const netlifyFormsEditorRoute = '/_cms/apps/netlify-forms';
 export const bookingsEditorRoute = '/_cms/apps/bookings';
@@ -22,7 +23,8 @@ export const editorApps = [
   { id: 'bookingsApp', label: 'Bookings', url: bookingsEditorRoute },
 ] as const;
 export const systemUpdatesEditor = { id: 'systemUpdates', label: 'System Updates', url: systemUpdatesEditorRoute } as const;
-export const editorTools = [systemUpdatesEditor, ...editorApps] as const;
+export const policiesEditor = { id: 'policies', label: 'Policies', url: policiesEditorRoute } as const;
+export const editorTools = [policiesEditor, systemUpdatesEditor, ...editorApps] as const;
 
 export function activeEditorApp(hash: string) {
   const route = hash.slice(1).split(/[?#]/, 1)[0].replace(/\/$/, '');
@@ -86,4 +88,6 @@ export type EditorPage = {
   author?: string | null;
   date?: string;
   hideTitle?: boolean | null;
+  policyLegalIssues?: string[];
+  policyReviewIssues?: string[];
 };

@@ -5,7 +5,8 @@ import { blogPostPath, getBlogPosts } from '../lib/blogs';
 import { contentPath, homeDocument, templatePreviewPath, type EditorPage } from '../lib/editor-pages';
 import { getProjects, projectPath } from '../lib/projects';
 import { getPublishedAnchors, hasTemplateContent } from '../lib/publish-readiness';
-import { getSitePages } from '../lib/site-pages';
+import { getPolicyDefinition, getPolicyLegalIssues, getPolicyReviewIssues } from '../lib/policies';
+import { getSitePages, isPublishedSitePage } from '../lib/site-pages';
 import { siteSettings } from '../lib/site-settings';
 import { getCloudPageOptions } from './cloud-page-options';
 
@@ -30,14 +31,18 @@ export const GET: APIRoute = async ({ url }) => {
       removed: siteSettings.removedArticleCategories,
     } satisfies EditorArticleCategories, { headers });
   }
-  const publishedPaths = new Set(['/', ...pages.filter(({ data }) => !data.draft).map(({ id }) => '/' + id + '/'),
+  const publishedPaths = new Set(['/', ...pages.filter(({ id, data }) => isPublishedSitePage(id, data)).map(({ id }) => '/' + id + '/'),
     ...projects.filter(({ data }) => !data.draft).map(projectPath), ...posts.filter(({ data }) => !data.draft).map(blogPostPath)]);
   const entries: (Omit<EditorPage, 'path' | 'url'> & { path?: string })[] = [
     ...(!collection ? [{ name: 'Home', path: homeDocument, publishedUrl: '/', anchors: getPublishedAnchors(home, '/', publishedPaths) }] : []),
     ...pages.map((page) => ({
       name: page.data.title,
       path: 'src/content/site-pages/' + page.id + '.json',
-      publishedUrl: page.data.draft ? undefined : '/' + page.id + '/',
+      publishedUrl: isPublishedSitePage(page.id, page.data) ? '/' + page.id + '/' : undefined,
+      ...(getPolicyDefinition(page.id) && {
+        policyLegalIssues: getPolicyLegalIssues(siteSettings.legal, page.id),
+        policyReviewIssues: getPolicyReviewIssues(page.data, siteSettings.legal, page.id),
+      }),
       showInNavigation: page.data.showInNavigation,
       hideTitle: page.data.hideTitle,
       hasContent: hasTemplateContent(page.data),

@@ -70,15 +70,6 @@
               "hidden": true
             },
             {
-              "label": "Privacy Policy",
-              "href": "/privacy-policy/"
-            },
-            {
-              "label": "Terms & Conditions",
-              "href": "/terms/",
-              "hidden": true
-            },
-            {
               "label": "Sitemap",
               "href": "/sitemap/"
             }

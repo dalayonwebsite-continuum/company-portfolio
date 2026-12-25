@@ -3,14 +3,14 @@
   "draft": true,
   "showInNavigation": false,
   "seo": {
-    "description": "Draft privacy notice layout for DALAYON review."
+    "description": "Learn how DALAYON handles website enquiries, discovery calls, newsletter subscriptions and personal information."
   },
   "sections": [
     {
       "_template": "hero",
-      "eyebrow": "Privacy Policy\n",
-      "heading": "Your information.  \n*Handled responsibly.*\n",
-      "body": "This draft outlines the information the website team needs to confirm for the privacy notice.\n",
+      "eyebrow": "Legal / Privacy\n",
+      "heading": "Privacy Policy\n",
+      "body": "This notice explains how DALAYON handles personal information when you visit the website, get in touch, book a discovery call or subscribe to our updates.\n",
       "layout": {
         "sectionWidth": "wide",
         "headingSize": "large",
@@ -25,7 +25,8 @@
       "colors": {
         "background": "brand",
         "text": "onBrand"
-      }
+      },
+      "supportingText": "Draft for approval. The effective date needs to be confirmed before publication.\n"
     },
     {
       "_template": "jumplinks",
@@ -34,39 +35,29 @@
       }
     },
     {
-      "_template": "multicolumn",
-      "heading": "Website enquiries\n",
-      "columns": [
+      "_template": "text",
+      "blocks": [
         {
-          "heading": "Information you share\n",
-          "body": "The Contact page asks for your full name, work email, Shopify store URL, and a message. Phone is optional. The homepage form asks for an email address and message, with optional name and phone.\n"
+          "_template": "heading",
+          "heading": "1. Who we are and what this notice covers\n"
         },
         {
-          "heading": "How an enquiry is handled\n",
-          "body": "DALAYON reviews the information you send to understand your request and respond. The team will confirm retention and access details for this notice.\n"
-        },
-        {
-          "heading": "Privacy contact\n",
-          "body": "The address for privacy questions and requests needs to be confirmed before publication.\n"
+          "_template": "text",
+          "text": "DALAYON is the public-facing name of Dalayon Continuum OPC, a Philippines-based business providing Shopify development, storefront optimization, and ongoing technical support for ecommerce teams. For the website activities described here, DALAYON determines how and why it handles the personal information it receives.\n\nThis notice covers visitors to this website, project enquiries and related conversations, discovery call requests, and website newsletter subscriptions. Where DALAYON handles information from a client’s Shopify store as part of a project, the client agreement and applicable data processing arrangements determine the respective responsibilities and instructions. For shoppers, refer to the relevant merchant’s privacy notice.\n\n**Owner review required:** The current registered company name, registered address, contracting entity and allocation of data protection responsibilities for client projects need to be confirmed before publication.\n"
         }
       ],
       "layout": {
-        "topSpacing": "custom",
-        "bottomSpacing": "custom",
-        "desktopColumns": "3",
-        "mobileColumns": "1",
-        "columnAlignment": "left",
-        "columnVerticalAlignment": "stretch",
-        "columnAppearance": "service",
-        "columnGap": 16,
-        "columnRowGap": 16,
-        "frame": "panel",
-        "sectionWidth": "wide",
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
         "textSize": "small",
         "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
         "topSpacingPixels": 24,
-        "bottomSpacingPixels": 24,
-        "buttonTextSize": "small"
+        "bottomSpacingPixels": 24
       }
     },
     {
@@ -74,11 +65,245 @@
       "blocks": [
         {
           "_template": "heading",
-          "heading": "Questions about a project inquiry\n"
+          "heading": "2. Personal information we collect\n"
         },
         {
           "_template": "text",
-          "text": "Use the contact page to get in touch about a project inquiry.\n"
+          "text": "- **Contact page:** Your full name, work email, Shopify store URL, and project message are required. A phone number is optional.\n- **Homepage or general enquiry forms:** Your email address and message are required. Name and phone number may be optional, depending on the form.\n- **Email conversations:** We process your correspondence, sender and recipient information, and relevant email details or attachments you choose to send.\n- **Discovery calls:** The Cal.com booking interface processes information you supply to request a meeting, including attendee contact details, selected time, time zone and booking details.\n- **Newsletter:** We collect your email address and process signup, confirmation, subscription and suppression status as relevant.\n- **Website operation:** Hosting and third-party services may process technical details such as IP addresses, access logs, browser or device information, and timestamps to provide their services.\n\nFor project enquiries, share enough information for us to understand the request. Keep passwords, API keys, payment card details, shopper personal information and other sensitive or confidential material out of public website forms. Share project access or sensitive material through an agreed secure channel when appropriate.\n\n**Owner review required:** The exact booking fields, provider log data and any optional technical or analytics collection need to be confirmed before publication.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "3. How and why information is used\n"
+        },
+        {
+          "_template": "text",
+          "text": "We use the information you provide to operate the website, understand and respond to enquiries, assess the work you are requesting, arrange discovery conversations, administer newsletter preferences and keep relevant business records. We may also process information for website security, fraud or spam prevention, service reliability and compliance with applicable law.\n\nUnder the Philippine [Data Privacy Act of 2012 (Republic Act No. 10173)](https://privacy.gov.ph/data-privacy-act/), the lawful grounds for handling personal information include consent, steps requested before entering an agreement, contractual necessity, compliance with legal obligations, and legitimate interests where the applicable conditions are met. The ground depends on the activity and the relationship involved.\n\nOur proposed processing approach is to use requested pre-contractual steps or contractual necessity where the enquiry or booking relates to an agreement with the individual, and appropriate legitimate interests where a business representative contacts us for relevant business communication. Security and operational processing may rely on legitimate interests after the appropriate assessment. Newsletter marketing is based on consent and email confirmation. Legal obligations apply where relevant.\n\n**Owner review required:** The lawful grounds for each activity, including any legitimate interest assessment, and the exact purposes of any optional tracking or automated processing need to be confirmed before publication.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "4. Project enquiries and meeting requests\n"
+        },
+        {
+          "_template": "text",
+          "text": "When you submit an enquiry, Netlify Forms receives the submitted information. DALAYON’s team can review enquiries through the restricted TinaCMS administration interface and communicate with you through the DALAYON Gmail mailbox. Linked replies and related conversation, read and filing information may be available within the administration interface. Certain administrative state and conversation previews may be stored in Netlify’s data storage.\n\nThe discovery call calendar is provided by Cal.com. The website offers a 30-minute meeting request. The team reviews the request and, following approval, a calendar invitation with Google Meet details may be sent. Information may also be used to maintain the agreed appointment, including rescheduling, cancellation or adding guests when requested.\n\nWe use enquiry and meeting data for the relevant request and related correspondence. Newsletter consent is handled separately.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "5. Newsletter and marketing preferences\n"
+        },
+        {
+          "_template": "text",
+          "text": "If you enter an email address in a newsletter signup form, the form is submitted through Netlify and the configured newsletter service is Klaviyo. The signup flow is configured for double opt-in. A confirmation request is sent when eligible, followed by newsletter membership once the confirmation is completed.\n\nSubscription and related preference information may be used to administer the mailing list, respect unsubscribe requests, prevent duplicate requests and record confirmation or suppression status. DALAYON may receive an internal notification when a subscription is confirmed. Newsletter preferences can be managed through the applicable unsubscribe mechanism or by contacting DALAYON.\n\n**Owner review required:** The final sender identity, unsubscribe mechanism, consent records, suppression retention and any email open or link tracking settings need to be confirmed before publication.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "6. Service providers and sharing\n"
+        },
+        {
+          "_template": "text",
+          "text": "Relevant information may be handled by the following providers and the authorized DALAYON team for the purposes explained in this notice.\n\n- **Netlify:** Website hosting, form submissions, server functions and associated operational data storage.\n- **Google (Gmail and meeting services):** Business correspondence, calendar communications and meeting invitations.\n- **Cal.com:** Scheduling, booking information and appointment management.\n- **Klaviyo:** Newsletter signup, confirmation, email delivery and subscription preferences.\n\nProviders receive information relevant to their services. Information may also be shared with professional advisers or competent authorities where necessary for a legitimate purpose or required by law. Client project information is handled according to the applicable agreement and processing instructions.\n\nSome service providers may operate or process information outside the Philippines. Processing arrangements vary by provider. The Data Privacy Act establishes accountability for data under a controller’s responsibility, including information transferred to a processor or another party within or outside the Philippines.\n\n**Owner review required:** Provider roles, contractual data protection arrangements, relevant recipients, processing countries, international transfer safeguards and any additional disclosures need to be confirmed before publication.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "7. Cookies, local storage and third-party features\n"
+        },
+        {
+          "_template": "text",
+          "text": "This website uses browser local storage to remember a visitor’s selected light or dark appearance when the theme switch is available. Embedded scheduling and hosting services may use cookies or similar browser technologies to deliver, protect or maintain their services. Their actual operation can depend on the visitor’s browser settings and the provider configuration.\n\nLinks to external services take you to sites operated by their respective providers, which maintain their own privacy information and browser settings. You can manage website storage and cookies through your browser. Changing these settings may affect certain features such as remembered preferences or the scheduling widget.\n\n**Owner review required:** The inventory of cookies, local storage, embedded service technologies, analytics and any required consent controls needs to be confirmed before publication.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "8. Retention, safeguards and responsible handling\n"
+        },
+        {
+          "_template": "text",
+          "text": "Personal information should be retained for the time reasonably needed to fulfill the stated purposes, meet applicable recordkeeping obligations, resolve matters or establish, exercise or defend legal claims. Enquiry submissions, related email and conversation records, booking information, newsletter preferences and technical or administrative records may have different retention needs.\n\nArchiving or moving an enquiry to a team mailbox folder may leave the original form submission or other related records stored elsewhere. Unsubscribe and suppression records may be needed to respect marketing choices and avoid renewed contact. Retention and removal should account for the relevant systems, including appropriate backups and provider controls.\n\nWe use access-controlled administration for enquiry, booking and newsletter records. Service credentials in the website configuration are managed on the server. The applicable security measures must be appropriate to the data, its purpose and the risks involved.\n\n**Owner review required:** The actual retention and deletion periods for each data category and provider, backup treatment, internal access responsibilities and security and incident handling procedures need to be confirmed before publication.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "9. Your privacy rights\n"
+        },
+        {
+          "_template": "text",
+          "text": "Subject to the conditions and exceptions in applicable law, the Philippine Data Privacy Act recognizes rights to receive information about processing, access personal information, request corrections, object to certain processing, request erasure or blocking in qualifying circumstances, withdraw consent where consent is the basis, and request data portability where applicable. The Act also provides for complaints and remedies, including claims for damages where applicable.\n\nTo make a request, contact the person responsible for privacy matters using the details at the end of this notice and describe the matter. Appropriate identity or authorization checks may be needed to protect the information of the person concerned. You may also raise concerns with the Philippine National Privacy Commission through its [complaint process](https://privacy.gov.ph/file-a-complaint-2/). See the [National Privacy Commission’s right to be informed guidance](https://privacy.gov.ph/the-right-to-be-informed/) for information about the rights and notice requirements.\n\n**Owner review required:** The responsible person, request intake address, request handling process and applicable response timelines need to be confirmed before publication.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "10. Updates to this notice and contact information\n"
+        },
+        {
+          "_template": "text",
+          "text": "This notice will describe the current website processing activities and show an effective date. Material changes to processing or this notice will be communicated as appropriate under applicable law.\n\nFor privacy questions or requests, use DALAYON’s approved privacy contact. General project enquiries may be sent through the website Contact page.\n\n**Owner review required:** The designated privacy contact, contact email, registered address, effective date, last review date and process for notifying material changes need to be confirmed before publication.\n"
+        }
+      ],
+      "layout": {
+        "frame": "default",
+        "direction": "vertical",
+        "alignment": "left",
+        "sectionWidth": "narrow",
+        "headingSize": "small",
+        "textSize": "small",
+        "contentGap": "regular",
+        "topSpacing": "custom",
+        "bottomSpacing": "custom",
+        "topSpacingPixels": 24,
+        "bottomSpacingPixels": 24
+      }
+    },
+    {
+      "_template": "text",
+      "blocks": [
+        {
+          "_template": "heading",
+          "heading": "General website enquiries\n"
+        },
+        {
+          "_template": "text",
+          "text": "Use the contact page for questions about DALAYON or a project enquiry. Use the privacy contact in this notice for privacy requests.\n"
         },
         {
           "_template": "button",

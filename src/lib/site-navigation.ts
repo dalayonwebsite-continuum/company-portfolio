@@ -1,11 +1,11 @@
 import { getProjects, projectPath } from './projects';
 import { blogPostPath, getBlogPosts } from './blogs';
-import { getSitePages } from './site-pages';
+import { getSitePages, isPublishedSitePage } from './site-pages';
 import { getAutomaticHeaderLinks, internalLinkPath, isExternalSiteLink, isSiteAnchor, type SiteLink, type SiteLinkList } from './site-links';
 
 export async function getPublishedNavigation() {
   const [pages, projects, posts] = await Promise.all([getSitePages(), getProjects(), getBlogPosts()]);
-  const publishedPages = pages.filter(({ data }) => !data.draft);
+  const publishedPages = pages.filter(({ id, data }) => isPublishedSitePage(id, data));
   const publishedPaths = new Set([
     '/',
     ...publishedPages.map(({ id }) => '/' + id + '/'),
