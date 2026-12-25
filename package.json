@@ -55,7 +55,7 @@
     "react-dom": "^19.3.1",
     "sirv": "^3.0.2",
     "tinacms": "^3.15.4",
-    "typescript": "^6.0.3"
+    "typescript": "^7.1.2"
   },
   "overrides": {
     "svgo": {
