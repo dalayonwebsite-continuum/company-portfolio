@@ -340,10 +340,11 @@ async function editorChecks() {
       await frame.locator('main').first().waitFor();
     }
     await page.evaluate(() => { location.hash = '#/collections/edit/sitePage/~/privacy-policy'; });
-    await page.getByLabel('Effective date', { exact: true }).waitFor({ state: 'visible' });
+    const visibleEffectiveDate = page.getByLabel('Effective date', { exact: true }).filter({ visible: true }).first();
+    await visibleEffectiveDate.waitFor({ state: 'visible' });
     await page.evaluate(() => { location.hash = '#/collections/edit/sitePage/~/qa-update-fixture'; });
     await page.getByRole('button', { name: /^Save(?: page)?$/i }).first().waitFor({ state: 'visible' });
-    await page.getByLabel('Effective date', { exact: true }).waitFor({ state: 'hidden' });
+    await visibleEffectiveDate.waitFor({ state: 'hidden' });
     await visit(page, '/admin/index.html#/~/_cms/policies');
     await waitForPolicies();
     console.log('[QA] Fixed policy document actions and native Admin metadata verified.');
@@ -404,8 +405,52 @@ async function editorChecks() {
     await mobileSystem.getByRole('heading', { name: 'TinaCMS v4 readiness', exact: true }).waitFor();
     await mobileSystem.getByRole('heading', { name: 'Update All', exact: true }).waitFor();
     assert.ok(await mobileSystem.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), 'System Updates dashboard scrolls horizontally on mobile.');
+
+    // Exercise both disabled styles without depending on registry or GitHub update availability.
+    // Use the rendered controls' classes and Astro scope attributes for the isolated test buttons.
+    const buttonStyles = await mobileSystem.evaluate(() => {
+      const snapshot = element => {
+        const { color, backgroundColor, borderColor, opacity, cursor } = getComputedStyle(element);
+        return { color, backgroundColor, borderColor, opacity, cursor };
+      };
+      return ['a.button.primary', 'a.button:not(.primary)'].map(selector => {
+        const enabled = document.querySelector(selector);
+        if (!enabled) throw new Error('Dashboard test control not found: ' + selector);
+        const disabled = document.createElement('button');
+        disabled.className = enabled.className;
+        for (const attribute of enabled.attributes) {
+          if (attribute.name.startsWith('data-astro-cid-')) disabled.setAttribute(attribute.name, attribute.value);
+        }
+        disabled.type = 'button';
+        disabled.disabled = true;
+        disabled.textContent = 'Disabled QA control';
+        enabled.after(disabled);
+        const result = { selector, disabled: snapshot(disabled), enabled: snapshot(enabled) };
+        disabled.remove();
+        return result;
+      });
+    });
+    const luminance = color => {
+      const channels = color.match(/[\d.]+/g).map(Number);
+      assert.equal(channels[3] ?? 1, 1, 'Dashboard button colors must be opaque.');
+      const [red, green, blue] = channels.slice(0, 3).map(channel => {
+        const normalized = channel / 255;
+        return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    for (const { selector, disabled, enabled } of buttonStyles) {
+      const light = luminance(disabled.backgroundColor);
+      const dark = luminance(disabled.color);
+      const ratio = (Math.max(light, dark) + 0.05) / (Math.min(light, dark) + 0.05);
+      assert.ok(ratio >= 4.5, 'Disabled ' + selector + ' label has insufficient contrast: ' + ratio.toFixed(2) + ':1.');
+      assert.equal(disabled.opacity, '1', 'Disabled button labels must not be faded.');
+      assert.equal(disabled.cursor, 'not-allowed', 'Disabled controls must retain their unavailable cursor.');
+      assert.notDeepEqual([disabled.color, disabled.backgroundColor, disabled.borderColor], [enabled.color, enabled.backgroundColor, enabled.borderColor],
+        'Disabled dashboard controls must look distinct from enabled controls.');
+    }
     await mobileSystem.close();
-    console.log('[QA] TinaCMS v4 readiness, Update All controls, guarded approval and mobile dashboard verified.');
+    console.log('[QA] TinaCMS v4 readiness, Update All controls, guarded approval, disabled button contrast and mobile dashboard verified.');
 
     // Tina's collection menu can remain mounted during transitions. Use the dedicated visible tool navigation.
     for (let cycle = 0; cycle < 2; cycle++) {
