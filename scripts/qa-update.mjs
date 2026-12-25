@@ -190,7 +190,7 @@ try {
   const editor = start('isolated Astro visual editor', astro, ['dev', '--config', 'astro.editor.config.mjs',
     '--host', '127.0.0.1', '--port', String(devPort)]);
   await waitFor(editor, `${devOrigin}/admin/index.html`);
-  run('TinaCMS editor, draft preview, apps and disposable save', 'scripts/qa-browser.mjs', ['editor', devOrigin, String(devGraphqlPort)]);
+  run('TinaCMS editor, draft preview, apps, System Updates and disposable save', 'scripts/qa-browser.mjs', ['editor', devOrigin, String(devGraphqlPort)]);
   await stop(editor.child);
   await stop(tinaDev.child);
   console.log('\n[QA] All compatibility checks complete. Actual DALAYON content, credentials and deployment remain outside this fixture.');

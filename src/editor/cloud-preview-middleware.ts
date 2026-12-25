@@ -1,6 +1,6 @@
 import { defineMiddleware } from 'astro:middleware';
 import { canPreview, previewCookie } from './cloud-preview-auth';
-import { systemUpdatesEditorRoute } from '../lib/editor-pages';
+import { legacySystemUpdatesEditorRoute, systemUpdatesEditorRoute } from '../lib/editor-pages';
 import { isUpdatePreview } from '../lib/update-preview';
 
 export const onRequest = defineMiddleware(async ({ url, cookies }, next) => {
@@ -13,7 +13,7 @@ export const onRequest = defineMiddleware(async ({ url, cookies }, next) => {
   }
   // Staging validates the editor and site while production integration actions stay isolated.
   const appPath = url.pathname.replace(/\/$/, '');
-  const integrationRoute = appPath.startsWith('/_cms/apps/') && appPath !== systemUpdatesEditorRoute;
+  const integrationRoute = appPath.startsWith('/_cms/apps/') && appPath !== legacySystemUpdatesEditorRoute;
   if (isUpdatePreview && (integrationRoute || appPath === '/_cms/project-folders')) {
     headers.set('Content-Security-Policy', "frame-ancestors 'self'");
     if (!/^\/_cms\/apps\/[^/]+$/.test(appPath)) return new Response(null, { status: 403, headers });
