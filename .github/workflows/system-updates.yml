@@ -66,7 +66,7 @@ jobs:
 
       - name: Test the staging policy
         id: stage_tests
-        run: node --test scripts/stage-system-update.test.mjs
+        run: node --test scripts/stage-system-update.test.mjs scripts/prepare-tinacms-v4.test.mjs
 
       - name: Evaluate production and development advisories
         id: audit

@@ -2,50 +2,18 @@ import {
   compareStableVersions, gitCommit, stableVersion, systemUpdateBranch, systemUpdatePackages,
   systemUpdatePreview, systemUpdateRepository, systemUpdateWorkflow, type SystemUpdateBuild,
 } from '../lib/system-updates';
+import { Buffer } from 'node:buffer';
+import {
+  evaluateTinaV4ReleaseStatus, isTinaV4Stable, readSystemUpdateJson, tinaV4CorePackages, tinaV4RegistryUrl,
+  type V4RegistryResult, type V4ReleaseStatus, type V4Release,
+} from '../lib/tinacms-v4';
 
 const githubApi = `https://api.github.com/repos/${systemUpdateRepository}`;
 const github = `https://github.com/${systemUpdateRepository}`;
-const maxResponseBytes = 2_000_000;
 export const systemUpdateCacheMinutes = 5;
 
-type JsonResult = { state: 'ok'; data: unknown } | { state: 'missing' | 'unavailable' };
+type JsonResult = V4RegistryResult;
 type Reader = (url: string) => Promise<JsonResult>;
-
-async function readJson(url: string, fetcher: typeof fetch): Promise<JsonResult> {
-  try {
-    const response = await fetcher(url, {
-      headers: { Accept: 'application/json', 'User-Agent': 'DALAYON-System-Updates' },
-      signal: AbortSignal.timeout(5_000), redirect: 'error',
-    });
-    if (response.status === 404) return { state: 'missing' };
-    if (!response.ok || !response.body) return { state: 'unavailable' };
-    if (Number(response.headers.get('Content-Length')) > maxResponseBytes) {
-      await response.body.cancel();
-      return { state: 'unavailable' };
-    }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let bytes = 0;
-    let body = '';
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        bytes += value.byteLength;
-        if (bytes > maxResponseBytes) {
-          await reader.cancel();
-          return { state: 'unavailable' };
-        }
-        body += decoder.decode(value, { stream: true });
-      }
-      return { state: 'ok', data: JSON.parse(body + decoder.decode()) };
-    } finally {
-      reader.releaseLock();
-    }
-  } catch {
-    return { state: 'unavailable' };
-  }
-}
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -131,6 +99,11 @@ function qaStatus(runs: JsonResult, sha: string, branch: string, pull?: { number
 export type UpdateRequest = {
   number: number; title: string; state: 'open' | 'closed' | 'merged'; url: string;
   sha: string; branch: string; stageEligible: boolean; updatedAt?: string; qa?: QaStatus;
+  candidateType?: 'tinacms-v4';
+  migrationEligible?: boolean;
+  migrationRelease?: V4Release;
+  migrationReason?: string;
+  requiresMigrationReview?: boolean;
 };
 
 function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string): { state: 'available' | 'unavailable'; requests: UpdateRequest[] } {
@@ -141,14 +114,20 @@ function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string):
     const number = integer(pull.number);
     const sha = gitCommit(head.sha);
     const branch = typeof head.ref === 'string' && /^[\w./-]{1,150}$/.test(head.ref) ? head.ref : undefined;
-    const login = object(pull.user).login;
+    const author = object(pull.user);
+    const login = author.login;
     const title = typeof pull.title === 'string' ? pull.title.trim().slice(0, 160) : '';
     if (!number || !sha || !branch || !title || (pull.state !== 'open' && pull.state !== 'closed')) return [];
     const ownRepository = object(head.repo).full_name === systemUpdateRepository;
     const stageEligible = login === 'dependabot[bot]' && branch.startsWith('dependabot/npm_and_yarn/');
-    if (!ownRepository || !(stageEligible || branch === systemUpdateBranch)) return [];
+    const migration = author.type === 'User' && typeof login === 'string' && /^[\w.-]{1,100}$/.test(login) &&
+      object(object(pull.base).repo).full_name === systemUpdateRepository && object(pull.base).ref === 'main' &&
+      /^cms-migration\/v4(?:[-/][A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*)?$/.test(branch);
+    if (!ownRepository || !(stageEligible || migration || branch === systemUpdateBranch)) return [];
     const state: UpdateRequest['state'] = pull.state === 'open' ? 'open' : date(pull.merged_at) ? 'merged' : 'closed';
     return [{ number, title, state, url: `${github}/pull/${number}`, sha, branch, stageEligible, updatedAt: date(pull.updated_at),
+      ...(migration ? { candidateType: 'tinacms-v4' as const, migrationEligible: false,
+        migrationReason: pull.draft !== false ? 'The migration PR must be open and ready for owner review.' : undefined } : {}),
       qa: state === 'open' ? qaStatus(runs, sha, branch, { number, base: object(pull.base), mainSha }) : undefined }];
   });
   return { state: 'available', requests };
@@ -156,11 +135,12 @@ function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string):
 
 async function verifyCandidateAncestry(requests: UpdateRequest[], mainSha: string | undefined, read: Reader): Promise<UpdateRequest[]> {
   if (!mainSha) return requests;
-  // Dependabot is limited to ten open requests; cap extra public API requests if that changes.
-  const candidates = requests.filter(request => request.stageEligible && request.qa?.state === 'passed');
+  // Dependabot is limited to ten open requests. Cap extra public API requests,
+  // and verify migration PRs using the same current-main ancestry check.
+  const candidates = requests.filter(request => (request.stageEligible || request.candidateType === 'tinacms-v4') && request.qa?.state === 'passed');
   const checked = new Set(candidates.slice(0, 12).map(request => request.number));
   return Promise.all(requests.map(async request => {
-    if (!request.stageEligible || request.qa?.state !== 'passed') return request;
+    if (!(request.stageEligible || request.candidateType === 'tinacms-v4') || request.qa?.state !== 'passed') return request;
     const result = checked.has(request.number) ? await read(`${githubApi}/compare/${mainSha}...${request.sha}?per_page=1`) : { state: 'unavailable' };
     const comparison = result.state === 'ok' && 'data' in result ? object(result.data) : {};
     const base = gitCommit(object(comparison.base_commit).sha);
@@ -175,6 +155,80 @@ async function verifyCandidateAncestry(requests: UpdateRequest[], mainSha: strin
       return { ...request, qa: { ...request.qa, state: 'stale', reason: 'The candidate does not contain current main. Update the branch and rerun QA.' } };
     }
     return request;
+  }));
+}
+
+function candidateCoreDependencies(manifest: Record<string, unknown>) {
+  return ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].flatMap(section => {
+    const deps = object(manifest[section]);
+    return tinaV4CorePackages.filter(name => Object.hasOwn(deps, name)).map(name => ({ name, section, version: deps[name] }));
+  });
+}
+
+async function readCandidateManifest(request: UpdateRequest, read: Reader) {
+  const result = await read(`${githubApi}/contents/package.json?ref=${request.sha}`);
+  if (result.state !== 'ok') return undefined;
+  const file = object(result.data);
+  if (file.type !== 'file' || file.path !== 'package.json' || file.encoding !== 'base64' ||
+      typeof file.content !== 'string' || file.content.length > 100_000 || typeof file.size !== 'number' || file.size > 64_000) return undefined;
+  try {
+    const content = file.content.replace(/\s/g, '');
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(content)) return undefined;
+    const decoded = Buffer.from(content, 'base64');
+    if (decoded.length !== file.size) return undefined;
+    const manifest: unknown = JSON.parse(decoded.toString('utf8'));
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return undefined;
+    return object(manifest);
+  } catch {
+    return undefined;
+  }
+}
+
+async function verifyMigrationCandidates(requests: UpdateRequest[], v4: V4ReleaseStatus, build: SystemUpdateBuild, read: Reader) {
+  // Stable v4 availability can trigger a normal Dependabot proposal under the
+  // original package name. Screen ready ordinary candidates for explicit major
+  // transitions once there is a release to migrate to.
+  const screenOrdinary = v4.releases.length > 0 || v4.state === 'unknown';
+  const check = requests.filter(request => request.qa?.state === 'passed' &&
+    (request.candidateType === 'tinacms-v4' && !request.migrationReason && v4.releases.length > 0 ||
+     request.stageEligible && screenOrdinary));
+  const checked = new Set(check.slice(0, 12).map(request => request.number));
+  return Promise.all(requests.map(async request => {
+    const migration = request.candidateType === 'tinacms-v4';
+    if (migration) {
+      if (request.migrationReason) return request;
+      if (v4.releases.length === 0) return { ...request,
+        migrationReason: 'No official stable TinaCMS v4 release is confirmed. Check the release monitor.' };
+      if (request.qa?.state !== 'passed') return { ...request,
+        migrationReason: request.qa?.reason ?? 'The exact migration candidate and current main must pass System Updates QA.' };
+    }
+    if (!migration && !(request.stageEligible && request.qa?.state === 'passed' && screenOrdinary)) return request;
+    const manifest = checked.has(request.number) ? await readCandidateManifest(request, read) : undefined;
+    if (!manifest) return { ...request, ...(migration ? {} : { stageEligible: false }),
+      migrationReason: 'The exact candidate manifest could not be verified. Recheck before staging.' };
+    const dependencies = candidateCoreDependencies(manifest);
+    if (migration) {
+      const core = dependencies[0];
+      const release = dependencies.length === 1 && core && ['dependencies', 'devDependencies'].includes(core.section) && isTinaV4Stable(core.version)
+        ? v4.releases.find(release => release.name === core.name && release.version === core.version) : undefined;
+      if (!release) return { ...request,
+        migrationReason: 'Pin exactly one direct TinaCMS core package to a confirmed stable upstream v4 release, then rerun QA.' };
+      return { ...request, migrationEligible: true, migrationRelease: release };
+    }
+    const core = dependencies[0];
+    const spec = core && typeof core.version === 'string' ? core.version.trim() : '';
+    const majorPattern = /^[~^]?\s*(0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8}|x|X|\*)){0,2}$/;
+    const match = majorPattern.exec(spec);
+    if (dependencies.length !== 1 || !core || !['dependencies', 'devDependencies'].includes(core.section) || !match) {
+      return { ...request, stageEligible: false,
+        migrationReason: 'A single direct TinaCMS core dependency and its major version could not be confirmed. Review before staging.' };
+    }
+    const major = Number(match[1]);
+    const directCoreNames = tinaV4CorePackages.filter(name => (build.coreVersions?.[name] ?? []).length > 0);
+    const requiresMigrationReview = directCoreNames.length > 0 && !directCoreNames.includes(core.name) ||
+      major >= 4 && !(build.coreVersions?.[core.name] ?? []).some(version => Number(version.split('.')[0]) === major);
+    return requiresMigrationReview ? { ...request, stageEligible: false, requiresMigrationReview: true,
+      migrationReason: 'A new TinaCMS core major needs the dedicated reviewed migration workflow.' } : request;
   }));
 }
 
@@ -239,6 +293,7 @@ async function stagingStatus(branch: JsonResult, build: SystemUpdateBuild, read:
 export type SystemUpdateStatus = {
   checkedAt: string;
   packages: PackageStatus[];
+  v4: V4ReleaseStatus;
   openRequests: UpdateRequest[];
   history: UpdateRequest[];
   githubState: 'available' | 'unavailable';
@@ -248,29 +303,35 @@ export type SystemUpdateStatus = {
 };
 
 export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: typeof fetch = fetch): Promise<SystemUpdateStatus> {
-  const read: Reader = url => readJson(url, fetcher);
+  const read: Reader = url => readSystemUpdateJson(url, fetcher);
   const checkedAt = new Date().toISOString();
-  const [packages, pulls, closed, runs, branch, main] = await Promise.all([
-    Promise.all(systemUpdatePackages.map(async pkg => packageStatus(build, pkg,
-      await read(`https://registry.npmjs.org/${encodeURIComponent(pkg.name)}/latest`)))),
+  const [packageResults, scoped, pulls, closed, runs, branch, main] = await Promise.all([
+    Promise.all(systemUpdatePackages.map(async pkg => ({ pkg, result: await read(`https://registry.npmjs.org/${encodeURIComponent(pkg.name)}/latest`) }))),
+    read(tinaV4RegistryUrl('@tinacms/tinacms')),
     read(`${githubApi}/pulls?state=open&sort=updated&direction=desc&per_page=50`),
     read(`${githubApi}/pulls?state=closed&sort=updated&direction=desc&per_page=40`),
     read(`${githubApi}/actions/workflows/${systemUpdateWorkflow}/runs?event=pull_request&per_page=40`),
     read(`${githubApi}/branches/${systemUpdateBranch}`),
     read(`${githubApi}/branches/main`),
   ]);
+  const packages = packageResults.map(({ pkg, result }) => packageStatus(build, pkg, result));
+  const v4 = evaluateTinaV4ReleaseStatus({
+    tinacms: packageResults.find(({ pkg }) => pkg.name === 'tinacms')?.result ?? { state: 'unavailable' },
+    '@tinacms/tinacms': scoped,
+  }, build.coreVersions ?? {}, checkedAt);
   const currentMain = main.state === 'ok' && object(main.data).name === 'main' ? gitCommit(object(object(main.data).commit).sha) : undefined;
   const updates = updateRequests(pulls, runs, currentMain);
   const history = updateRequests(closed, runs);
   const [staging, openRequests] = await Promise.all([
     stagingStatus(branch, build, read),
-    verifyCandidateAncestry(updates.requests.filter(pr => pr.state === 'open'), currentMain, read),
+    verifyCandidateAncestry(updates.requests.filter(pr => pr.state === 'open'), currentMain, read)
+      .then(requests => verifyMigrationCandidates(requests, v4, build, read)),
   ]);
   const affectedZodVersions = build.zodVersions.filter(version => {
     const stable = stableVersion(version);
     return !stable || compareStableVersions(stable, '4.6.6') < 0;
   });
-  return { checkedAt, packages, openRequests,
+  return { checkedAt, packages, v4, openRequests,
     history: history.requests.filter(pr => pr.state !== 'open').slice(0, 8), githubState: updates.state, githubHistoryState: history.state, staging, affectedZodVersions };
 }
 

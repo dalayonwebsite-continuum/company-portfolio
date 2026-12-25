@@ -362,6 +362,26 @@ async function editorChecks() {
     assert.deepEqual(await appNav.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href'))), apps.map(([path]) => `#/~/_cms/apps/${path}`),
       'Only the four integration Apps should appear in Apps navigation.');
     assert.equal(await systemNav.locator('a').count(), 1, 'System navigation should contain its standalone System Updates entry.');
+    const v4Section = frame.locator('section[data-v4-release-state]');
+    await v4Section.getByRole('heading', { name: 'TinaCMS v4 readiness', exact: true }).waitFor({ state: 'visible' });
+    const v4State = await v4Section.getAttribute('data-v4-release-state');
+    assert.ok(['not-released', 'prerelease', 'available', 'installed', 'unknown'].includes(v4State), 'Unknown v4 release state.');
+    await v4Section.getByRole('heading', { name: 'Required checks before a major upgrade', exact: true }).waitFor();
+    assert.ok(await v4Section.locator('.v4-checklist li').count() >= 4, 'The migration compatibility checklist is incomplete.');
+    const monitor = v4Section.getByRole('link', { name: 'View scheduled release checks' });
+    assert.match(await monitor.getAttribute('href'), /\/actions\/workflows\/monitor-tinacms-v4\.yml$/);
+    if (v4State === 'available') {
+      assert.match(await v4Section.getByRole('link', { name: 'Prepare TinaCMS v4 migration' }).getAttribute('href'), /\/actions\/workflows\/prepare-tinacms-v4\.yml$/);
+    } else if (v4State !== 'installed') {
+      assert.ok(await v4Section.getByRole('button', { name: 'Prepare TinaCMS v4 migration' }).isDisabled(), 'Unverified release must not enable preparation.');
+    }
+    const mobileSystem = await context.newPage();
+    await mobileSystem.setViewportSize({ width: 390, height: 844 });
+    await visit(mobileSystem, '/_cms/system-updates');
+    await mobileSystem.getByRole('heading', { name: 'TinaCMS v4 readiness', exact: true }).waitFor();
+    assert.ok(await mobileSystem.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), 'System Updates dashboard scrolls horizontally on mobile.');
+    await mobileSystem.close();
+    console.log('[QA] TinaCMS v4 monitoring, guarded migration preparation, compatibility checklist and mobile dashboard verified.');
 
     // Tina's collection menu can remain mounted during transitions. Use the dedicated visible tool navigation.
     for (let cycle = 0; cycle < 2; cycle++) {

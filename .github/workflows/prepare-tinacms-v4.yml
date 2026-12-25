@@ -1,0 +1,58 @@
+name: Prepare TinaCMS v4 migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      v4_core_package:
+        description: Official core package reported by System Updates
+        required: true
+        type: choice
+        options:
+          - '@tinacms/tinacms'
+          - tinacms
+      expected_v4_version:
+        description: Exact stable v4 release displayed in System Updates
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: prepare-tinacms-v4
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare reviewed migration branch
+    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Verify release and create branch from trusted main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V4_CORE_PACKAGE: ${{ inputs.v4_core_package }}
+          EXPECTED_V4_VERSION: ${{ inputs.expected_v4_version }}
+        run: |
+          node --input-type=module <<'NODE'
+          const sha = process.env.GITHUB_SHA;
+          if (process.env.GITHUB_REF !== 'refs/heads/main' ||
+              process.env.GITHUB_REPOSITORY !== 'dalayonwebsite-continuum/company-portfolio' ||
+              !/^[a-f0-9]{40}$/.test(sha ?? '')) throw new Error('Dispatch from DALAYON main only.');
+          const url = 'https://api.github.com/repos/dalayonwebsite-continuum/company-portfolio/contents/scripts/prepare-tinacms-v4.mjs?ref=' + sha;
+          const response = await fetch(url, {
+            headers: {
+              Authorization: 'Bearer ' + process.env.GH_TOKEN,
+              Accept: 'application/vnd.github.raw+json',
+              'X-GitHub-Api-Version': '2022-11-28',
+            },
+            redirect: 'error', signal: AbortSignal.timeout(30000),
+          });
+          if (!response.ok) throw new Error('Unable to retrieve trusted preparation policy: HTTP ' + response.status);
+          const policy = await response.text();
+          if (!policy.length || policy.length > 100000) throw new Error('Invalid trusted preparation policy response.');
+          const { runPrepare } = await import('data:text/javascript;base64,' + Buffer.from(policy).toString('base64'));
+          await runPrepare();
+          NODE

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       pull_request_number:
-        description: Open TinaCMS Dependabot pull request number
+        description: Open Dependabot or reviewed TinaCMS v4 migration pull request number
         required: true
         type: string
       expected_head_sha:
@@ -16,6 +16,31 @@ on:
         required: false
         default: false
         type: boolean
+      candidate_type:
+        description: Select the separate migration path for a reviewed TinaCMS v4 candidate
+        required: true
+        default: dependabot
+        type: choice
+        options:
+          - dependabot
+          - tinacms-v4
+      reviewed_migration:
+        description: I reviewed the complete v4 migration changes and custom feature QA (required for v4)
+        required: false
+        default: false
+        type: boolean
+      v4_core_package:
+        description: Official v4 core package selected for the migration
+        required: false
+        type: choice
+        default: tinacms
+        options:
+          - tinacms
+          - '@tinacms/tinacms'
+      expected_v4_version:
+        description: Exact official stable 4.x.y version pinned and tested in the v4 migration (required for v4)
+        required: false
+        type: string
 
 permissions: {}
 
@@ -40,6 +65,10 @@ jobs:
           UPDATE_PR: ${{ inputs.pull_request_number }}
           EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
           REVIEWED_TINA_LOCK: ${{ inputs.reviewed_tina_lock }}
+          CANDIDATE_TYPE: ${{ inputs.candidate_type }}
+          REVIEWED_MIGRATION: ${{ inputs.reviewed_migration }}
+          V4_CORE_PACKAGE: ${{ inputs.v4_core_package }}
+          EXPECTED_V4_VERSION: ${{ inputs.expected_v4_version }}
         run: |
           node --input-type=module <<'NODE'
           // Retrieve executable policy only from the immutable main commit
