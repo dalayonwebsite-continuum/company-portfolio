@@ -1,9 +1,10 @@
 import type { APIRoute } from 'astro';
 import { visibleArticleCategory, type EditorArticleCategories } from '../lib/article-categories';
+import home from '../content/pages/home.json';
 import { blogPostPath, getBlogPosts } from '../lib/blogs';
 import { contentPath, homeDocument, templatePreviewPath, type EditorPage } from '../lib/editor-pages';
 import { getProjects, projectPath } from '../lib/projects';
-import { hasTemplateContent } from '../lib/publish-readiness';
+import { getPublishedAnchors, hasTemplateContent } from '../lib/publish-readiness';
 import { getSitePages } from '../lib/site-pages';
 import { siteSettings } from '../lib/site-settings';
 import { getCloudPageOptions } from './cloud-page-options';
@@ -29,8 +30,10 @@ export const GET: APIRoute = async ({ url }) => {
       removed: siteSettings.removedArticleCategories,
     } satisfies EditorArticleCategories, { headers });
   }
+  const publishedPaths = new Set(['/', ...pages.filter(({ data }) => !data.draft).map(({ id }) => '/' + id + '/'),
+    ...projects.filter(({ data }) => !data.draft).map(projectPath), ...posts.filter(({ data }) => !data.draft).map(blogPostPath)]);
   const entries: (Omit<EditorPage, 'path' | 'url'> & { path?: string })[] = [
-    ...(!collection ? [{ name: 'Home', path: homeDocument, publishedUrl: '/' }] : []),
+    ...(!collection ? [{ name: 'Home', path: homeDocument, publishedUrl: '/', anchors: getPublishedAnchors(home, '/', publishedPaths) }] : []),
     ...pages.map((page) => ({
       name: page.data.title,
       path: 'src/content/site-pages/' + page.id + '.json',
@@ -38,6 +41,7 @@ export const GET: APIRoute = async ({ url }) => {
       showInNavigation: page.data.showInNavigation,
       hideTitle: page.data.hideTitle,
       hasContent: hasTemplateContent(page.data),
+      anchors: !collection ? getPublishedAnchors(page.data, '/' + page.id + '/', publishedPaths) : undefined,
     }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     ...projects.map((project) => ({
@@ -45,6 +49,7 @@ export const GET: APIRoute = async ({ url }) => {
       path: project.filePath ? contentPath(project.filePath) : undefined,
       publishedUrl: project.data.draft ? undefined : projectPath(project),
       featured: project.data.featured === true,
+      anchors: !collection ? getPublishedAnchors(project.data, projectPath(project), publishedPaths) : undefined,
       author: project.data.author,
       date: project.data.date?.toISOString(),
       hideTitle: project.data.hideTitle,
@@ -54,6 +59,7 @@ export const GET: APIRoute = async ({ url }) => {
       name: post.data.title,
       path: post.filePath ? contentPath(post.filePath) : undefined,
       publishedUrl: post.data.draft ? undefined : blogPostPath(post),
+      anchors: !collection ? getPublishedAnchors(post.data, blogPostPath(post), publishedPaths) : undefined,
       author: post.data.author,
       date: post.data.date?.toISOString(),
       hideTitle: post.data.hideTitle,

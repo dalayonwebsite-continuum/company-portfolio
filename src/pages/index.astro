@@ -6,6 +6,18 @@ import home from '../content/pages/home.json';
 
 <Layout page={home}>
   <main id="site-main" tabindex="-1">
+    {/* Register the shared inquiry schema even if both visible contact sections are hidden. */}
+    {!import.meta.env.DEV && (
+      <form name="contact" method="POST" data-netlify="true" netlify-honeypot="bot-field" hidden>
+        <input name="bot-field" />
+        <input type="hidden" name="subject" value="Contact Inquiry" />
+        <input name="name" />
+        <input type="email" name="email" />
+        <input type="url" name="shopify-store-url" />
+        <input type="tel" name="phone" />
+        <textarea name="message"></textarea>
+      </form>
+    )}
     <HomeSections data={home} breadcrumbLabel="Homepage" />
   </main>
 </Layout>

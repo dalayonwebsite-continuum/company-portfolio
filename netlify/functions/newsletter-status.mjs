@@ -1,7 +1,5 @@
-import {
-  newsletterAttemptId, newsletterEmail, newsletterSettings, newsletterStatus,
-  reserveNewsletterSignup, waitForNewsletterRequest,
-} from '../lib/newsletter.mjs';
+import { randomUUID } from 'node:crypto';
+import { newsletterAttemptId, newsletterEmail } from '../lib/newsletter.mjs';
 
 export const config = {
   rateLimit: { windowLimit: 12, windowSize: 60, aggregateBy: ['ip'] },
@@ -17,16 +15,11 @@ export default async function checkNewsletterStatus(request) {
     return new Response(null, { status: 400 });
   }
 
-  try {
-    const settings = newsletterSettings();
-    if (data.reserve === true) {
-      return Response.json(await reserveNewsletterSignup(email, settings), { headers: { 'Cache-Control': 'no-store' } });
-    }
-    const status = attemptId ? await waitForNewsletterRequest(email, attemptId, settings, request.signal)
-      : await newsletterStatus(email, settings);
-    return Response.json({ status }, { headers: { 'Cache-Control': 'no-store' } });
-  } catch {
-    console.warn('Newsletter signup status lookup failed.');
-    return new Response(null, { status: 503 });
-  }
+  const headers = { 'Cache-Control': 'no-store' };
+  // The preflight only issues a unique attempt ID. It must be indistinguishable for
+  // current, former and prospective subscribers, and cannot trigger a confirmation email.
+  if (data.reserve === true) return Response.json({ status: 'new', attemptId: randomUUID() }, { headers });
+  // Older pages can still poll, but an unauthenticated request cannot learn a person's consent status.
+  if (attemptId) return Response.json({ status: 'processing' }, { headers });
+  return new Response(null, { status: 400, headers });
 }

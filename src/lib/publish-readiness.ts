@@ -2,9 +2,12 @@ import { articleCategoryKey, filterArticleCategories } from './article-categorie
 import { calBookingLink } from './cal-booking-link';
 import type { EditorPage } from './editor-pages';
 import { getMarqueeIcon } from './marquee';
-import { copyText } from './rich-copy';
+import { parseCopy } from './markdown-copy';
+import { copyText, type RichCopy } from './rich-copy';
+import { sectionAnchors } from './section-anchors';
 import { sectionImagePath } from './section-media';
-import { getSectionType, type SectionType } from './page-sections';
+import { defaultStorySections, getSectionType, type PageTemplate, type SectionType } from './page-sections';
+import { serviceFinderOptions } from './service-finder';
 import { internalLinkPath, isSiteLink } from './site-links';
 import { getSocialProfileLabel, getSocialProfileUrl, isSocialProfileList, isSocialProfilePlaceholder } from './social-profiles';
 import { getSectionVideo, type SectionVideo } from './video-media';
@@ -96,40 +99,127 @@ export function hasTemplateContent(value: unknown) {
     getSectionType(section as SectionType) !== 'jumplinks' && !getIncompleteSectionMessage(section, document));
 }
 
+// Match the anchors visitors actually receive, using the same allocation as HomeSections.
+export function getPublishedAnchors(value: unknown, publicPath?: string, publishedPaths?: ReadonlySet<string>) {
+  const document = record(value) as PageTemplate;
+  const article = Boolean(publicPath && /^\/(?:work|blog)\/.+/.test(publicPath));
+  const template: NonNullable<PageTemplate['sections']> = document.sections ?? (article ? defaultStorySections : []);
+  const sections = template.flatMap((section, sectionIndex) => {
+    if (!section || section.hidden) return [];
+    const type = getSectionType(section);
+    if (type !== 'story' && getIncompleteSectionMessage(section, document)) return [];
+    return [{ section, sectionIndex, type }];
+  });
+  const storyIndex = article ? sections.findIndex(({ type }) => type === 'story') : -1;
+  const titleIndex = storyIndex >= 0 ? storyIndex : sections.findIndex(({ type }) => ['hero', 'listing', 'posts'].includes(type ?? ''));
+  const serviceFinderIndex = publicPath === '/services/' && serviceFinderOptions(document, publishedPaths).length > 1
+    ? sections.findLastIndex(({ type }) => type !== 'jumplinks') : undefined;
+  const { jumpLinks } = sectionAnchors(sections, { titleIndex, serviceFinderIndex,
+    incomplete: (section) => Boolean(getIncompleteSectionMessage(section, document)) });
+  const ids = new Set(['site-main', ...jumpLinks.map(({ id }) => id)]);
+  // The first contact form has this ID even when its heading is blank.
+  const firstContactIndex = sections.findIndex(({ type }) => type === 'contact');
+  if (firstContactIndex >= 0) ids.add('contact');
+  // The finder and form controls also have stable, linkable IDs.
+  if (serviceFinderIndex !== undefined) ['find-your-solution', 'finder-heading', 'service-need'].forEach((id) => ids.add(id));
+  sections.forEach(({ section, sectionIndex, type }, index) => {
+    if (type === 'contact') {
+      const prefix = 'contact-field-' + (sectionIndex + 1) + '-';
+      ['name', 'email', 'message'].forEach((field) => ids.add(prefix + field));
+      if (copyText(section.heading)) ids.add(prefix + 'heading');
+      if (section.form?.showPhone !== false) ids.add(prefix + 'phone');
+      if (publicPath === '/contact/' && index === firstContactIndex) ids.add(prefix + 'store-url');
+    }
+    if (type === 'newsletter') {
+      const id = 'newsletter-email-' + sectionIndex;
+      ids.add(id);
+      if (copyText(section.heading)) ids.add(id + '-heading');
+    }
+  });
+  return [...ids];
+}
+
 const copyFields = ['title', 'heading', 'eyebrow', 'supportingText', 'text', 'caption', 'body', 'summary', 'label', 'buttonLabel', 'secondaryLabel', 'question', 'answer'];
 // Review content is only rendered in the editor and saved preview, so scan public section lists directly.
 const sectionLists = ['sections', 'slides', 'blocks', 'rows', 'columns', 'photos', 'questions', 'messages', 'links', 'socialLinks', 'marqueeBlocks', 'marqueeItems'];
-const sampleCopy = /^(?:asdas(?:da)?|dsadsa|asdf+|lorem ipsum\b.*|announcement text \d+|example (?:blog post|case study)|add (?:your text|the approved company introduction) here\.?)$|\ba draft (?:for trying|you can use to try)\b|\breplace this draft with your post\b/i;
+const sampleCopy = /^(?:asdas(?:da)?|dsadsa|asdf+|lorem ipsum\b.*|announcement text \d+|example (?:blog post|case study)|add (?:your text|the approved company introduction) here\.?)$|\ba draft (?:for trying|you can use to try)\b|\breplace this draft with your post\b|\bproposed section\b|\bplanning direction\s*:|\bdraft for approval\b|\bthis draft (?:outlines|shows)\b|\bneeds to be confirmed before publication\b|\b(?:outcomes|content) pending approval\b/i;
+
+function richLinks(value: unknown) {
+  // Tina saves Rich text as a tree, but older Markdown content is still supported.
+  if (typeof value === 'string') {
+    if (!/[\[<]/.test(value)) return [];
+    value = parseCopy(value as RichCopy);
+  }
+  const urls = new Set<string>();
+  function visit(child: unknown) {
+    if (Array.isArray(child)) return child.forEach(visit);
+    const node = record(child);
+    if (node.type === 'a' && typeof node.url === 'string') urls.add(node.url.trim());
+    if (Array.isArray(node.children)) node.children.forEach(visit);
+  }
+  visit(value);
+  return [...urls];
+}
 
 export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], activePath?: string, validateNavigation = false) {
   const document = record(value);
   const issues: PublishIssue[] = [];
   const published = pages && new Set(pages.flatMap((page) => page.publishedUrl && page.path !== activePath ? [page.publishedUrl] : []));
   const activePage = pages?.find((page) => page.path === activePath);
+  const publicPath = activePage && (activePage.publishedUrl ?? (activePage.url === '/_cms/home' ? '/' : activePage.url.replace(/^\/_cms(?:\/pages(?=\/))?/, '') + '/'));
   if (activePage && (activePage.url === '/_cms/home' || document.draft === false)) {
-    const publicPath = activePage.url === '/_cms/home' ? '/' : activePage.url.replace(/^\/_cms(?:\/pages(?=\/))?/, '') + '/';
-    published?.add(activePage.publishedUrl ?? publicPath);
+    if (publicPath) published?.add(publicPath);
+  }
+  const currentAnchors = activePath ? getPublishedAnchors(document, publicPath, published) : undefined;
+
+  function checkDestination(href: string, fieldPath: string, richText = false) {
+    const error = (message: string) => issues.push({ priority: 'fix', path: fieldPath, message });
+    if (!href) return error('Check unavailable link (empty).');
+    let target = href;
+    if (richText) {
+      if (/^(?:mailto|tel):\S+$/i.test(target) && URL.canParse(target)) return;
+      // Markdown can contain relative destinations, including links to uploaded assets.
+      if (publicPath && !/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(target)) {
+        const relative = new URL(target, 'https://example.invalid' + publicPath);
+        target = relative.pathname + relative.search + relative.hash;
+      }
+    }
+    if (!target || !isSiteLink(target)) return error('Check unavailable link ' + (href || '(empty)') + '.');
+    const destination = internalLinkPath(target);
+    if (richText && destination && /\/[^/]+\.[a-z0-9]{1,8}\/$/i.test(destination)) return;
+    if (destination && published && !published.has(destination)) return error('Check unavailable link ' + href + '.');
+    if (destination && pages?.some((page) => page.publishedUrl === destination && page.path !== activePath && page.hasContent === false)) {
+      return error('This link leads to a page with no ready content.');
+    }
+    if (!target.startsWith('#') && !destination) return;
+    const fragment = target.split('#').slice(1).join('#').split(':~:', 1)[0];
+    if (!fragment || fragment.toLowerCase() === 'top') return;
+    let anchor: string;
+    try { anchor = decodeURIComponent(fragment); } catch { return error('Check unavailable section link ' + href + '.'); }
+    const anchors = !destination || destination === publicPath ? currentAnchors : pages?.find((page) => page.publishedUrl === destination)?.anchors;
+    if (anchors && !anchors.includes(anchor)) return error('Check unavailable section link ' + href + '.');
+    // A same-page link in a shared header/footer must work on every published page.
+    if (!destination && !activePath && pages?.some((page) => page.publishedUrl && page.anchors && !page.anchors.includes(anchor))) {
+      return error('This shared section link is unavailable on some published pages: ' + href + '.');
+    }
   }
 
   function checkLink(node: Content, path: string, labelField: string, hrefField: string) {
     const href = copyText(node[hrefField]);
     const label = copyText(node[labelField]);
-    const destination = internalLinkPath(href);
     const slide = /\.slides\.\d+$/.test(path);
     if (!href && label && (hrefField !== 'href' || path.includes('.links.') || node._template === 'button' || slide)) {
       issues.push({ priority: 'fix', path: path + '.' + hrefField, message: 'Choose a destination for “' + label + '”.' });
     } else if (!href && slide && node.linkSlide === true) {
       issues.push({ priority: 'fix', path: path + '.href', message: 'Choose a destination for the clickable slide.' });
-    } else if (href && (!isSiteLink(href) || (destination && published && !published.has(destination)))) {
-      issues.push({ priority: 'fix', path: path + '.' + hrefField, message: 'Check unavailable link ' + href + '.' });
-    } else if (destination && pages?.some((page) => page.publishedUrl === destination && page.path !== activePath && page.hasContent === false)) {
-      issues.push({ priority: 'fix', path: path + '.' + hrefField, message: 'This link leads to a page with no ready content.' });
-    }
+    } else if (href) checkDestination(href, path + '.' + hrefField);
   }
 
   function inspect(node: Content, path: string, socialProfile = false) {
     for (const field of copyFields) {
-      if (sampleCopy.test(copyText(node[field]))) issues.push({ priority: 'fix', path: path ? path + '.' + field : field, message: 'Replace sample copy in ' + field.replace(/([A-Z])/g, ' $1').toLowerCase() + '.' });
+      const fieldPath = [path, field].filter(Boolean).join('.');
+      if (sampleCopy.test(copyText(node[field]))) issues.push({ priority: 'fix', path: fieldPath, message: 'Replace unfinished or sample copy in ' + field.replace(/([A-Z])/g, ' $1').toLowerCase() + '.' });
+      for (const href of richLinks(node[field])) checkDestination(href, fieldPath, true);
     }
     const asset = [node.image, node.mobileImage].find(image);
     if (asset && !copyText(node.alt)) {
@@ -163,7 +253,7 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
       const list = node[field];
       if (!Array.isArray(list)) continue;
       list.forEach((value, index) => {
-        if (!value || typeof value !== 'object' || value.hidden) return;
+        if (!value || typeof value !== 'object' || value.hidden || value.previewOnly) return;
         const itemPath = [path, field, index].filter((part) => part !== '').join('.');
         if (field === 'sections') {
           const empty = getIncompleteSectionMessage(value, document);

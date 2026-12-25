@@ -3,7 +3,6 @@ import { getCollection, getEntry, render } from 'astro:content';
 import ArticleStory from '../components/ArticleStory.astro';
 import Breadcrumbs from '../components/Breadcrumbs.astro';
 import HomeSections from '../components/HomeSections.astro';
-import ServiceFinder from '../components/ServiceFinder.astro';
 import home from '../content/pages/home.json';
 import Layout from '../layouts/Layout.astro';
 import { articleDirectories, contentPath } from '../lib/editor-pages';
@@ -67,14 +66,9 @@ Astro.response.headers.set('Cache-Control', 'no-store');
       </HomeSections>
     )}
     {savedArticle && collection && <EditorArticle entry={savedArticle} kind={collection} preview={false} savedPreview settings={settings} />}
-    {!missing && kind === 'page' && slug === 'services' && (
-      <HomeSections data={data} showTitle={kind === 'page'} savedPreview settings={settings}>
-        <ServiceFinder page={data} slot="before-last" />
-      </HomeSections>
-    )}
-    {!missing && !collection && !(kind === 'page' && slug === 'services') && (
+    {!missing && !collection && (
       <HomeSections data={data} showTitle={kind === 'page'} savedPreview settings={settings}
-        breadcrumbLabel={kind === 'home' ? 'Homepage' : undefined} />
+        breadcrumbLabel={kind === 'home' ? 'Homepage' : undefined} showServiceFinder={kind === 'page' && slug === 'services'} />
     )}
   </main>
 </Layout>

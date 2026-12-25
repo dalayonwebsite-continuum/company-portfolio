@@ -78,10 +78,10 @@ function measure(value: number | null | undefined, min: number, max: number, uni
       </button>
     </div>
     <NetlifyFormFeedback id={id + '-confirmation'}
-      title={preview ? 'Newsletter signup preview' : 'Check your email to confirm'}
+      title={preview ? 'Newsletter signup preview' : 'Newsletter request received'}
       description={preview ? 'Test signup complete. Use the hosted page to test email delivery.'
-        : 'Open the confirmation email and click the link to finish subscribing to our newsletter.'}
-      errorMessage="We couldn’t confirm your signup. Please try again." />
+        : 'If this address can be subscribed, you’ll receive a confirmation email. Check your inbox or spam folder, or try again in 30 minutes if you haven’t subscribed.'}
+      errorMessage="We couldn’t submit your signup. Please try again." />
   </form>
 </section>
 

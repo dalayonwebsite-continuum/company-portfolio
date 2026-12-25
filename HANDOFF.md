@@ -1,6 +1,6 @@
 # DALAYON Company Portfolio Handoff
 
-**Status on 15 December 2026.** Netlify shows `26e70b2` as **Ready to publish** and `e4a078c` as live. TinaCloud trusts the new private preview origin. The hosted editor showed dimmed Instagram and Facebook icons for `#` profiles on desktop and mobile. The broader go-live checks remain in the release checklist. [Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?vv=deploy&vvDeploy=6b211f3750656579ef48b37b)
+**Status on 25 December 2026.** The DALAYON owner account shows `003572d` as **Ready to publish** and `e4a078c` as published. Auto publishing is off and the site is private. The technical QA fixes below are being prepared for the next unpublished build. [Previous Ready deploy](https://app.netlify.com/projects/dalayon-website-continuum/deploys?vv=deploy&vvDeploy=6b22bd377fcca7b7995eee2e)
 
 **Klaviyo check on 10 December 2026.** **Check list access** on the live dashboard returned **List verified** for **Email List**. Netlify Forms captured a live homepage signup on the previous deploy, Klaviyo accepted it, and the double opt-in email arrived in Gmail Spam. Verify Email List membership after confirmation. Also check hosted folder actions, search, and signed-in visual previews before closing the handover.
 
@@ -19,7 +19,7 @@
 
 ## Start here
 
-The active Windows checkout is `C:\Users\JMS\Documents\GitHub\company-portfolio`. Open that folder in VS Code and run commands at the root, where `package.json` lives. The verified toolchain is Node.js `24.16.0`, npm `11.14.1`, Astro `7.4.13`, and the official VS Code Astro extension.
+The active Windows checkout is `C:\Users\JMS\Documents\GitHub\company-portfolio`. Open that folder in VS Code and run commands at the root, where `package.json` lives. Use Node.js 24, npm 11, the Astro version in `package-lock.json`, and the official VS Code Astro extension.
 
 Run `npm ci` to install from the lockfile. Start one development session with `npm run dev`. In this checkout, that command launches both Astro and TinaCMS.
 
@@ -107,6 +107,23 @@ DALAYON plans to use its owner account for day-to-day editing. Confirm the team'
 The separate **DALAYON Website Ownership Handover** Word document is the shareable version of this checklist.
 
 ## Change log
+
+### 2026-12-25 — Technical QA remediation
+
+- Registered the shared `contact` form with all fields independently of homepage section visibility, retained existing submissions, and expanded Inquiries to include additional `contact-` forms and Shopify store URLs. Fixed the phone country selector's accessible name and the Booking fallback link. The 15-page build and mocked form registrations, delivery payloads, searches, and provider fixtures passed.
+- Rendered the Services finder in the live editor, saved preview, and visitor route through the same component. Moved its behavior into the layout's conditional script to restore the regular spacing between the finder and the closing CTA. Verified the four choices and 20–35 px gap at 320, 390, 768, and 1,440 px.
+- Added shared section anchor calculation, Rich text link checks, unfinished-copy detection, a loading indicator for Publish readiness, and accessible labels for Tina's native fields. The local editor reported seven unfinished homepage fields and two on the Privacy Policy draft. Checked current visitor anchor IDs, Brand and Hero controls, and the Services finder in its live editor. The content files retain their existing approval status.
+- Made newsletter acknowledgment independent of subscriber status and kept consent checks and deduplication server-side. Uncertain provider calls may retry on a distinct verified signup after a 30-minute cooldown. Mocked retry, concurrency, consent, legacy-record, and privacy checks passed. Actual newsletter delivery through the new event handler requires a published build.
+- Added favicon and sharing-image fallbacks using the site's existing provisional DALAYON mark. The approved brand assets, social profile links, draft content, and legal copy remain for the team to confirm. The Netlify pre-launch toolbar can be minimized in the owner browser during QA.
+- Updated compatible Astro and Tina releases and patched vulnerable transitive packages. The dependency audit reported zero production dependency findings and eight remaining high-severity package findings originating from TinaCMS's Zod 3 dependency. Its current supported dependency range has no patched release. Avoid overriding Tina's major Zod API version without upstream compatibility. The static build and dependency API smoke tests passed.
+- Gmail worker bundle and mocked receiver, scheduled execution, reconciliation, and retry tests passed. The published-only Netlify schedule and Cloud Run push prerequisites remain to verify. The owner chose to keep GitHub public for now, so draft case-study exposure remains pending. No publication, domain registration, billing change, or content approval was performed.
+
+### 2026-12-17 — Add Margin controls to all sections
+
+- Reused **Margin** below **Padding** across page, article, header, and footer sections. Each section offers **Desktop top**, **Desktop bottom**, **Mobile top**, and **Mobile bottom** with 0–100 px inputs. A blank desktop value adds 0 px. Blank mobile values inherit their matching desktop values, and explicit 0 overrides inheritance. The existing Hero breadcrumb placement and spacing between bordered panels still apply.
+- Verified all 69 section template entries in the TinaCMS schema across Homepage, Pages, Case studies, Blog, Header, and Footer. Compared 36 visitor and saved preview layouts at 390 and 1,200 px. Section geometry, existing margins, and sticky header behavior matched the baseline. Verified the Margin panel placement in 11 TinaCMS section editors. The controls use existing values and zero defaults.
+- Changed and restored responsive margins in the live local editor for eight page and article section types and all five Header and Footer section types. Verified desktop inheritance, explicit mobile zero, full widths, and sticky header behavior. Multirow changes affect the section and leave its individual rows at their existing spacing. The Header and Footer files matched their starting contents.
+- Astro diagnostics and the 15-page production build passed.
 
 ### 2026-12-17 — Match the bottom margin on every discovery CTA
 

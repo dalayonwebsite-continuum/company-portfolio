@@ -60,7 +60,8 @@ export const islands = {
     fetch: getScopedPage,
     component: HomeSections,
     wrapper: { tag: 'main' },
-    propsFromData: (result) => ({ data: pageData(result).sitePage, settings: pageSettings(result), showTitle: true, preview: true }),
+    propsFromData: (result) => ({ data: pageData(result).sitePage, settings: pageSettings(result), showTitle: true, preview: true,
+      showServiceFinder: pageData(result).sitePage._sys?.relativePath === 'services.json' }),
   },
   project: {
     fetch: getScopedPage,

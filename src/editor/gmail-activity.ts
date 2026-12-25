@@ -63,7 +63,8 @@ export async function getGmailActivity(folder: ContactFolder, position: string |
     const remainingIds = new Set<string>();
     for (const record of ordered) {
       const replies = mail.replies.get(record.id) ?? [];
-      if ([record.name, record.email, record.message].some(matchesText) || replies.some(({ message }) => matchesText(message))) {
+      if ([record.name, record.email, record.message, record.phone, record.storeUrl, record.formName].some(matchesText)
+        || replies.some(({ message }) => matchesText(message))) {
         localMatches.add(record.id);
       } else {
         for (const { id } of replies) remainingIds.add(id);

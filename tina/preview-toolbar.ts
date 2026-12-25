@@ -5,6 +5,7 @@ import { canReplayPreviewEdit, isPreviewSaving, replayPreviewEdit, watchPreviewH
 import { installPreviewSaveFeedback, previewSaveStyles } from './preview-save';
 import { attachPreviewInspector } from './preview-inspector';
 import { labelRichTextFields } from './rich-copy';
+import { labelNativeFields } from './native-field-labels';
 import { outlineItemLabel } from './section-outline';
 import { outlineStyles } from './section-outline-styles';
 import { activeEditorApp } from '../src/lib/editor-pages';
@@ -325,6 +326,7 @@ export function installPreviewToolbar(cms: TinaCMS) {
   styles.textContent = viewportStyles + previewSaveStyles + outlineStyles + mobileEditorStyles;
   document.head.append(styles);
   labelRichTextFields(root);
+  labelNativeFields(root);
 
   const toolbar = document.createElement('div');
   toolbar.dataset.dalayonPreviewToolbar = '';

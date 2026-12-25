@@ -12,7 +12,9 @@ export default async function handleSubmission(request) {
   if (!email) return new Response(null, { status: 204 });
 
   const attemptId = newsletterAttemptId(payload.data?.['signup-attempt']);
-  const result = await forwardNewsletterSignup(email, newsletterSettings(), attemptId);
+  const submissionId = typeof payload.id === 'string' && payload.id.length <= 128 ? payload.id : undefined;
+  const submittedAt = typeof payload.created_at === 'string' ? Date.parse(payload.created_at) : undefined;
+  const result = await forwardNewsletterSignup(email, newsletterSettings(), attemptId, submissionId, submittedAt);
   console.info('Klaviyo newsletter submission result:', result);
   return new Response(null, { status: 204 });
 }

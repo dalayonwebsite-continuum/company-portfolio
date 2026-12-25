@@ -152,6 +152,8 @@ function messagePreview(message?: string) {
                 <h3 id="inquiry-title">{senderLabel(inquiry)}</h3>
                 {inquiry.name && inquiry.email && <span class="secondary">{inquiry.email}</span>}
                 {inquiry.phone && <span class="secondary">{inquiry.phone}</span>}
+                {inquiry.storeUrl && <span class="secondary">Shopify store URL: {inquiry.storeUrl}</span>}
+                {inquiry.formName !== 'contact' && <span class="secondary">Form: {inquiry.formName}</span>}
                 {inquiry.date && <time datetime={inquiry.date}>{dateFormat.format(new Date(inquiry.date))}</time>}
               </div>
               <div class="inquiry-actions" data-gmail-fragment="actions">

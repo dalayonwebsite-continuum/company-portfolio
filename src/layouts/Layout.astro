@@ -27,12 +27,12 @@ interface Props {
 const { page, breadcrumbLabel = Astro.url.pathname === '/' ? 'Homepage' : page.title,
   includeSiteName = false, settings = siteSettings, showSiteChrome = true, preview = false,
   savedPreview = false, header, footer } = Astro.props;
-const favicon = sectionImagePath(settings.brand?.favicon);
+const favicon = sectionImagePath(settings.brand?.favicon) ?? '/favicon.png';
 const siteName = getSiteName(settings);
 const fallbackTitle = includeSiteName ? `${page.title} | ${siteName}` : page.title;
 const { title, description, imagePath } = getPageMetadata(page, fallbackTitle, settings.seo);
 const canonical = !preview && !savedPreview && Astro.site ? new URL(Astro.url.pathname, Astro.site).href : undefined;
-const socialImage = canonical && imagePath ? new URL(imagePath, canonical).href : undefined;
+const socialImage = canonical ? new URL(imagePath ?? '/social-share.png', canonical).href : undefined;
 const visitorView = showSiteChrome && !preview && !savedPreview;
 const previewTheme = preview || savedPreview;
 const { defaultMode, showToggle } = getThemeSettings(settings);
@@ -54,6 +54,8 @@ const { defaultMode, showToggle } = getThemeSettings(settings);
     {description && <meta property="og:description" content={description} />}
     {canonical && <meta property="og:url" content={canonical} />}
     {socialImage && <meta property="og:image" content={socialImage} />}
+    {socialImage && !imagePath && <meta property="og:image:width" content="1200" />}
+    {socialImage && !imagePath && <meta property="og:image:height" content="630" />}
     <meta name="twitter:card" content={socialImage ? 'summary_large_image' : 'summary'} />
     {favicon && <link rel="icon" href={favicon} />}
     {preview && <script is:inline type="module" src={announcementScript}></script>}
@@ -114,6 +116,9 @@ const { defaultMode, showToggle } = getThemeSettings(settings);
       }
       if (editorFrame || document.querySelector('contact-phone-field')) {
         void import('../scripts/contact-phone.ts');
+      }
+      if (editorFrame || document.querySelector('dalayon-service-finder')) {
+        void import('../scripts/service-finder.ts');
       }
       if (editorFrame || document.querySelector('[data-fit-image]')) {
         void import('../scripts/image-fit.js');

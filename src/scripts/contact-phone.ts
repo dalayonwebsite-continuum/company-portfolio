@@ -30,6 +30,7 @@ class ContactPhoneField extends HTMLElement {
       strictMode: false,
       allowNumberExtensions: true,
       allowedNumberTypes: null,
+      uiTranslations: { selectedCountryAriaLabel: '${dialCode} ${countryName}, change country code' },
       fullscreenParent: this,
     });
 

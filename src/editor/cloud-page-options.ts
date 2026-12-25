@@ -1,7 +1,7 @@
 import client from '../../tina/__generated__/client';
 import { visibleArticleCategory } from '../lib/article-categories';
 import { homeDocument, publishedPath, templatePreviewPath, type EditorialCollection, type EditorPage } from '../lib/editor-pages';
-import { hasTemplateContent } from '../lib/publish-readiness';
+import { getPublishedAnchors, hasTemplateContent } from '../lib/publish-readiness';
 import { getSiteSettings } from './data';
 
 type CloudDocument = {
@@ -20,12 +20,12 @@ type CloudDocument = {
 type Connection = { edges: { node: CloudDocument | null }[]; pageInfo: { hasNextPage: boolean; endCursor: string } };
 const fields = { sitePage: 'showInNavigation _values', project: 'category author date featured', blog: 'category author date' };
 
-async function readDocuments(collection: EditorialCollection) {
+async function readDocuments(collection: EditorialCollection, anchors: boolean) {
   const connection = `${collection}Connection`;
   const query = `query EditorDocuments($cursor: String) {
     ${connection}(first: 100, after: $cursor) {
       pageInfo { hasNextPage endCursor }
-      edges { node { title draft hideTitle ${fields[collection]} _sys { path relativePath } } }
+      edges { node { title draft hideTitle ${fields[collection]} ${anchors && collection !== 'sitePage' ? '_values' : ''} _sys { path relativePath } } }
     }
   }`;
   const documents: CloudDocument[] = [];
@@ -41,14 +41,18 @@ async function readDocuments(collection: EditorialCollection) {
 
 export async function getCloudPageOptions(collection: EditorialCollection | null, categoryOptions: boolean) {
   const names: EditorialCollection[] = categoryOptions ? ['project', 'blog'] : collection ? [collection] : ['sitePage', 'project', 'blog'];
-  const [groups, { data: { siteSettings } }] = await Promise.all([
-    Promise.all(names.map(async (name) => ({ name, documents: await readDocuments(name) }))), getSiteSettings(),
+  const anchors = !categoryOptions && !collection;
+  const [groups, { data: { siteSettings } }, homepage] = await Promise.all([
+    Promise.all(names.map(async (name) => ({ name, documents: await readDocuments(name, anchors) }))), getSiteSettings(),
+    anchors ? client.request<{ page: { _values: unknown } }>({ query: 'query HomeAnchors { page(relativePath: "home.json") { _values } }' }, {}) : undefined,
   ]);
   if (categoryOptions) return {
     categories: Object.fromEntries(groups.map(({ name, documents }) => [name, documents.map(({ category }) => category)])),
     removed: siteSettings.removedArticleCategories,
   };
 
+  const publishedPaths = new Set(['/', ...groups.flatMap(({ name, documents }) => documents
+    .filter((entry) => entry.draft === false).map((entry) => publishedPath(name, entry._sys.relativePath)))]);
   const documents = groups.flatMap(({ name, documents }): EditorPage[] => documents.flatMap((entry) => {
     const path = entry._sys.path;
     const url = templatePreviewPath(path);
@@ -56,10 +60,12 @@ export async function getCloudPageOptions(collection: EditorialCollection | null
       publishedUrl: entry.draft === false ? publishedPath(name, entry._sys.relativePath) : undefined,
       showInNavigation: entry.showInNavigation ?? undefined,
       hasContent: name === 'sitePage' ? hasTemplateContent(entry._values) : undefined,
+      anchors: anchors && entry._values ? getPublishedAnchors(entry._values, publishedPath(name, entry._sys.relativePath), publishedPaths) : undefined,
       author: entry.author, date: entry.date ?? undefined,
       featured: entry.featured === true,
       category: name === 'sitePage' ? undefined : visibleArticleCategory(entry.category, siteSettings.removedArticleCategories?.[name]),
     }] : [];
   }));
-  return collection ? documents : [{ name: 'Home', path: homeDocument, url: '/_cms/home', publishedUrl: '/' }, ...documents];
+  return collection ? documents : [{ name: 'Home', path: homeDocument, url: '/_cms/home', publishedUrl: '/',
+    anchors: homepage?.data.page._values ? getPublishedAnchors(homepage.data.page._values, '/', publishedPaths) : undefined }, ...documents];
 }

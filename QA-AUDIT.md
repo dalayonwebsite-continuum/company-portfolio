@@ -1,5 +1,7 @@
 # DALAYON website and TinaCMS QA
 
+25 December 2026 retest: QA-02 and QA-03 are fixed and verified in the local editor. The readiness panel now checks Rich text links, shared and individual section anchors, and unfinished copy. The current technical changes also cover contact form registration, additional Inquiries forms and Shopify store URLs, the phone selector, Booking fallback, Services finder, newsletter reliability and privacy, and provisional metadata assets. See the [technical QA change log](HANDOFF.md#2026-12-25--technical-qa-remediation) for verification and remaining checks. Draft approvals, domain setup, GitHub visibility, Gmail push provisioning, and the residual TinaCMS Zod advisory remain open.
+
 15 December 2026 · Local checkout of `dc41a87` plus the social-link fix. Editor saves and published-content tests used a disposable local copy.
 
 ## Fix queue

@@ -1,4 +1,5 @@
 import { z } from 'astro/zod';
+import { isContactFormName } from '../lib/site-forms';
 import { klaviyoListSettings } from './klaviyo-status';
 
 const pageSize = 25;
@@ -40,7 +41,7 @@ const netlifySubmissions = z.array(z.object({
 }));
 
 type ActivityRecord = { name: string; email: string; date?: string };
-export type ContactRecord = ActivityRecord & { id: string; phone?: string; message?: string };
+export type ContactRecord = ActivityRecord & { id: string; phone?: string; storeUrl?: string; message?: string; formName: string };
 export type ContactFolder = 'inbox' | 'spam' | 'archive' | 'trash';
 type FormsFolder = Extract<ContactFolder, 'inbox' | 'spam'>;
 export type ActivityPage<Record = ActivityRecord> = { records: Record[]; notice?: string; previous?: string; next?: string };
@@ -155,17 +156,21 @@ async function siteForms(siteId: string, token: string, signal?: AbortSignal) {
   return { forms: netlifyForms.parse(body), headers };
 }
 
-async function contactForm(): Promise<FormAccess | { notice: string }> {
+type ContactFormAccess = FormAccess & { name: string };
+
+async function contactForms(): Promise<ContactFormAccess[] | { notice: string }> {
   const token = process.env.NETLIFY_FORMS_API_TOKEN?.trim();
   const siteId = contactSiteId();
   if (!token) return { notice: 'Set NETLIFY_FORMS_API_TOKEN in Netlify to view contact inquiries here.' };
   if (!siteIdentifier.test(siteId)) return { notice: 'Check the configured Netlify project ID.' };
   try {
     const { forms, headers } = await siteForms(siteId, token);
-    const form = forms.find(({ name }) => name === 'contact');
-    if (!form) return { notice: 'Netlify has no form named contact for this project yet.' };
-    if (!formIdentifier.test(form.id)) throw new Error('Netlify returned an invalid form ID.');
-    return { id: form.id, headers };
+    const contacts = forms.filter(({ name }) => isContactFormName(name));
+    if (!contacts.length) return { notice: 'Netlify has no contact forms for this project yet.' };
+    return contacts.map(({ id, name }) => {
+      if (!formIdentifier.test(id)) throw new Error('Netlify returned an invalid form ID.');
+      return { id, name, headers };
+    });
   } catch {
     return { notice: contactLoadError };
   }
@@ -182,12 +187,12 @@ async function formPage(form: FormAccess, page: number, folder: FormsFolder, siz
 }
 
 export async function findContact(id: string, includeSpam = false) {
-  const form = await contactForm();
-  if ('notice' in form) return { notice: form.notice };
+  const forms = await contactForms();
+  if ('notice' in forms) return { notice: forms.notice };
   try {
-    const record = (await allContacts(form, 'inbox', id)).find((record) => record.id === id);
+    const record = (await allContacts(forms, 'inbox', id)).find((record) => record.id === id);
     if (record || !includeSpam) return { record };
-    return { record: (await allContacts(form, 'spam', id)).find((record) => record.id === id), spam: true };
+    return { record: (await allContacts(forms, 'spam', id)).find((record) => record.id === id), spam: true };
   } catch {
     return { notice: contactLoadError };
   }
@@ -208,28 +213,34 @@ async function allFormSubmissions(form: FormAccess, folder: FormsFolder, signal:
   }
 }
 
-function contactRecord(entry: NetlifySubmission): ContactRecord {
+function contactRecord(entry: NetlifySubmission, formName: string): ContactRecord {
+  const storeUrl = entry.data?.['shopify-store-url'];
   return {
     id: entry.id,
+    formName,
     name: entry.data?.name?.trim() || entry.name?.trim() || '',
     email: entry.data?.email?.trim() || entry.email?.trim() || '',
     phone: entry.data?.phone?.trim(),
+    storeUrl: typeof storeUrl === 'string' ? storeUrl.trim() : undefined,
     message: entry.data?.message?.trim() || entry.body?.trim(),
     date: dateText(entry.created_at),
   };
 }
 
-async function allContacts(form: FormAccess, folder: FormsFolder, until?: string) {
-  return (await allFormSubmissions(form, folder, AbortSignal.timeout(6_000), until)).map(contactRecord);
+async function allContacts(forms: ContactFormAccess[], folder: FormsFolder, until?: string) {
+  const signal = AbortSignal.timeout(6_000);
+  const groups = await Promise.all(forms.map(async (form) =>
+    (await allFormSubmissions(form, folder, signal, until)).map((entry) => contactRecord(entry, form.name))));
+  return groups.flat();
 }
 
 export async function getContactOverview() {
-  const form = await contactForm();
-  if ('notice' in form) return { notice: form.notice };
+  const forms = await contactForms();
+  if ('notice' in forms) return { notice: forms.notice };
 
   const [inbox, spam] = await Promise.all([
-    allContacts(form, 'inbox').catch(() => undefined),
-    allContacts(form, 'spam').catch(() => undefined),
+    allContacts(forms, 'inbox').catch(() => undefined),
+    allContacts(forms, 'spam').catch(() => undefined),
   ]);
   return { inbox, spam };
 }
@@ -247,13 +258,14 @@ export function paginateContacts(records: ContactRecord[] | undefined, position:
 const internalFormFields = new Set(['bot-field', 'form-name', 'signup-attempt', 'subject', 'ip', 'user_agent', 'name', 'email', 'phone', 'message']);
 
 function websiteSubmission(form: NetlifyForm, entry: NetlifySubmission) {
-  const { id, name, email, phone, date } = contactRecord(entry);
-  const contact = form.name === 'contact' || form.name.startsWith('contact-');
+  const { id, name, email, phone, storeUrl, date } = contactRecord(entry, form.name);
+  const contact = isContactFormName(form.name);
   const message = entry.data?.message?.trim() || (contact ? entry.body?.trim() : undefined);
   const rawSubject = entry.data?.subject;
   const subject = typeof rawSubject === 'string' ? rawSubject.trim() : '';
   const submittedFields = (form.fields ?? []).flatMap(({ name: field, type }) => {
-    if (type === 'hidden' || internalFormFields.has(field.toLowerCase()) || !entry.data || !Object.hasOwn(entry.data, field)) return [];
+    if (type === 'hidden' || internalFormFields.has(field.toLowerCase()) || (contact && field === 'shopify-store-url')
+      || !entry.data || !Object.hasOwn(entry.data, field)) return [];
     const raw = entry.data[field];
     const value = (Array.isArray(raw) ? raw : [raw])
       .filter((item) => typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean')
@@ -264,6 +276,7 @@ function websiteSubmission(form: NetlifyForm, entry: NetlifySubmission) {
     { label: 'Subject', value: subject },
     { label: 'Name', value: name },
     { label: 'Email', value: email },
+    { label: 'Shopify store URL', value: contact ? storeUrl : undefined },
     { label: 'Phone number', value: phone || (contact ? '—' : '') },
     { label: 'Message', value: message },
     ...submittedFields,

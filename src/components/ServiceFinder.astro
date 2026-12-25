@@ -1,35 +1,12 @@
 ---
-import { getSectionType, type PageTemplate } from '../lib/page-sections';
-import { copyText } from '../lib/rich-copy';
 import { getSectionStyles } from '../lib/section-layout';
-import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
+import type { ServiceFinderOption } from '../lib/service-finder';
 
 interface Props {
-  page: PageTemplate;
+  options: ServiceFinderOption[];
 }
 
-const { page } = Astro.props;
-const intents = new Map([
-  ['/shopify-builds/', 'Rebuild my store'],
-  ['/shopify-management/', 'Manage campaigns and updates'],
-  ['/shopify-cro/', 'Improve the buying experience'],
-  ['/shopify-features/', 'Add custom functionality'],
-]);
-const columns = (page.sections ?? []).flatMap(section =>
-  section && !section.hidden && getSectionType(section) === 'multicolumn' ? section.columns ?? [] : []);
-const { publishedPaths } = await getPublishedNavigation();
-const services = new Map<string, { label: string; href: string; intent: string }>();
-for (const column of columns) {
-  const [link] = getVisibleLinks([{
-    href: column?.primaryHref?.trim(),
-    label: copyText(column?.heading),
-    hidden: column?.hidden,
-  }], publishedPaths);
-  if (!link) continue;
-  const intent = intents.get(link.href);
-  if (intent && !services.has(link.href)) services.set(link.href, { ...link, intent });
-}
-const options = [...services.values()];
+const { options } = Astro.props;
 const first = options[0];
 ---
 
@@ -48,27 +25,6 @@ const first = options[0];
     </dalayon-service-finder>
   </section>
 )}
-
-<script>
-  class ServiceFinder extends HTMLElement {
-    connectedCallback() {
-      const select = this.querySelector('select');
-      const link = this.querySelector('a');
-      if (!select || !link) return;
-      select.onchange = () => {
-        const option = select.selectedOptions[0];
-        if (!option) return;
-        link.href = option.value;
-        link.textContent = option.dataset.serviceLabel || option.text;
-      };
-      select.onchange(new Event('change'));
-    }
-  }
-
-  if (!customElements.get('dalayon-service-finder')) {
-    customElements.define('dalayon-service-finder', ServiceFinder);
-  }
-</script>
 
 <style>
   .finder-section { scroll-margin-block-start: var(--site-sticky-offset, 7rem); }

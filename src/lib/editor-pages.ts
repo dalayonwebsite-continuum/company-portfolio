@@ -70,6 +70,7 @@ export type EditorPage = {
   publishedUrl?: string;
   showInNavigation?: boolean;
   hasContent?: boolean;
+  anchors?: string[];
   featured?: boolean;
   category?: string | null;
   author?: string | null;

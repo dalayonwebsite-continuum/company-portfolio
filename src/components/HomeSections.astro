@@ -16,20 +16,22 @@ import MultirowSection from './MultirowSection.astro';
 import PillButtonsSection from './PillButtonsSection.astro';
 import RichCopy from './RichCopy.astro';
 import RichTextSection from './RichTextSection.astro';
+import ServiceFinder from './ServiceFinder.astro';
 import SlideshowSection from './SlideshowSection.astro';
 import VideoSection from './VideoSection.astro';
 import { getProjects, projectPath } from '../lib/projects';
-import { parseCopy } from '../lib/markdown-copy';
 import { marqueeDefaultWidth } from '../lib/marquee';
 import { blogPostPath, getBlogPosts } from '../lib/blogs';
 import { allArticleCategories, filterArticleCategories, visibleArticleCategory } from '../lib/article-categories';
-import { getSectionType, isFeaturedProjectLimit, legacyTextBlocks, type PageTemplate } from '../lib/page-sections';
+import { getSectionType, isFeaturedProjectLimit, type PageTemplate } from '../lib/page-sections';
 import { getIncompleteSectionMessage } from '../lib/publish-readiness';
-import { copyText, type RichCopy as RichCopyValue } from '../lib/rich-copy';
+import { copyText } from '../lib/rich-copy';
 import { getEyebrowStyles, getSectionStyles } from '../lib/section-layout';
-import { makeSitePageSlug } from '../lib/site-page-slug';
+import { sectionAnchors } from '../lib/section-anchors';
 import { getBreadcrumbPosition, siteSettings, type SiteSettings } from '../lib/site-settings';
 import { resolvePaletteColor } from '../lib/site-theme';
+import { serviceFinderOptions } from '../lib/service-finder';
+import { getPublishedNavigation } from '../lib/site-navigation';
 
 interface Props {
   data: PageTemplate;
@@ -38,9 +40,10 @@ interface Props {
   savedPreview?: boolean;
   settings?: SiteSettings;
   breadcrumbLabel?: string;
+  showServiceFinder?: boolean;
 }
 
-const { data, showTitle = false, preview = false, savedPreview = false, settings = siteSettings,
+const { data, showTitle = false, preview = false, savedPreview = false, settings = siteSettings, showServiceFinder = false,
   breadcrumbLabel = data.title ?? 'DALAYON' } = Astro.props;
 const { navigation, removedArticleCategories } = settings;
 const reviewView = preview || savedPreview;
@@ -60,54 +63,12 @@ const firstNewsletterIndex = sections.findIndex(({ type }) => type === 'newslett
 const hasStory = Astro.slots.has('story');
 const storyIndex = hasStory ? sections.findIndex(({ type }) => type === 'story') : -1;
 const titleIndex = storyIndex >= 0 ? storyIndex : sections.findIndex(({ type }) => type === 'hero' || type === 'listing' || type === 'posts');
-const beforeLast = Astro.slots.has('before-last') ? await Astro.slots.render('before-last') : undefined;
-const anchorIds = new Map<number, string>();
-const rowAnchorIds = new Map<number, ReadonlyMap<number, string>>();
-const jumpLinks: { id: string; label: string }[] = [];
-const usedIds = new Set<string>();
-
-function registerJump(heading: RichCopyValue, existingId?: string) {
-  const label = copyText(parseCopy(heading)).replace(/\s+/g, ' ');
-  if (!label) return undefined;
-  const base = 'section-' + (makeSitePageSlug(label) || 'heading');
-  let id = existingId ?? base;
-  for (let duplicate = 2; usedIds.has(id); duplicate++) id = base + '-' + duplicate;
-  usedIds.add(id);
-  jumpLinks.push({ id, label });
-  return id;
-}
-
-// Keep section anchors available independently of the navigation row.
-sections.forEach(({ section, type, review }, index) => {
-  const { layout } = section;
-  if (index === lastContentIndex && beforeLast?.includes('id="find-your-solution"')) {
-    registerJump('Find your solution', 'find-your-solution');
-  }
-  if (index === titleIndex || !type || ['hero', 'slideshow', 'story', 'jumplinks'].includes(type) ||
-    (type === 'contact' && index !== firstContactIndex) ||
-    (type === 'marquee' && layout?.showMarqueeHeading !== true) ||
-    (type === 'multicolumn' && layout?.showColumnHeading === false) ||
-    (!review && getIncompleteSectionMessage(section, data))) return;
-
-  if (type === 'multirow') {
-    const ids = new Map<number, string>();
-    section.rows?.forEach((row, rowIndex) => {
-      const id = row && !row.hidden ? registerJump(row.heading) : undefined;
-      if (id) ids.set(rowIndex, id);
-    });
-    if (ids.size) {
-      rowAnchorIds.set(index, ids);
-      return;
-    }
-    if (layout?.showRowHeading === false) return;
-  }
-
-  const heading = type === 'text' ? (section.blocks ?? legacyTextBlocks(section)).find((block) =>
-    block && !block.hidden && copyText(block.heading) &&
-    (block._template === 'heading' || block.__typename?.endsWith('BlocksHeading')))?.heading
-    : copyText(section.heading) ? section.heading : review?.heading;
-  const id = registerJump(heading, type === 'contact' ? 'contact' : undefined);
-  if (id) anchorIds.set(index, id);
+const finderOptions = showServiceFinder ? serviceFinderOptions(data, (await getPublishedNavigation()).publishedPaths) : [];
+const hasFinder = finderOptions.length > 1;
+const { anchorIds, rowAnchorIds, jumpLinks } = sectionAnchors(sections, {
+  titleIndex,
+  serviceFinderIndex: hasFinder ? lastContentIndex : undefined,
+  incomplete: (section) => Boolean(getIncompleteSectionMessage(section, data)),
 });
 
 const [projects, posts] = await Promise.all([
@@ -254,7 +215,7 @@ const postLinks = posts.map((post) => ({ ...post.data, href: blogPostPath(post),
   );
 }).map((content, index) => (
   <>
-    {index === lastContentIndex && beforeLast && <Fragment set:html={beforeLast} />}
+    {index === lastContentIndex && hasFinder && <ServiceFinder options={finderOptions} />}
     {content}
   </>
 ))}

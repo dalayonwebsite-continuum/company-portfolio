@@ -78,6 +78,7 @@ export function PublishPanel({ template, header, footer, pages, path, isLocal, s
   const templateState = usePublishForm(template);
   const headerState = usePublishForm(header);
   const footerState = usePublishForm(footer);
+  const checksReady = Boolean(pages && templateState.values && 'title' in templateState.values && headerState.values && footerState.values);
   const sources = [
     { label: 'Template', form: template, dirty: templateState.dirty, issues: getPublishIssues(templateState.values, pages, path, true) },
     { label: 'Header', form: header, dirty: headerState.dirty, issues: getPublishIssues(headerState.values, pages) },
@@ -97,15 +98,15 @@ export function PublishPanel({ template, header, footer, pages, path, isLocal, s
 
   const panel = (
     <details className="dalayon-publish-panel">
-      <summary>Publish readiness <span>{summary || (pages ? 'No issues found' : 'Checking…')}</span></summary>
+      <summary>Publish readiness <span>{summary || (checksReady ? 'No issues found' : 'Checking…')}</span></summary>
       <div className="dalayon-publish-panel__body">
         <dl>
           <div><dt>Editor changes</dt><dd>{saveStatus}</dd></div>
           <div><dt>Saved visibility</dt><dd>{template ? savedVisibility : 'Loading'}</dd></div>
           <div><dt>Public deployment</dt><dd>{isLocal ? 'Push your saved changes, then check Netlify Deploys.' : 'Check Netlify Deploys for the build from your latest save.'}</dd></div>
         </dl>
-        {!pages && <p>Page and link checks are waiting for site content.</p>}
-        {issues.length === 0 ? <p>No issues found in the available checks.</p> : groups.map(({ label, priority, items, sections }) => (
+        {!checksReady && <p>Page and link checks are waiting for site content.</p>}
+        {issues.length === 0 ? checksReady && <p>No issues found in the available checks.</p> : groups.map(({ label, priority, items, sections }) => (
           <details key={priority} open={priority === 'fix'} className="dalayon-publish-panel__issues" data-priority={priority}>
             <summary>{label} <span>{items.length}</span></summary>
             {Object.entries(sections).map(([section, findings]) => (
