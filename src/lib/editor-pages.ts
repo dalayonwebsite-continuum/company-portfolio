@@ -5,7 +5,8 @@ export const settingsDocument = 'src/content/settings/site.json';
 export const klaviyoEditorRoute = '/_cms/apps/klaviyo';
 export const netlifyFormsEditorRoute = '/_cms/apps/netlify-forms';
 export const bookingsEditorRoute = '/_cms/apps/bookings';
-export const systemUpdatesEditorRoute = '/_cms/apps/system-updates';
+export const systemUpdatesEditorRoute = '/_cms/system-updates';
+export const legacySystemUpdatesEditorRoute = '/_cms/apps/system-updates';
 export const websiteActivityEditorRoute = '/_cms/apps/website-activity';
 export const gmailEditorApp = { id: 'websiteActivityApp', label: 'Inquiries', url: websiteActivityEditorRoute } as const;
 export const klaviyoEditorApp = { id: 'klaviyoApp', label: 'Klaviyo', url: klaviyoEditorRoute } as const;
@@ -19,12 +20,19 @@ export const editorApps = [
   klaviyoEditorApp,
   { id: 'netlifyFormsApp', label: 'Netlify Forms', url: netlifyFormsEditorRoute },
   { id: 'bookingsApp', label: 'Bookings', url: bookingsEditorRoute },
-  { id: 'systemUpdatesApp', label: 'System Updates', url: systemUpdatesEditorRoute },
 ] as const;
+export const systemUpdatesEditor = { id: 'systemUpdates', label: 'System Updates', url: systemUpdatesEditorRoute } as const;
+export const editorTools = [systemUpdatesEditor, ...editorApps] as const;
 
 export function activeEditorApp(hash: string) {
   const route = hash.slice(1).split(/[?#]/, 1)[0].replace(/\/$/, '');
   return editorApps.find(({ url }) => route === '/~' + url);
+}
+
+export function activeEditorTool(hash: string) {
+  const route = hash.slice(1).split(/[?#]/, 1)[0].replace(/\/$/, '');
+  if (route === '/~' + legacySystemUpdatesEditorRoute) return systemUpdatesEditor;
+  return editorTools.find(({ url }) => route === '/~' + url);
 }
 export const articleDirectories = { blog: 'src/content/blogs/', project: 'src/content/projects/' } as const;
 export type ArticleCollection = keyof typeof articleDirectories;

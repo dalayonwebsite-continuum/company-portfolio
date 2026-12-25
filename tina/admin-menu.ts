@@ -4,7 +4,7 @@ import { navigateEditorPage } from './editor-pages';
 import { protectEditorNavigation } from './editor-navigation';
 import { installMediaAccessibility } from './media-accessibility';
 import { installCollectionListStyles } from './collection-list-styles';
-import { activeEditorApp, editorApps, gmailEditorApp, gmailUnreadMessage, klaviyoEditorApp, klaviyoNewSubscribersMessage } from '../src/lib/editor-pages';
+import { activeEditorApp, activeEditorTool, editorApps, editorTools, gmailEditorApp, gmailUnreadMessage, klaviyoEditorApp, klaviyoNewSubscribersMessage, systemUpdatesEditor } from '../src/lib/editor-pages';
 import { cloudPreviewReady, renewCloudPreviewSession } from './cloud-preview';
 import type { TinaCMS } from 'tinacms';
 
@@ -19,7 +19,7 @@ const editorRoutes = new Map([
   ['headerGroup', '/_cms/header'],
   ['footerGroup', '/_cms/footer'],
   ['siteSettings', '/_cms/settings'],
-  ...editorApps.map(({ id, url }) => [id, url] as const),
+  ...editorTools.map(({ id, url }) => [id, url] as const),
 ]);
 const collectionLink = (name: string) => `:is(a[href$="/collections/${name}/~"], a[data-dalayon-editor-collection="${name}"])`;
 const homepageLink = collectionLink('page');
@@ -55,11 +55,11 @@ function updateCollectionRoute(root: HTMLElement) {
   root.toggleAttribute('data-dalayon-collection-search', allowed);
   root.toggleAttribute('data-dalayon-create-document', /^#\/collections\/new\/(?:sitePage|project|blog)(?:\/|$)/.test(hash));
   if (allowed) root.querySelector('form input[name="search"][placeholder="Search..."]')?.setAttribute('aria-label', 'Search documents');
-  const activeApp = activeEditorApp(hash);
-  if (activeApp) showAppNavigation(root);
-  for (const { id } of editorApps) {
+  const activeTool = activeEditorTool(hash);
+  if (activeTool) showToolNavigation(root);
+  for (const { id } of editorTools) {
     for (const link of root.querySelectorAll(collectionLink(id))) {
-      if (activeApp?.id === id) link.setAttribute('aria-current', 'page');
+      if (activeTool?.id === id) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
   }
@@ -115,7 +115,7 @@ function groupCollections(list: HTMLUListElement) {
   originalHeading.style.display = 'none';
 }
 
-function appLink({ id, label, url }: typeof editorApps[number]) {
+function toolLink({ id, label, url }: typeof editorTools[number]) {
   const link = document.createElement('a');
   link.className = 'flex items-center gap-2 rounded-md px-2 py-2 text-sm font-medium text-gray-800 hover:bg-gray-100';
   link.dataset.dalayonEditorCollection = id;
@@ -196,26 +196,36 @@ function watchAppCounter(counter: AppCounter, root: HTMLElement, signal: AbortSi
   void refresh();
 }
 
-function showAppNavigation(root: HTMLElement) {
+function toolNavigation(label: string, entries: readonly typeof editorTools[number][]) {
+  const navigation = document.createElement('nav');
+  navigation.setAttribute('aria-label', label);
+  const heading = document.createElement('h4');
+  heading.className = 'uppercase font-sans font-bold text-sm text-gray-700';
+  heading.textContent = label;
+  navigation.append(heading, ...entries.map(toolLink));
+  return navigation;
+}
+
+function showToolNavigation(root: HTMLElement) {
   const emptyPanel = root.querySelector('a[href="https://tina.io/docs/r/visual-editing-setup"]')?.closest('div');
   if (!emptyPanel || emptyPanel.querySelector('[data-dalayon-app-navigation]')) return;
   emptyPanel.dataset.dalayonAppEmpty = '';
-  const navigation = document.createElement('nav');
-  navigation.dataset.dalayonAppNavigation = '';
-  navigation.setAttribute('aria-label', 'Apps');
-  const heading = document.createElement('h4');
-  heading.className = 'uppercase font-sans font-bold text-sm text-gray-700';
-  heading.textContent = 'Apps';
-  navigation.append(heading, ...editorApps.map(appLink));
-  emptyPanel.append(navigation);
+  const systemNavigation = toolNavigation('System', [systemUpdatesEditor]);
+  systemNavigation.dataset.dalayonSystemNavigation = '';
+  const appNavigation = toolNavigation('Apps', editorApps);
+  appNavigation.dataset.dalayonAppNavigation = '';
+  emptyPanel.append(systemNavigation, appNavigation);
 }
 
-function groupApps(list: HTMLUListElement) {
+function groupTools(list: HTMLUListElement) {
   if (list.querySelector('[data-dalayon-menu-group="apps"]')) return;
+  const systemItem = document.createElement('li');
+  systemItem.append(toolLink(systemUpdatesEditor));
+  list.append(menuHeading('system', 'System'), systemItem);
   list.append(menuHeading('apps', 'Apps'));
   for (const app of editorApps) {
     const item = document.createElement('li');
-    item.append(appLink(app));
+    item.append(toolLink(app));
     list.append(item);
   }
 }
@@ -226,7 +236,7 @@ function groupMenus(root: HTMLElement) {
     const list = link.closest('ul');
     if (!list) continue;
     groupCollections(list);
-    groupApps(list);
+    groupTools(list);
     for (const [name, url] of editorRoutes) {
       const editorLink = list.querySelector<HTMLAnchorElement>(collectionLink(name));
       if (!editorLink) continue;
@@ -256,7 +266,7 @@ export function organizeAdminMenu(cms: TinaCMS) {
     if (!url) return;
     event.preventDefault();
     navigateEditorPage({ url });
-    if (activeEditorApp('#/~' + url)) {
+    if (activeEditorTool('#/~' + url)) {
       link?.closest('.z-overlay')?.querySelector<HTMLButtonElement>('.w-96 button.pointer-events-auto.p-2')?.click();
     }
   }, { capture: true, signal: menuEvents.signal });

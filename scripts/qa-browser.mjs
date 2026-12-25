@@ -189,27 +189,54 @@ async function editorChecks() {
     assert.ok((await page.locator('#tina-iframe').boundingBox()).width <= 430, 'Mobile TinaCMS preview did not resize.');
     await page.locator('[data-dalayon-preview-modes]').getByRole('button', { name: 'Desktop', exact: true }).click();
 
-    // Navigate via the normal editor entry point and verify the custom Apps sidebar.
-    const apps = [['website-activity', 'Inquiries'], ['klaviyo', 'Klaviyo'], ['netlify-forms', 'Netlify Forms'], ['bookings', 'Bookings'], ['system-updates', 'System Updates']];
-    const initialLink = page.locator('a[href="#/~/_cms/apps/website-activity"]:visible').first();
+    // System Updates is a main menu utility with its own navigation, separate from the integration Apps.
+    const apps = [['website-activity', 'Inquiries'], ['klaviyo', 'Klaviyo'], ['netlify-forms', 'Netlify Forms'], ['bookings', 'Bookings']];
+    const systemHash = '#/~/_cms/system-updates';
+    const initialLink = page.locator(`a[href="${systemHash}"]:visible`).first();
     if (!(await initialLink.isVisible())) await page.getByRole('button', { name: 'Open navigation menu' }).click();
     await initialLink.waitFor({ state: 'visible' });
+    assert.equal(await initialLink.evaluate(link => link.closest('li')?.previousElementSibling?.getAttribute('data-dalayon-menu-group')), 'system',
+      'System Updates must be a separate main menu section before Apps.');
     await initialLink.click();
-    const activeNav = page.locator('nav[data-dalayon-app-navigation]:visible').first();
-    // Tina's collection menu can remain mounted during the transition into the Apps panel.
-    // Use its dedicated visible Apps navigation after the first app opens.
+    await page.waitForFunction((target) => location.hash.split('?')[0] === target, systemHash);
+    const appNav = page.locator('nav[data-dalayon-app-navigation]:visible').first();
+    const systemNav = page.locator('nav[data-dalayon-system-navigation]:visible').first();
+    const systemLink = systemNav.locator(`a[href="${systemHash}"]`);
+    const waitForSystem = async () => {
+      await page.waitForFunction((target) => location.hash.split('?')[0] === target, systemHash);
+      await page.frameLocator('#tina-iframe').getByRole('heading', { name: 'System Updates', exact: true }).first().waitFor({ state: 'visible' });
+      await systemNav.waitFor({ state: 'visible' });
+      await systemNav.locator(`[aria-current="page"][href="${systemHash}"]`).waitFor({ state: 'visible' });
+    };
+    await waitForSystem();
+    await appNav.waitFor({ state: 'visible' });
+    assert.deepEqual(await appNav.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href'))), apps.map(([path]) => `#/~/_cms/apps/${path}`),
+      'Only the four integration Apps should appear in Apps navigation.');
+    assert.equal(await systemNav.locator('a').count(), 1, 'System navigation should contain its standalone System Updates entry.');
+
+    // Tina's collection menu can remain mounted during transitions. Use the dedicated visible tool navigation.
     for (let cycle = 0; cycle < 2; cycle++) {
       for (const [path, heading] of apps) {
-        if (cycle !== 0 || path !== 'website-activity') {
-          await activeNav.waitFor({ state: 'visible' });
-          await activeNav.locator(`a[href="#/~/_cms/apps/${path}"]`).click();
-        }
-        await page.waitForFunction((target) => location.hash.split('?')[0] === target, `#/~/_cms/apps/${path}`);
+        await appNav.waitFor({ state: 'visible' });
+        const hash = `#/~/_cms/apps/${path}`;
+        await appNav.locator(`a[href="${hash}"]`).click();
+        await page.waitForFunction((target) => location.hash.split('?')[0] === target, hash);
         await page.frameLocator('#tina-iframe').getByRole('heading', { name: heading, exact: true }).first().waitFor({ state: 'visible' });
-        await activeNav.waitFor({ state: 'visible' });
+        await appNav.locator(`[aria-current="page"][href="${hash}"]`).waitFor({ state: 'visible' });
         console.log(`[QA] TinaCMS Apps → ${heading} opened (cycle ${cycle + 1}).`);
       }
+      await systemLink.click();
+      await waitForSystem();
+      console.log(`[QA] TinaCMS System → System Updates opened (cycle ${cycle + 1}).`);
     }
+
+    await page.evaluate(() => { location.hash = '#/~/_cms/apps/system-updates'; });
+    await page.waitForFunction(() => document.querySelector('#tina-iframe')?.contentDocument?.location.pathname === '/_cms/apps/system-updates');
+    await page.frameLocator('#tina-iframe').getByRole('heading', { name: 'System Updates', exact: true }).first().waitFor({ state: 'visible' });
+    await systemNav.locator(`[aria-current="page"][href="${systemHash}"]`).waitFor({ state: 'visible' });
+    await systemLink.click();
+    await waitForSystem();
+    console.log('[QA] Previous System Updates link remains compatible and highlights the standalone navigation.');
 
     await visit(page, '/admin/index.html#/~/_cms/pages/qa-update-fixture');
     await page.frameLocator('#tina-iframe').locator('main').first().waitFor();
@@ -221,10 +248,20 @@ async function editorChecks() {
     await field.fill(title);
     await page.getByRole('button', { name: /^Save(?: page)?$/i }).first().click();
     const deadline = Date.now() + 30_000;
+    let pendingRead;
     for (;;) {
-      const data = JSON.parse(await readFile(fixtureFile, 'utf8'));
-      if (data.title === title) { assert.equal(data.draft, true, 'Editor save altered the fixture draft status.'); break; }
-      if (Date.now() >= deadline) throw new Error('The TinaCMS editor did not save the fixture to its local content file.');
+      let data;
+      try {
+        data = JSON.parse(await readFile(fixtureFile, 'utf8'));
+        pendingRead = undefined;
+      } catch (error) {
+        // Tina may write the local JSON file in place. Retry a partial read during the
+        // same bounded save window, but surface persistent corruption or other I/O errors.
+        if (!(error instanceof SyntaxError) && error?.code !== 'ENOENT') throw error;
+        pendingRead = error;
+      }
+      if (data?.title === title) { assert.equal(data.draft, true, 'Editor save altered the fixture draft status.'); break; }
+      if (Date.now() >= deadline) throw new Error('The TinaCMS editor did not save valid fixture content to its local file.', { cause: pendingRead });
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
     const previewDeadline = Date.now() + 20_000;
@@ -234,7 +271,7 @@ async function editorChecks() {
       if (Date.now() >= previewDeadline) throw new Error('The saved fixture did not appear in the standalone preview after content indexing.');
       await new Promise((resolve) => setTimeout(resolve, 600));
     }
-    console.log('[QA] Mobile/desktop visual editor, all Apps, standalone draft preview and persisted draft save verified.');
+    console.log('[QA] Mobile/desktop visual editor, all Apps, System Updates, standalone draft preview and persisted draft save verified.');
   } catch (error) {
     console.error('[QA] Editor diagnostic', { url: page.url(), errors: errors.slice(-15),
       visibleText: (await page.locator('body').innerText().catch(() => '')).slice(0, 1500),

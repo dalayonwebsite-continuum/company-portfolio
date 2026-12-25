@@ -1,6 +1,7 @@
 ---
 import { systemUpdatesEditorRoute } from '../lib/editor-pages';
 import { systemUpdateAdvisory, systemUpdateBranch, systemUpdateProject, systemUpdateRepository, type SystemUpdateBuild } from '../lib/system-updates';
+import { isUpdatePreview } from '../lib/update-preview';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
 import { getSystemUpdateStatus, systemUpdateCacheMinutes, type QaStatus } from './system-updates';
 
@@ -12,6 +13,8 @@ const hosted = !import.meta.env.DEV;
 const session = Astro.cookies.get(previewCookie)?.value;
 const user = hosted && session ? await getPreviewUser(`Bearer ${session}`) : undefined;
 const authorized = !hosted || isEditorProjectAdmin(user);
+const verifiedOwnerId = hosted && !isUpdatePreview && build.branch !== systemUpdateBranch &&
+  user?.id && user.id === process.env.TINA_FOLDER_OWNER_ID?.trim() ? user.id : undefined;
 Astro.response.headers.set('Cache-Control', 'private, no-store, no-transform');
 Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 Astro.response.headers.set('Referrer-Policy', 'no-referrer');
@@ -27,8 +30,43 @@ const historyLabels = { closed: 'Closed', merged: 'Merged' };
 const statusClass = (qa: QaStatus | undefined) => !qa ? 'neutral' : qa.state === 'passed' ? 'good' : qa.state === 'failed' ? 'bad' : qa.state === 'running' || qa.state === 'not-run' || qa.state === 'stale' ? 'attention' : 'neutral';
 const updateCount = status?.packages.filter(pkg => pkg.state === 'available').length ?? 0;
 const unknownCount = status?.packages.filter(pkg => pkg.state === 'unknown').length ?? 0;
+const requestCount = status?.openRequests.length ?? 0;
+const readyCount = status?.openRequests.filter(request => request.stageEligible && request.qa?.state === 'passed').length ?? 0;
 const tinaVersion = build.versions.tinacms?.join(', ') || 'Unavailable';
 const formatted = (value?: string) => value ? dateFormat.format(new Date(value)) : '—';
+const nextAction = !status || status.githubState !== 'available' ? {
+  title: 'Update requests could not be checked',
+  guidance: 'Refresh shortly or review the open requests directly in GitHub.',
+  action: 'Open GitHub requests', href: `${github}/pulls`, external: true,
+} : readyCount ? {
+  title: `${readyCount} ${readyCount === 1 ? 'update is' : 'updates are'} ready for staging review`,
+  guidance: 'Review the changes and successful QA results, then open the trusted staging workflow for a selected request.',
+  action: 'Review tested updates', href: '#updates-title', external: false,
+} : requestCount ? {
+  title: `${requestCount} ${requestCount === 1 ? 'update request' : 'update requests'} awaiting verification`,
+  guidance: 'Open the requests below to see their test results and what needs to be resolved. Staging becomes available after a matching, successful QA run.',
+  action: 'Review pending updates', href: '#updates-title', external: false,
+} : updateCount ? {
+  title: 'A newer stable package is available',
+  guidance: 'Dependabot checks for compatible versions and opens update requests on its scheduled runs. Review package versions in the meantime.',
+  action: 'Review package versions', href: '#packages-title', external: false,
+} : unknownCount ? {
+  title: 'Some package versions could not be checked',
+  guidance: 'No open update requests were found. Refresh the registry status shortly.',
+  action: 'Review package versions', href: '#packages-title', external: false,
+} : {
+  title: 'No updates awaiting review',
+  guidance: 'All checked package versions have no newer stable release. Scheduled checks will look for new releases.',
+  action: 'Review package versions', href: '#packages-title', external: false,
+};
+const qaGuidance = {
+  passed: 'Review the tested changes before preparing staging.',
+  failed: 'Open the test results to identify and resolve the failure before staging.',
+  running: 'Wait for the current QA run to finish.',
+  'not-run': 'Wait for the automated QA run for this request.',
+  stale: 'Update the branch from current main and rerun QA.',
+  unknown: 'Refresh the status or review the request in GitHub before staging.',
+};
 ---
 
 <!doctype html>
@@ -37,15 +75,14 @@ const formatted = (value?: string) => value ? dateFormat.format(new Date(value))
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>System Updates | DALAYON Apps</title>
+    <title>System Updates | DALAYON</title>
   </head>
   <body>
     <main>
       <header class="app-header">
         <div>
-          <p class="breadcrumb">Apps <span aria-hidden="true">/</span> System Updates</p>
           <h1>System Updates</h1>
-          {authorized && <p>Monitor stable TinaCMS releases and review verified updates before release.</p>}
+          {authorized && <p>Check for stable TinaCMS releases and verify updates in private staging.</p>}
         </div>
         {authorized && <a class="button primary" href={`${systemUpdatesEditorRoute}?refresh=1`}>Check for updates</a>}
       </header>
@@ -64,14 +101,47 @@ const formatted = (value?: string) => value ? dateFormat.format(new Date(value))
           <section class="card metric"><h2>Staging checks</h2><p class="metric-value smaller">{status?.staging.qa ? qaLabels[status.staging.qa.state] : 'Not verified'}</p><p>Current staging commit</p></section>
         </div>
 
+        <section class="card next-action" aria-labelledby="next-action-title">
+          <div>
+            <h2 id="next-action-title">{nextAction.title}</h2>
+            <p class="description">{nextAction.guidance}</p>
+          </div>
+          <a class="button" href={nextAction.href} target={nextAction.external ? '_blank' : undefined} rel={nextAction.external ? 'noopener noreferrer' : undefined}>{nextAction.action}</a>
+        </section>
+
+        <div class="workflow-grid">
+          <section class="card" aria-labelledby="updates-title">
+            <div class="section-heading"><h2 id="updates-title">Update requests{status?.githubState === 'available' ? ` (${requestCount})` : ''}</h2><a class="text-link" href={`${github}/pulls`} target="_blank" rel="noopener noreferrer">Open GitHub</a></div>
+            {status?.githubState !== 'available' ? <p role="status">GitHub update requests are unavailable. No release readiness has been assumed.</p> : !status.openRequests.length ? <p>No open npm dependency update requests in the recent GitHub results.</p> : <ul class="request-list">
+              {status.openRequests.map(request => <li>
+                <div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {request.sha.slice(0, 7)} · {formatted(request.updatedAt)}</p></div>
+                <div class="request-actions"><span class:list={['badge', statusClass(request.qa)]}>{qaLabels[request.qa?.state ?? 'unknown']}</span>{request.qa?.url && <a href={request.qa.url} target="_blank" rel="noopener noreferrer">View tests</a>}<a href={request.url} target="_blank" rel="noopener noreferrer">Review update</a></div>
+                {request.stageEligible && request.qa?.state === 'passed' ? <section class="stage-candidate" aria-labelledby={`stage-title-${request.number}`}><h3 id={`stage-title-${request.number}`}>Prepare private staging</h3><p>Review the changes, including any schema lock changes, then run the trusted staging workflow from main using pull request <strong>#{request.number}</strong> and the exact candidate SHA below.</p><label for={`stage-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open staging workflow</a></section> : <p class="request-notice">{request.qa?.reason ?? qaGuidance[request.qa?.state ?? 'unknown']}{!request.stageEligible && request.qa?.state === 'passed' ? ' This branch requires separate review.' : ''}</p>}
+              </li>)}
+            </ul>}
+          </section>
+
+          <section class="card" aria-labelledby="staging-title">
+            <div class="section-heading"><h2 id="staging-title">Private staging</h2><span class:list={['badge', status?.staging.preview === 'verified' ? 'good' : 'neutral']}>{status?.staging.preview === 'verified' ? 'Preview verified' : 'Preview unverified'}</span></div>
+            {status?.staging.state === 'available' ? <>
+              <p><a href={`${github}/tree/${systemUpdateBranch}`} target="_blank" rel="noopener noreferrer">{systemUpdateBranch}</a> · <a href={`${github}/commit/${status.staging.sha}`} target="_blank" rel="noopener noreferrer">{status.staging.sha?.slice(0, 7)}</a></p>
+              <div class="staging-check"><span class:list={['badge', statusClass(status.staging.qa)]}>{qaLabels[status.staging.qa?.state ?? 'unknown']}</span>{status.staging.qa?.url && <a href={status.staging.qa.url} target="_blank" rel="noopener noreferrer">View tests</a>}</div>
+              <div class="staging-check"><span class:list={['badge', status.staging.mainFreshness === 'current' ? 'good' : status.staging.mainFreshness === 'behind' ? 'attention' : 'neutral']}>{status.staging.mainFreshness === 'current' ? 'Includes current main' : status.staging.mainFreshness === 'behind' ? 'Main changes pending' : 'Main freshness unverified'}</span>{status.staging.mainSha && <a href={`${github}/commit/${status.staging.mainSha}`} target="_blank" rel="noopener noreferrer">Main {status.staging.mainSha.slice(0, 7)}</a>}</div>
+              <p class="description">{status.staging.preview === 'verified' ? 'The checks and deployment match the current staging commit.' : 'The staging commit still requires matching successful QA and deployment evidence.'} {status.staging.mainFreshness === 'behind' ? 'Refresh staging to include newer main changes before release.' : status.staging.mainFreshness !== 'current' ? 'Confirm staging includes current main before release.' : status.staging.preview === 'verified' ? 'Review the signed-in editor before approving release.' : 'Check the deployment status before reviewing.'}</p>
+              {status.staging.url && <div class="link-buttons"><a class="button" href={`${status.staging.url}/admin/index.html`} target="_blank" rel="noopener noreferrer">Open staging editor</a><a class="button" href={status.staging.url} target="_blank" rel="noopener noreferrer">Open staging site{status.staging.preview === 'verified' ? '' : ' (unverified)'}</a></div>}
+            </> : <p>{status?.staging.state === 'missing' ? 'The dedicated staging branch has not been created.' : 'The staging branch or deploy status could not be verified.'}</p>}
+            <div class="link-buttons"><a class="text-link" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open trusted staging workflow</a><a class="text-link" href={`${systemUpdateProject}/deploys`} target="_blank" rel="noopener noreferrer">Review Netlify deployments</a></div>
+          </section>
+        </div>
+
         <section class="card" aria-labelledby="security-title">
           <div class="section-heading">
             <h2 id="security-title">Security advisory</h2>
             <span class:list={['badge', status?.affectedZodVersions.length ? 'attention' : 'neutral']}>{status?.affectedZodVersions.length ? 'Temporary exception · monitored' : 'Review audit results'}</span>
           </div>
           <p><strong>GHSA-mrhx-c7xc-m3w5</strong> · Zod availability vulnerability · High severity</p>
-          <p class="description">The earlier audit reported eight related package findings from this advisory. {status?.affectedZodVersions.length ? <>This build still locks affected Zod versions ({status.affectedZodVersions.join(', ')}). Confirm TinaCMS uses the patched Zod API and review a passing audit before closing the exception.</> : 'Confirm TinaCMS uses the patched Zod API and review the latest audit before closing the exception.'} New security findings require separate review.</p>
-          <div class="link-buttons"><a class="text-link" href={systemUpdateAdvisory} target="_blank" rel="noopener noreferrer">View security advisory</a><a class="text-link" href={`${github}/actions/workflows/system-updates.yml`} target="_blank" rel="noopener noreferrer">View QA audit reports</a></div>
+          <p class="description">The earlier audit reported eight related package findings from this advisory. {status?.affectedZodVersions.length ? <>This build still locks affected Zod versions ({status.affectedZodVersions.join(', ')}). </> : ''}Confirm a compatible upstream fix and a passing audit before closing the exception. New security findings require separate review.</p>
+          <div class="link-buttons"><a class="text-link" href={systemUpdateAdvisory} target="_blank" rel="noopener noreferrer">View security advisory</a><a class="text-link" href={`${github}/actions/workflows/system-updates.yml`} target="_blank" rel="noopener noreferrer">View QA audit reports</a><a class="text-link" href={`${github}/settings/security_analysis`} target="_blank" rel="noopener noreferrer">GitHub security settings</a></div>
         </section>
 
         <section class="card" aria-labelledby="packages-title">
@@ -91,32 +161,6 @@ const formatted = (value?: string) => value ? dateFormat.format(new Date(value))
           </div> : <p role="alert">Package release information is temporarily unavailable.</p>}
         </section>
 
-        <div class="workflow-grid">
-          <section class="card" aria-labelledby="updates-title">
-            <div class="section-heading"><h2 id="updates-title">Update requests</h2><a class="text-link" href={`${github}/pulls`} target="_blank" rel="noopener noreferrer">Open GitHub</a></div>
-            {status?.githubState !== 'available' ? <p role="status">GitHub update requests are unavailable. No release readiness has been assumed.</p> : !status.openRequests.length ? <p>No open npm dependency update requests in the recent GitHub results.</p> : <ul class="request-list">
-              {status.openRequests.map(request => <li>
-                <div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {request.sha.slice(0, 7)} · {formatted(request.updatedAt)}</p></div>
-                <div class="request-actions"><span class:list={['badge', statusClass(request.qa)]}>{qaLabels[request.qa?.state ?? 'unknown']}</span>{request.qa?.url && <a href={request.qa.url} target="_blank" rel="noopener noreferrer">View tests</a>}<a href={request.url} target="_blank" rel="noopener noreferrer">Review update</a></div>
-                {request.qa?.reason && <p class="request-notice">{request.qa.reason}</p>}
-                {request.stageEligible && request.qa?.state === 'passed' && <details class="stage-candidate"><summary>Prepare private staging</summary><p>After reviewing this update, run the trusted staging workflow from main for pull request #{request.number}. Review any Tina schema and lockfile changes first.</p><label for={`stage-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open staging workflow</a></details>}
-              </li>)}
-            </ul>}
-          </section>
-
-          <section class="card" aria-labelledby="staging-title">
-            <div class="section-heading"><h2 id="staging-title">Private staging</h2><span class:list={['badge', status?.staging.preview === 'verified' ? 'good' : 'neutral']}>{status?.staging.preview === 'verified' ? 'Preview verified' : 'Preview unverified'}</span></div>
-            {status?.staging.state === 'available' ? <>
-              <p><a href={`${github}/tree/${systemUpdateBranch}`} target="_blank" rel="noopener noreferrer">{systemUpdateBranch}</a> · <a href={`${github}/commit/${status.staging.sha}`} target="_blank" rel="noopener noreferrer">{status.staging.sha?.slice(0, 7)}</a></p>
-              <div class="staging-check"><span class:list={['badge', statusClass(status.staging.qa)]}>{qaLabels[status.staging.qa?.state ?? 'unknown']}</span>{status.staging.qa?.url && <a href={status.staging.qa.url} target="_blank" rel="noopener noreferrer">View tests</a>}</div>
-              <div class="staging-check"><span class:list={['badge', status.staging.mainFreshness === 'current' ? 'good' : status.staging.mainFreshness === 'behind' ? 'attention' : 'neutral']}>{status.staging.mainFreshness === 'current' ? 'Includes current main' : status.staging.mainFreshness === 'behind' ? 'Main changes pending' : 'Main freshness unverified'}</span>{status.staging.mainSha && <a href={`${github}/commit/${status.staging.mainSha}`} target="_blank" rel="noopener noreferrer">Main {status.staging.mainSha.slice(0, 7)}</a>}</div>
-              <p class="description">{status.staging.preview === 'verified' ? 'The checks and deployment match the current staging commit.' : 'The staging commit still requires matching successful QA and deployment evidence.'} {status.staging.mainFreshness === 'behind' ? 'Refresh staging to include newer main changes before release.' : status.staging.mainFreshness !== 'current' ? 'Confirm staging includes current main before release.' : status.staging.preview === 'verified' ? 'Review the signed-in editor before approving release.' : 'Check the deployment status before reviewing.'}</p>
-              <a class="button" href={status.staging.url} target="_blank" rel="noopener noreferrer">Open staging preview{status.staging.preview === 'verified' ? '' : ' (unverified)'}</a>
-            </> : <p>{status?.staging.state === 'missing' ? 'The dedicated staging branch has not been created.' : 'The staging branch or deploy status could not be verified.'}</p>}
-            <div class="link-buttons"><a class="text-link" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open trusted staging workflow</a><a class="text-link" href={`${systemUpdateProject}/deploys`} target="_blank" rel="noopener noreferrer">Review Netlify deployments</a></div>
-          </section>
-        </div>
-
         <section class="card" aria-labelledby="history-title">
           <div class="section-heading"><h2 id="history-title">Recent update history</h2><a class="text-link" href={`${github}/actions/workflows/system-updates.yml`} target="_blank" rel="noopener noreferrer">All QA runs</a></div>
           {status?.githubHistoryState !== 'available' ? <p>Update history is currently unavailable.</p> : status.history.length ? <ul class="request-list">{status.history.map(request => <li><div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {formatted(request.updatedAt)}</p></div><span class:list={['badge', request.state === 'merged' ? 'good' : 'neutral']}>{historyLabels[request.state === 'merged' ? 'merged' : 'closed']}</span></li>)}</ul> : <p>No completed npm dependency update requests in the recent GitHub results.</p>}
@@ -127,32 +171,57 @@ const formatted = (value?: string) => value ? dateFormat.format(new Date(value))
           <p>Release requires owner review of a passing candidate. Verify the private preview and final Ready deploy in Netlify before approving publication. For recovery, select a previously working deploy and follow the dependency-only rollback procedure.</p>
           <div class="link-buttons"><a class="button" href={`${systemUpdateProject}/deploys`} target="_blank" rel="noopener noreferrer">Open release and rollback controls</a><a class="button" href={`${github}/blob/main/HANDOFF.md`} target="_blank" rel="noopener noreferrer">Technical handoff</a></div>
         </section>
+
+        {verifiedOwnerId && <section class="card" aria-labelledby="owner-setup-title">
+          <h2 id="owner-setup-title">Owner account setup</h2>
+          <details class="owner-setup">
+            <summary>Verified TinaCloud owner identifier</summary>
+            <p class="description">Copy your verified account identifier when configuring owner access for the private update environment.</p>
+            <label for="verified-owner-id">Your TinaCloud owner identifier</label>
+            <input id="verified-owner-id" type="password" readonly autocomplete="off" spellcheck="false" value={verifiedOwnerId} />
+            <div class="link-buttons"><button class="button" type="button" data-copy-owner-id>Copy owner identifier</button><span class="secondary" role="status" data-owner-id-status></span></div>
+          </details>
+        </section>}
       </>}
     </main>
   </body>
 </html>
 
+<script>
+  document.querySelector('[data-copy-owner-id]')?.addEventListener('click', async () => {
+    const input = document.querySelector<HTMLInputElement>('#verified-owner-id');
+    const status = document.querySelector('[data-owner-id-status]');
+    if (!input || !status) return;
+    try {
+      await navigator.clipboard.writeText(input.value);
+      status.textContent = 'Owner identifier copied.';
+    } catch {
+      status.textContent = 'Clipboard access is unavailable. Open System Updates in its own tab and try again.';
+    }
+  });
+</script>
+
 <style>
   :global(html) { background: #f8f9fc; color: #16243b; font: 14px/1.55 system-ui, sans-serif; }
   :global(body) { margin: 0; }
   main { display: grid; gap: 16px; max-width: 1160px; margin-inline: auto; padding: clamp(18px, 4vw, 44px); }
-  h1, h2, p { margin: 0; }
+  h1, h2, h3, p { margin: 0; }
   h1 { font-size: clamp(1.85rem, 5vw, 2.5rem); line-height: 1.15; letter-spacing: -.025em; }
   h2 { font-size: 1.08rem; line-height: 1.35; }
   a { color: #244f8f; text-underline-offset: 2px; }
   .app-header, .section-heading, .build-context { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 20px; }
-  .app-header p:not(.breadcrumb) { color: #43516a; margin-top: 7px; }
-  .breadcrumb { font-size: .82rem; color: #60718b; margin-bottom: 8px; }
-  .breadcrumb span { padding-inline: 3px; }
-  .button { display: inline-flex; align-items: center; min-height: 40px; max-width: 100%; padding: 6px 12px; box-sizing: border-box; border: 1px solid #cbd5e4; border-radius: 7px; background: white; color: #244f8f; font: inherit; font-weight: 650; text-decoration: none; overflow-wrap: anywhere; }
+  .app-header p { color: #43516a; margin-top: 7px; }
+  .button { display: inline-flex; align-items: center; min-height: 40px; max-width: 100%; padding: 6px 12px; box-sizing: border-box; border: 1px solid #cbd5e4; border-radius: 7px; background: white; color: #244f8f; font: inherit; font-weight: 650; text-decoration: none; overflow-wrap: anywhere; cursor: pointer; }
   .button:hover { background: #eef4fc; }
   .button.primary { background: #244f8f; border-color: #244f8f; color: white; }
   .button.primary:hover { background: #193e72; }
-  :is(a, summary, input, .table-region):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
+  :is(a, button, summary, input, .table-region):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
   .build-context { align-items: center; padding: 10px 14px; background: #edf2fa; border-radius: 8px; font-size: .85rem; color: #43516a; }
   .overview-grid, .workflow-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
   .workflow-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
   .card { min-width: 0; display: grid; align-content: start; gap: 12px; padding: 18px; background: #fff; border: 1px solid #d9dfe9; border-radius: 12px; }
+  .next-action { grid-template-columns: minmax(0, 1fr) auto; align-items: center; background: #eef3fa; border-color: #d3e0f1; }
+  .next-action p { margin-top: 6px; }
   .metric { gap: 6px; }
   .metric h2 { color: #43516a; font-size: .9rem; font-weight: 650; }
   .metric p:last-child, .secondary, .description { color: #52627a; }
@@ -185,12 +254,16 @@ const formatted = (value?: string) => value ? dateFormat.format(new Date(value))
   .request-actions, .staging-check, .link-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .request-actions { font-size: .85rem; }
   .request-notice { flex-basis: 100%; color: #52627a; font-size: .85rem; }
-  .stage-candidate { flex-basis: 100%; border: 1px solid #d9dfe9; border-radius: 8px; padding: 10px; min-width: 0; }
-  .stage-candidate summary { cursor: pointer; width: fit-content; color: #244f8f; font-weight: 650; }
+  .stage-candidate { flex-basis: 100%; box-sizing: border-box; border: 1px solid #d9dfe9; border-radius: 8px; padding: 10px; min-width: 0; }
+  .stage-candidate h3 { color: #244f8f; font-size: .94rem; font-weight: 650; }
   .stage-candidate p { color: #43516a; margin-block: 8px; }
   .stage-candidate label { display: block; font-size: .85rem; font-weight: 600; }
   .stage-candidate input { box-sizing: border-box; width: 100%; min-width: 0; margin-block: 4px 10px; padding: 7px; border: 1px solid #cbd5e4; border-radius: 6px; font: 12px monospace; }
+  .owner-setup summary { cursor: pointer; color: #244f8f; font-weight: 650; width: fit-content; }
+  .owner-setup p { margin-block: 10px; }
+  .owner-setup label { display: block; font-size: .85rem; font-weight: 600; }
+  .owner-setup input { box-sizing: border-box; width: 100%; max-width: 420px; margin-block: 4px 10px; padding: 8px; border: 1px solid #cbd5e4; border-radius: 6px; font: inherit; }
   .workflow-grid .button { justify-self: start; }
   @media (max-width: 800px) { .workflow-grid { grid-template-columns: 1fr; } }
-  @media (max-width: 600px) { .overview-grid { grid-template-columns: 1fr; gap: 10px; } .card { padding: 14px; } .app-header .button { width: 100%; justify-content: center; } }
+  @media (max-width: 600px) { .overview-grid, .next-action { grid-template-columns: 1fr; gap: 10px; } .card { padding: 14px; } .app-header .button, .next-action .button { width: 100%; justify-content: center; } }
 </style>
