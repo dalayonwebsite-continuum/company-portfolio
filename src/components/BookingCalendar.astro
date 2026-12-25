@@ -1,6 +1,8 @@
 ---
 import SectionPlaceholder from './SectionPlaceholder.astro';
 import { calBookingLink } from '../lib/cal-booking-link';
+import { getPrivacyPolicyLink } from '../lib/privacy-policy';
+import { isEditorFormPreview } from '../lib/site-forms';
 
 interface Props {
   url?: string | null;
@@ -10,6 +12,7 @@ interface Props {
 
 const { url, preview = false, field } = Astro.props;
 const link = calBookingLink(url);
+const privacy = await getPrivacyPolicyLink(preview || isEditorFormPreview(Astro.url.pathname));
 ---
 
 {link ? (
@@ -25,6 +28,7 @@ const link = calBookingLink(url);
     <div class="booking-links">
       <a href={link.href} target="_blank" rel="noopener noreferrer">Open calendar on Cal.com</a>
       <a href="/contact/#contact">Send an inquiry</a>
+      {privacy && <a href={privacy.href}>{privacy.label}</a>}
     </div>
   </div>
 ) : preview && <SectionPlaceholder message="Add a valid Cal.com booking link." field={field} />}

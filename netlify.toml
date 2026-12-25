@@ -21,3 +21,8 @@
   NODE_VERSION = "24"
   # TinaCloud uses the public project ID in the admin bundle and dashboard links.
   SECRETS_SCAN_OMIT_KEYS = "NEXT_PUBLIC_TINA_CLIENT_ID"
+
+[[headers]]
+  for = "/admin/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"

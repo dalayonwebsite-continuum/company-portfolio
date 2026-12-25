@@ -8,7 +8,7 @@ if (!page) throw new Error('Missing Page Not Found content');
 Astro.response.status = 404;
 ---
 
-<Layout page={page.data} includeSiteName>
+<Layout page={page.data} includeSiteName noindex>
   <main id="site-main" tabindex="-1">
     <HomeSections data={page.data} showTitle />
   </main>

@@ -108,6 +108,14 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-25 — Launch-readiness follow-up
+
+- Prepared the six replacement homepage section labels, discovery CTA heading and paragraph, and legal-review inputs in the existing Go-Live Checklist. They await owner approval. The current page copy, draft visibility, and internal prototype announcement remain pending until approved.
+- Configured privacy policy links in the inquiry, booking, newsletter, and footer components. The unapproved policy is available through a labeled draft link in live and saved Tina previews. Normal visitor links are only enabled when the policy is marked ready. A disposable approved-policy fixture confirmed all five link placements and their destination, including a generic homepage inquiry. The real legal document remains a draft.
+- Prevented indexing of builds on the implicit Netlify subdomain until a final domain is configured. A custom production domain or explicit SITE_URL enables canonical metadata and the XML sitemap. Excluded editor routes and 404 from indexing and configured the admin X-Robots-Tag. Four static and editor-configuration builds and eight origin scenarios passed, including the 14-route sitemap and social metadata tests with a synthetic custom origin.
+- Refreshed the dependency audit. Production dependencies reported zero findings. The eight TinaCMS development dependency findings still trace to Zod 3, and no compatible patched release is available within the current Tina dependency ranges. Astro diagnostics passed across 176 files with no errors, warnings, or hints. The Gmail push worker rebuilt successfully. Domain, sender authentication, hosted Gmail worker provisioning, and formal acceptance of residual security issues remain pending.
+- In the DALAYON owner browser, the prior Ready build's mobile visual editor reported seven outstanding homepage fixes. Klaviyo list access verified Email List; Inquiries, Netlify Forms, and Bookings loaded. Netlify confirmed e4a078c remains published with Auto publish off; unauthenticated requests to both the prior Ready and live origins returned HTTP 401. No new inquiry, signup, or booking record was submitted.
+
 ### 2026-12-25 — Technical QA remediation
 
 - Registered the shared `contact` form with all fields independently of homepage section visibility, retained existing submissions, and expanded Inquiries to include additional `contact-` forms and Shopify store URLs. Fixed the phone country selector's accessible name and the Booking fallback link. The 15-page build and mocked form registrations, delivery payloads, searches, and provider fixtures passed.

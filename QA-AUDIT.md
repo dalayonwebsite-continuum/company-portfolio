@@ -1,5 +1,7 @@
 # DALAYON website and TinaCMS QA
 
+25 December 2026 follow-up: Privacy policy links and preliminary domain-independent SEO configuration were implemented and verified locally. The approved-policy fixture confirmed public inquiry, newsletter, booking, and footer links. Current draft links remain limited to previews. Provisional builds are noindex without a sitemap, and the synthetic custom-domain build generated a 14-route sitemap excluding drafts, editor routes, and 404. Content approval, actual domain activation, sender authentication, hosted Gmail provisioning, the public-repository decision, and the remaining TinaCMS advisory are still pending. See the [launch-readiness follow-up](HANDOFF.md#2026-12-25--launch-readiness-follow-up).
+
 25 December 2026 retest: QA-02 and QA-03 are fixed and verified locally and on [private deploy `6b2def68b0a466bc5acc4a6d`](https://6b2def68b0a466bc5acc4a6d--dalayon-website-continuum.netlify.app/). The owner verified the visual editor, apps, and one approved inquiry in Netlify Forms, Gmail, and TinaCMS. See the [technical QA change log](HANDOFF.md#2026-12-25--technical-qa-remediation) for verification and remaining checks. Draft approvals, domain setup, GitHub visibility, Gmail push provisioning, the updated newsletter's end-to-end delivery, and the residual TinaCMS Zod advisory remain open. The deploy remains unpublished.
 
 15 December 2026 · Local checkout of `dc41a87` plus the social-link fix. Editor saves and published-content tests used a disposable local copy.

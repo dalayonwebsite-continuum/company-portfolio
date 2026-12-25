@@ -71,8 +71,7 @@
             },
             {
               "label": "Privacy Policy",
-              "href": "/privacy-policy/",
-              "hidden": true
+              "href": "/privacy-policy/"
             },
             {
               "label": "Terms & Conditions",

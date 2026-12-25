@@ -20,18 +20,19 @@ interface Props {
   showSiteChrome?: boolean;
   preview?: boolean;
   savedPreview?: boolean;
+  noindex?: boolean;
   header?: LayoutGroup;
   footer?: LayoutGroup;
 }
 
 const { page, breadcrumbLabel = Astro.url.pathname === '/' ? 'Homepage' : page.title,
   includeSiteName = false, settings = siteSettings, showSiteChrome = true, preview = false,
-  savedPreview = false, header, footer } = Astro.props;
+  savedPreview = false, noindex = false, header, footer } = Astro.props;
 const favicon = sectionImagePath(settings.brand?.favicon) ?? '/favicon.png';
 const siteName = getSiteName(settings);
 const fallbackTitle = includeSiteName ? `${page.title} | ${siteName}` : page.title;
 const { title, description, imagePath } = getPageMetadata(page, fallbackTitle, settings.seo);
-const canonical = !preview && !savedPreview && Astro.site ? new URL(Astro.url.pathname, Astro.site).href : undefined;
+const canonical = !preview && !savedPreview && !noindex && Astro.site ? new URL(Astro.url.pathname, Astro.site).href : undefined;
 const socialImage = canonical ? new URL(imagePath ?? '/social-share.png', canonical).href : undefined;
 const visitorView = showSiteChrome && !preview && !savedPreview;
 const previewTheme = preview || savedPreview;

@@ -7,10 +7,12 @@ import SectionPlaceholder from './SectionPlaceholder.astro';
 import type { LayoutGroup } from '../lib/layout-groups';
 import { parseCopy } from '../lib/markdown-copy';
 import { getSectionType } from '../lib/page-sections';
+import { getPrivacyPolicyLink, privacyPolicyPath } from '../lib/privacy-policy';
 import { copyText } from '../lib/rich-copy';
 import { getSectionStyles } from '../lib/section-layout';
 import { sectionImagePath } from '../lib/section-media';
-import { isInquiryEmail } from '../lib/site-links';
+import { internalLinkPath, isInquiryEmail, type SiteLinkList } from '../lib/site-links';
+import { isEditorFormPreview } from '../lib/site-forms';
 import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
 import { getSiteName, type SiteSettings } from '../lib/site-settings';
 import { resolvePaletteColor } from '../lib/site-theme';
@@ -27,13 +29,23 @@ const siteName = getSiteName(settings);
 const logo = sectionImagePath(settings.brand?.logo);
 const year = new Date().getUTCFullYear();
 const { publishedPaths } = await getPublishedNavigation();
+const privacy = await getPrivacyPolicyLink(preview || isEditorFormPreview(Astro.url.pathname));
+const visiblePaths = privacy?.draft ? new Set([...publishedPaths, privacyPolicyPath]) : publishedPaths;
 const linkPlaceholders: Record<string, string> = { menu: 'Add links', policies: 'Add policy links', social: 'Add a social profile URL' };
+
+function getFooterLinks(links: SiteLinkList) {
+  return getVisibleLinks(links, visiblePaths).map((link) => (
+    privacy?.draft && internalLinkPath(link.href) === privacyPolicyPath
+      ? { ...link, href: privacy.href, label: `${link.label} (draft)` }
+      : link
+  ));
+}
 
 const sections = (group.sections ?? []).flatMap((section) => {
   if (!section || section.hidden) return [];
   const type = getSectionType(section);
   const utility = type === 'utilities';
-  const legacyLinks = getVisibleLinks(section.links, publishedPaths);
+  const legacyLinks = getFooterLinks(section.links);
   const legacySocial = getSocialProfileEntries(section.socialLinks, preview);
   const blocks = (section.blocks ?? []).flatMap((block) => {
     if (!block || block.hidden) return [];
@@ -43,7 +55,7 @@ const sections = (group.sections ?? []).flatMap((section) => {
     const headingText = copyText(heading);
     const hasText = Boolean(copyText(block.text));
     const socialProfiles = kind === 'social' ? getSocialProfileEntries(block.links, preview) : [];
-    const links = kind === 'social' ? [] : getVisibleLinks(block.links, publishedPaths);
+    const links = kind === 'social' ? [] : getFooterLinks(block.links);
     let email = '';
     let contactHref: string | undefined;
     let placeholder = links.length || socialProfiles.length ? undefined : linkPlaceholders[kind];

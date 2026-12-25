@@ -380,14 +380,14 @@ Keep using `npm run dev` for local editing. TinaCloud saves are GitHub commits. 
 
 To enable hosted Case studies folder actions, create a GitHub fine-grained access token for only `dalayonwebsite-continuum/company-portfolio` with **Contents → Read and write**. Add it to the DALAYON Netlify project as the secret `GITHUB_FOLDER_TOKEN` in the production deploy context. Set `TINA_FOLDER_OWNER_ID` to the verified TinaCloud user ID of the project owner so the server can recognize that account when TinaCloud omits its role. Enable Functions for these settings if your plan lets you choose scopes. Build again after updating the Netlify variables. Folder actions on the connected branch create one GitHub commit and queue a Netlify build for review. [GitHub fine-grained access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token)
 
-For a production build, set `SITE_URL` to the final site origin. Netlify-hosted production builds use Netlify’s `URL` when `SITE_URL` is unset. For a manual production upload from PowerShell, set the origin before building:
+For a production build, set `SITE_URL` to the final site origin. Netlify-hosted production builds use the project's custom primary domain (`URL`) when `SITE_URL` is unset. The default `*.netlify.app` project address is provisional and does not enable indexing unless it is explicitly selected through `SITE_URL`. For a manual production upload from PowerShell, set the origin before building:
 
 ```powershell
 $env:SITE_URL = 'https://your-production-domain.example'
 npm run build
 ```
 
-With a production origin, Astro generates canonical URLs, absolute social sharing image URLs, and a sitemap linked in `robots.txt`. Builds without a production origin and Netlify preview builds emit `noindex` and omit the sitemap. For a manual preview, build with `SITE_URL` unset.
+With a production origin, Astro generates canonical URLs, absolute social sharing image URLs, and a sitemap of public pages linked in `robots.txt`. The sitemap excludes internal TinaCMS routes and the 404 page. Builds without a production origin (including the provisional Netlify address) and Netlify preview builds emit `noindex` and omit the sitemap. The 404 page and hosted TinaCMS admin also emit `noindex`. After the official domain becomes the custom primary domain, rebuild and verify the sitemap and canonical URLs before publishing. For a manual preview, build with `SITE_URL` unset.
 
 ### Review the online editor before publishing
 

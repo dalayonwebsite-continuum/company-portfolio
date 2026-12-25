@@ -6,6 +6,7 @@ import NetlifyFormFeedback from './NetlifyFormFeedback.astro';
 import RichCopy from './RichCopy.astro';
 import SectionPlaceholder from './SectionPlaceholder.astro';
 import type { PageSection } from '../lib/page-sections';
+import { getPrivacyPolicyLink } from '../lib/privacy-policy';
 import { copyText } from '../lib/rich-copy';
 import { getSectionStyles } from '../lib/section-layout';
 import { isInquiryEmail } from '../lib/site-links';
@@ -22,7 +23,8 @@ interface Props {
 const { section, sectionIndex, primary = true, inquiryEmail, preview: editorPreview = false } = Astro.props;
 const { form } = section;
 const field = tinaField(section) || undefined;
-const preview = editorPreview || Boolean(field) || isEditorFormPreview(Astro.url.pathname) || import.meta.env.DEV;
+const review = editorPreview || Boolean(field) || isEditorFormPreview(Astro.url.pathname);
+const preview = review || import.meta.env.DEV;
 const projectInquiry = primary && /^\/(?:_cms\/pages\/)?contact\/?$/.test(Astro.url.pathname);
 const primaryHome = primary && Astro.url.pathname === '/';
 const sharedForm = projectInquiry || primaryHome;
@@ -35,8 +37,7 @@ const submitLabel = preview && projectInquiry ? 'Preview confirmation' : form?.s
 const hasHeading = Boolean(copyText(section.heading));
 const hasIntro = hasHeading || [section.eyebrow, section.body, section.supportingText].some((value) => copyText(value));
 const phonePattern = String.raw`(?:\s*\+)?[\s\(\).\-]*(?:\p{Nd}[\s\(\).\-]*)+(?:(?:[xX#]|[eE][xX][tT]\.?)\s*\p{Nd}+\s*)?`;
-const privacy = projectInquiry ? await getEntry('sitePages', 'privacy-policy') : undefined;
-const showPrivacy = privacy && (!privacy.data.draft || import.meta.env.DEV);
+const privacy = await getPrivacyPolicyLink(review);
 const savedConfirmation = projectInquiry && !preview ? await getEntry('sitePages', 'inquiry-confirmation') : undefined;
 const confirmation: PageSection | undefined = savedConfirmation?.data.sections.find((item) => item._template === 'hero');
 ---
@@ -89,10 +90,10 @@ const confirmation: PageSection | undefined = savedConfirmation?.data.sections.f
       <label for={fieldPrefix + '-message'}>{projectInquiry ? 'What can we help with?' : 'Message'} <span aria-hidden="true">*</span></label>
       <textarea id={fieldPrefix + '-message'} name="message" rows="6" placeholder="How can we help?" required></textarea>
     </div>
-    {projectInquiry && (
+    {(projectInquiry || privacy) && (
       <p class="contact-form__notice">
-        {preview ? 'Demo only. No inquiry is sent.' : 'DALAYON uses these details to review and reply to your inquiry.'}
-        {showPrivacy && <> <a href="/privacy-policy/">Privacy notice</a></>}
+        {projectInquiry && (preview ? 'Demo only. No inquiry is sent.' : 'DALAYON uses these details to review and reply to your inquiry.')}
+        {privacy && <>{projectInquiry && ' '}<a href={privacy.href}>{privacy.label}</a></>}
       </p>
     )}
     <button class:list={['button', 'form-feedback__submit', buttonStyleClass(form?.submitStyle)]}
