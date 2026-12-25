@@ -190,15 +190,25 @@ async function editorChecks() {
     await page.locator('[data-dalayon-preview-modes]').getByRole('button', { name: 'Desktop', exact: true }).click();
 
     // Navigate via the normal editor entry point and verify the custom Apps sidebar.
-    if (!(await page.locator('a[href="#/~/_cms/apps/system-updates"]').isVisible())) {
-      await page.getByRole('button', { name: 'Open navigation menu' }).click();
-    }
-    for (const [path, heading] of [['website-activity', 'Inquiries'], ['klaviyo', 'Klaviyo'], ['netlify-forms', 'Netlify Forms'], ['bookings', 'Bookings'], ['system-updates', 'System Updates']]) {
-      const link = page.locator(`a[href="#/~/_cms/apps/${path}"]`);
-      await link.waitFor({ state: 'visible' });
-      await link.click();
-      await page.frameLocator('#tina-iframe').getByRole('heading', { name: heading, exact: true }).first().waitFor({ state: 'visible' });
-      console.log(`[QA] TinaCMS Apps → ${heading} opened.`);
+    const apps = [['website-activity', 'Inquiries'], ['klaviyo', 'Klaviyo'], ['netlify-forms', 'Netlify Forms'], ['bookings', 'Bookings'], ['system-updates', 'System Updates']];
+    const initialLink = page.locator('a[href="#/~/_cms/apps/website-activity"]:visible').first();
+    if (!(await initialLink.isVisible())) await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    await initialLink.waitFor({ state: 'visible' });
+    await initialLink.click();
+    const activeNav = page.locator('nav[data-dalayon-app-navigation]:visible').first();
+    // Tina's collection menu can remain mounted during the transition into the Apps panel.
+    // Use its dedicated visible Apps navigation after the first app opens.
+    for (let cycle = 0; cycle < 2; cycle++) {
+      for (const [path, heading] of apps) {
+        if (cycle !== 0 || path !== 'website-activity') {
+          await activeNav.waitFor({ state: 'visible' });
+          await activeNav.locator(`a[href="#/~/_cms/apps/${path}"]`).click();
+        }
+        await page.waitForFunction((target) => location.hash.split('?')[0] === target, `#/~/_cms/apps/${path}`);
+        await page.frameLocator('#tina-iframe').getByRole('heading', { name: heading, exact: true }).first().waitFor({ state: 'visible' });
+        await activeNav.waitFor({ state: 'visible' });
+        console.log(`[QA] TinaCMS Apps → ${heading} opened (cycle ${cycle + 1}).`);
+      }
     }
 
     await visit(page, '/admin/index.html#/~/_cms/pages/qa-update-fixture');
