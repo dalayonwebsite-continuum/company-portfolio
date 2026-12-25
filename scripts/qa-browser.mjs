@@ -248,10 +248,20 @@ async function editorChecks() {
     await field.fill(title);
     await page.getByRole('button', { name: /^Save(?: page)?$/i }).first().click();
     const deadline = Date.now() + 30_000;
+    let pendingRead;
     for (;;) {
-      const data = JSON.parse(await readFile(fixtureFile, 'utf8'));
-      if (data.title === title) { assert.equal(data.draft, true, 'Editor save altered the fixture draft status.'); break; }
-      if (Date.now() >= deadline) throw new Error('The TinaCMS editor did not save the fixture to its local content file.');
+      let data;
+      try {
+        data = JSON.parse(await readFile(fixtureFile, 'utf8'));
+        pendingRead = undefined;
+      } catch (error) {
+        // Tina may write the local JSON file in place. Retry a partial read during the
+        // same bounded save window, but surface persistent corruption or other I/O errors.
+        if (!(error instanceof SyntaxError) && error?.code !== 'ENOENT') throw error;
+        pendingRead = error;
+      }
+      if (data?.title === title) { assert.equal(data.draft, true, 'Editor save altered the fixture draft status.'); break; }
+      if (Date.now() >= deadline) throw new Error('The TinaCMS editor did not save valid fixture content to its local file.', { cause: pendingRead });
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
     const previewDeadline = Date.now() + 20_000;
