@@ -368,7 +368,7 @@ const qaGuidance = {
 </script>
 
 <style>
-  :global(html) { background: #f8f9fc; color: #16243b; font: 14px/1.55 system-ui, sans-serif; }
+  :global(html) { background: #f8f9fc; color: #16243b; color-scheme: light; font: 14px/1.55 system-ui, sans-serif; }
   :global(body) { margin: 0; }
   main { display: grid; gap: 16px; max-width: 1160px; margin-inline: auto; padding: clamp(18px, 4vw, 44px); }
   h1, h2, h3, p { margin: 0; }
@@ -377,7 +377,7 @@ const qaGuidance = {
   a { color: #244f8f; text-underline-offset: 2px; }
   .app-header, .section-heading, .build-context { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 20px; }
   .app-header p { color: #43516a; margin-top: 7px; }
-  .button { display: inline-flex; align-items: center; min-height: 40px; max-width: 100%; padding: 6px 12px; box-sizing: border-box; border: 1px solid #cbd5e4; border-radius: 7px; background: white; color: #244f8f; font: inherit; font-weight: 650; text-decoration: none; overflow-wrap: anywhere; cursor: pointer; }
+  .button { display: inline-flex; align-items: center; min-height: 40px; max-width: 100%; padding: 6px 12px; box-sizing: border-box; border: 1px solid #77869d; border-radius: 7px; background: white; color: #244f8f; font: inherit; font-weight: 650; text-decoration: none; overflow-wrap: anywhere; cursor: pointer; }
   .button:not(:disabled):hover { background: #eef4fc; }
   .button.primary { background: #244f8f; border-color: #244f8f; color: white; }
   .button.primary:not(:disabled):hover { background: #193e72; }
@@ -414,7 +414,7 @@ const qaGuidance = {
   .batch-list li p { margin-top: 3px; }
   .batch-approval .button { justify-self: start; }
   .batch-approval label { display: block; font-size: .85rem; font-weight: 600; }
-  .batch-approval input { box-sizing: border-box; width: 100%; max-width: 560px; min-width: 0; padding: 8px; border: 1px solid #cbd5e4; border-radius: 6px; font: 12px monospace; }
+  .batch-approval input { box-sizing: border-box; width: 100%; max-width: 560px; min-width: 0; padding: 8px; border: 1px solid #77869d; border-radius: 6px; background: white; color: #16243b; font: 12px monospace; }
   .v4-panel { display: grid; gap: 10px; min-width: 0; align-content: start; border: 1px solid #d9dfe9; border-radius: 8px; padding: 14px; overflow-wrap: anywhere; }
   .v4-panel h3 { font-size: .94rem; line-height: 1.35; }
   .v4-panel .button { justify-self: start; }
@@ -448,11 +448,11 @@ const qaGuidance = {
   .stage-candidate h3 { color: #244f8f; font-size: .94rem; font-weight: 650; }
   .stage-candidate p { color: #43516a; margin-block: 8px; }
   .stage-candidate label { display: block; font-size: .85rem; font-weight: 600; }
-  .stage-candidate input { box-sizing: border-box; width: 100%; min-width: 0; margin-block: 4px 10px; padding: 7px; border: 1px solid #cbd5e4; border-radius: 6px; font: 12px monospace; }
+  .stage-candidate input { box-sizing: border-box; width: 100%; min-width: 0; margin-block: 4px 10px; padding: 7px; border: 1px solid #77869d; border-radius: 6px; background: white; color: #16243b; font: 12px monospace; }
   .owner-setup summary { cursor: pointer; color: #244f8f; font-weight: 650; width: fit-content; }
   .owner-setup p { margin-block: 10px; }
   .owner-setup label { display: block; font-size: .85rem; font-weight: 600; }
-  .owner-setup input { box-sizing: border-box; width: 100%; max-width: 420px; margin-block: 4px 10px; padding: 8px; border: 1px solid #cbd5e4; border-radius: 6px; font: inherit; }
+  .owner-setup input { box-sizing: border-box; width: 100%; max-width: 420px; margin-block: 4px 10px; padding: 8px; border: 1px solid #77869d; border-radius: 6px; background: white; color: #16243b; font: inherit; }
   .workflow-grid .button { justify-self: start; }
   @media (max-width: 800px) { .workflow-grid, .v4-grid { grid-template-columns: 1fr; } }
   @media (max-width: 600px) { .overview-grid, .next-action { grid-template-columns: 1fr; gap: 10px; } .card { padding: 14px; } .app-header .button, .next-action .button { width: 100%; justify-content: center; } }

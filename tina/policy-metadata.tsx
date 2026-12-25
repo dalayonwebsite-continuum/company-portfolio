@@ -30,14 +30,16 @@ function PolicyMetadata({ tinaForm, input }: PolicyMetadataProps) {
   const values: PolicyDates = input.value && typeof input.value === 'object' ? input.value as PolicyDates : {};
 
   return (
-    <fieldset className="mb-4 grid min-w-0 gap-2 rounded border border-gray-200 p-3 text-sm">
+    <fieldset data-dalayon-policy-metadata className="mb-4 grid min-w-0 gap-2 rounded border border-gray-200 p-3 text-sm text-gray-900">
       <legend className="font-semibold">Policy information</legend>
+      <style>{`[data-dalayon-policy-metadata] input:focus-visible { outline: 2px solid #2c6cc0; outline-offset: 2px; }`}</style>
       <p className="text-gray-600">Enter the confirmed dates before approving this policy.</p>
       {dates.map(({ name, label }) => (
         <label key={name} htmlFor={id + '-' + name} className="grid gap-1 font-medium">
           {label}
           <input id={id + '-' + name} type="date" name={`${input.name}.${name}`}
-            className="w-full min-w-0 rounded border border-gray-200 bg-white px-3 py-2 font-normal"
+            className="w-full min-w-0 rounded border bg-white px-3 py-2 font-normal text-gray-900"
+            style={{ borderColor: '#7b8ba3' }}
             value={values[name] ?? ''}
             onChange={(event) => input.onChange({ ...values, [name]: event.currentTarget.value || null })}
             onFocus={() => input.onFocus()} onBlur={() => input.onBlur()} />

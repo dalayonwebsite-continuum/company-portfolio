@@ -268,7 +268,7 @@ function bookingTime(start: string, end: string) {
 </html>
 
 <style>
-  :global(html) { background: #f8f9fc; color: #16243b; font: 14px/1.55 system-ui, sans-serif; }
+  :global(html) { background: #f8f9fc; color: #16243b; color-scheme: light; font: 14px/1.55 system-ui, sans-serif; }
   :global(body) { margin: 0; }
   main { max-width: 1100px; margin-inline: auto; padding: clamp(18px, 4vw, 44px); }
   .app-header, .toolbar { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px 18px; }
@@ -278,15 +278,15 @@ function bookingTime(start: string, end: string) {
   h1 { font-size: clamp(1.85rem, 5vw, 2.5rem); line-height: 1.15; letter-spacing: -.025em; }
   .button, .tabs a {
     display: inline-flex; align-items: center; min-height: 40px; padding: 6px 12px; box-sizing: border-box;
-    border: 1px solid #cbd5e4; border-radius: 7px; background: #fff; color: #244f8f; font-weight: 600; text-decoration: none;
+    border: 1px solid #77869d; border-radius: 7px; background: #fff; color: #244f8f; font-weight: 600; text-decoration: none;
   }
   button.button { font: inherit; font-weight: 600; cursor: pointer; }
-  .button:hover, .tabs a:hover { background: #eef4fc; }
+  .button:hover:not(:disabled), .tabs a:hover { background: #eef4fc; }
   .button--primary { background: #244f8f; border-color: #244f8f; color: #fff; }
-  .button--primary:hover { background: #193e72; }
+  .button--primary:hover:not(:disabled) { background: #193e72; }
   .button--danger { background: #a32326; border-color: #a32326; color: #fff; }
-  .button--danger:hover { background: #841b1d; }
-  button.button:disabled { cursor: default; opacity: .55; }
+  .button--danger:hover:not(:disabled) { background: #841b1d; }
+  button.button:disabled { color: #43516a; background: #eef2f7; border-color: #7b8ba3; opacity: 1; cursor: not-allowed; }
   .tabs, .pagination { display: flex; flex-wrap: wrap; gap: 8px; }
   .tabs a[aria-current='page'] { border-color: #25568e; background: #e8f0fc; color: #193e72; }
   .table-region, .notice, .booking-action { border: 1px solid #d9dfe9; border-radius: 12px; background: #fff; }
@@ -304,7 +304,8 @@ function bookingTime(start: string, end: string) {
   .booking-action h2 { margin: 0; font-size: 1.25rem; }
   .booking-action__form { display: grid; gap: 8px; }
   .booking-action__form label { font-weight: 600; }
-  .booking-action__form :is(textarea, input, select) { min-width: 0; font: inherit; padding: 8px; border: 1px solid #cbd5e4; border-radius: 7px; }
+  .booking-action__form :is(textarea, input, select) { min-width: 0; font: inherit; padding: 8px; color: #16243b; background: #fff; border: 1px solid #77869d; border-radius: 7px; }
+  .booking-action__form :is(textarea, input)::placeholder { color: #505d71; opacity: 1; }
   .booking-action__form textarea { resize: vertical; }
   #reason-help { color: #43516a; }
   .booking-action__buttons { display: flex; flex-wrap: wrap; gap: 8px; }

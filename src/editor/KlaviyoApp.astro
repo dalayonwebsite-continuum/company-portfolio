@@ -209,6 +209,7 @@ const links = [
   :global(html) {
     background: #f8f9fc;
     color: #16243b;
+    color-scheme: light;
     font: 14px/1.55 system-ui, sans-serif;
   }
   :global(body) { margin: 0; }
@@ -254,7 +255,7 @@ const links = [
     justify-content: center;
     padding: 8px 12px;
     min-height: 20px;
-    border: 1px solid #cbd5e4;
+    border: 1px solid #77869d;
     border-radius: 7px;
     background: #fff;
     color: #214b82;
@@ -262,10 +263,10 @@ const links = [
     font: 600 .95rem/1.4 system-ui, sans-serif;
     cursor: pointer;
   }
-  .button:hover { background: #eef4fc; }
-  .button:disabled { cursor: wait; opacity: .65; }
+  .button:hover:not(:disabled) { background: #eef4fc; }
   .primary { background: #25568e; border-color: #25568e; color: #fff; }
-  .primary:hover { background: #1d4474; color: #fff; }
+  .primary:hover:not(:disabled) { background: #1d4474; color: #fff; }
+  button.button:disabled { color: #43516a; background: #eef2f7; border-color: #7b8ba3; opacity: 1; cursor: wait; }
   :is(a, button, summary, .table-container):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
   [data-connection-state] {
     display: inline-block;

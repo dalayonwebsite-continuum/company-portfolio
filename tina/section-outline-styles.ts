@@ -368,7 +368,7 @@ div:has(> .dalayon-outline-slot) { opacity: 1 !important; transition: none !impo
   outline-offset: -2px;
 }
 
-.dalayon-outline button:disabled, .dalayon-outline-section-menu button:disabled { opacity: .5; }
+.dalayon-outline button:disabled, .dalayon-outline-row-menu button:disabled, .dalayon-outline-section-menu button:disabled { opacity: 1; color: #43516a; background-color: #eef2f7; border-color: #77869d; cursor: not-allowed; }
 
 .dalayon-outline-heading {
   display: flex;
