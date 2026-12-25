@@ -378,10 +378,10 @@ const qaGuidance = {
   .app-header, .section-heading, .build-context { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 20px; }
   .app-header p { color: #43516a; margin-top: 7px; }
   .button { display: inline-flex; align-items: center; min-height: 40px; max-width: 100%; padding: 6px 12px; box-sizing: border-box; border: 1px solid #cbd5e4; border-radius: 7px; background: white; color: #244f8f; font: inherit; font-weight: 650; text-decoration: none; overflow-wrap: anywhere; cursor: pointer; }
-  .button:hover { background: #eef4fc; }
+  .button:not(:disabled):hover { background: #eef4fc; }
   .button.primary { background: #244f8f; border-color: #244f8f; color: white; }
-  .button.primary:hover { background: #193e72; }
-  .button:disabled { opacity: .65; cursor: not-allowed; background: #f5f7fa; }
+  .button.primary:not(:disabled):hover { background: #193e72; }
+  .button:disabled, .button.primary:disabled { color: #43516a; background: #eef2f7; border-color: #7b8ba3; opacity: 1; cursor: not-allowed; }
   :is(a, button, summary, input, .table-region):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
   .build-context { align-items: center; padding: 10px 14px; background: #edf2fa; border-radius: 8px; font-size: .85rem; color: #43516a; }
   .overview-grid, .workflow-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
