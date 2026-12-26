@@ -1,0 +1,42 @@
+import { systemUpdateRepository } from '../lib/system-updates';
+import { systemUpdateActionsToken } from './system-update-actions';
+
+const repositoryPrefix = `/repos/${systemUpdateRepository}/`;
+
+function repositoryRead(input: RequestInfo | URL, init?: RequestInit) {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') return false;
+  if (!(typeof input === 'string' || input instanceof URL)) return false;
+  try {
+    const url = new URL(input);
+    // Never attach a credential to another repository, package registry, redirect,
+    // user-information URL or non-HTTPS destination.
+    return url.origin === 'https://api.github.com' && !url.username && !url.password && !url.hash &&
+      url.pathname.startsWith(repositoryPrefix) && !/%(?:2f|5c|2e)/i.test(url.pathname);
+  } catch { return false; }
+}
+
+/** Shared server-only GitHub reader. Injected fixture fetchers are credential-free unless explicitly configured. */
+export function githubSystemUpdateReadFetcher(fetcher: typeof fetch = fetch,
+  environment = fetcher === fetch ? process.env : {}): typeof fetch {
+  const token = systemUpdateActionsToken(environment);
+  return async (input, init) => {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    headers.delete('Authorization');
+    const repository = repositoryRead(input, init);
+    if (repository) {
+      headers.set('Accept', 'application/vnd.github+json');
+      headers.set('X-GitHub-Api-Version', '2022-11-28');
+      if (token) {
+        const authorizedHeaders = new Headers(headers);
+        authorizedHeaders.set('Authorization', `Bearer ${token}`);
+        const response = await fetcher(input, { ...init, headers: authorizedHeaders, redirect: 'error' });
+        if (![401, 403, 404].includes(response.status)) return response;
+        // An Actions token can be restricted from public checks or repository
+        // metadata; retry the same read without the credential.
+        await response.body?.cancel().catch(() => undefined);
+      }
+    }
+    return fetcher(input, { ...init, headers, redirect: 'error' });
+  };
+}

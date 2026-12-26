@@ -4,6 +4,7 @@ import {
   systemUpdateBatchWorkflow, type SystemUpdateBuild,
 } from '../lib/system-updates';
 import { Buffer } from 'node:buffer';
+import { githubSystemUpdateReadFetcher } from './system-update-read';
 import {
   evaluateTinaV4ReleaseStatus, isTinaV4Stable, readSystemUpdateJson, tinaV4CorePackages, tinaV4RegistryUrl,
   type V4RegistryResult, type V4ReleaseStatus, type V4Release,
@@ -480,22 +481,8 @@ function updateActivity(result: JsonResult): NonNullable<SystemUpdateStatus['act
   }).slice(0, 12);
 }
 
-function serverUpdateFetch(fetcher: typeof fetch): typeof fetch {
-  const token = process.env.DALAYON_SYSTEM_UPDATE_ACTIONS_TOKEN?.trim();
-  return async (input, init) => {
-    if (fetcher === fetch && token && typeof input === 'string' && input.startsWith(`${githubApi}/`)) {
-      const headers = new Headers(init?.headers);
-      headers.set('Authorization', `Bearer ${token}`);
-      const response = await fetcher(input, { ...init, headers });
-      if (response.status !== 401 && response.status !== 403 && response.status !== 404) return response;
-      await response.body?.cancel();
-    }
-    return fetcher(input, init);
-  };
-}
-
 export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: typeof fetch = fetch): Promise<SystemUpdateStatus> {
-  const authenticatedFetch = serverUpdateFetch(fetcher);
+  const authenticatedFetch = githubSystemUpdateReadFetcher(fetcher);
   const read: Reader = url => readSystemUpdateJson(url, authenticatedFetch);
   const checkedAt = new Date().toISOString();
   const [packageResults, scoped, pulls, closed, runs, branch, main, activityRuns] = await Promise.all([

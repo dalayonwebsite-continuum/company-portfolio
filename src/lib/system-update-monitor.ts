@@ -1,4 +1,5 @@
 import type { SystemUpdateStatus } from '../editor/system-updates';
+import { gitCommit } from './system-updates';
 
 export const systemSecurityCheckName = 'DALAYON Security Advisory Audit';
 export const systemSecurityWorkflow = 'security-advisory-monitor.yml';
@@ -59,6 +60,12 @@ export type SystemUpdateAttention = { count: number | null; incomplete: boolean;
 /** A review queue is derived from current monitoring signals, not notification delivery history. */
 export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined, security?: SecurityAuditStatus): SystemUpdateAttention {
   const items: SystemUpdateAttentionItem[] = [];
+  const batch = status?.batch;
+  const currentMain = gitCommit(status?.currentMain);
+  const verifiedReport = batch && ['ready', 'staged'].includes(batch.state) &&
+    gitCommit(batch.sha) && batch.qa?.state === 'passed' && batch.report && currentMain &&
+    batch.report.mainSha === currentMain && batch.report.included.length > 0 && batch.report.blocked.length === 0 ? batch.report : undefined;
+  const included = new Set(verifiedReport?.included.map(request => `${request.number}:${request.sha}`) ?? []);
   const v4 = status?.v4.state === 'available' ? status.v4.releases : [];
   for (const release of v4) items.push({ key: `v4:${release.name}:${release.version}`, label: `${release.name} ${release.version} migration`, href: '#v4-title', state: 'review', detail: 'Stable major release requires a dedicated migration review.' });
   for (const pkg of status?.packages ?? []) {
@@ -67,18 +74,31 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
   }
   for (const request of status?.openRequests ?? []) {
     if (request.state !== 'open') continue;
+    if (request.stageEligible && !request.requiresMigrationReview && !request.reviewReason &&
+      request.candidateType !== 'tinacms-v4' && included.has(`${request.number}:${request.sha}`)) continue;
     const eligible = request.candidateType === 'tinacms-v4' ? request.migrationEligible : request.stageEligible && !request.requiresMigrationReview;
     const state = request.qa?.state === 'passed' && eligible ? 'ready' : request.qa?.state === 'failed' || request.qa?.state === 'stale' ? 'warning' : 'review';
     items.push({ key: `pr:${request.number}:${request.sha}:${request.qa?.state ?? 'unverified'}`, label: `#${request.number} ${request.title}`, href: `#request-${request.number}`, state,
       detail: state === 'ready' ? 'Exact candidate tests passed; review before staging.' : request.reviewReason ?? request.migrationReason ?? request.qa?.reason ?? 'Review the update and its test status.' });
   }
-  const batch = status?.batch;
   if (batch && ['ready', 'failed', 'blocked', 'stale'].includes(batch.state)) {
-    items.push({ key: `batch:${batch.state}:${batch.sha ?? batch.preparationUrl ?? 'current'}`, label: `Update All: ${batch.state}`, href: '#batch-title', state: batch.state === 'ready' ? 'ready' : 'warning', detail: batch.reason });
+    items.push({ key: `batch:${batch.state}:${batch.sha ?? batch.preparationUrl ?? 'current'}`, label: `Update All: ${batch.state}`, href: '#batch-title',
+      state: batch.state === 'ready' && verifiedReport ? 'ready' : 'warning', detail: batch.reason ?? (batch.state === 'ready' && !verifiedReport ? 'Verify the exact current combined candidate and test result before staging.' : undefined) });
   }
   const staging = status?.staging;
-  if (staging?.qa?.state === 'failed' || staging?.mainFreshness === 'behind') {
+  const stageReady = staging?.state === 'available' && Boolean(gitCommit(staging.sha)) && staging.mainFreshness === 'current' &&
+    staging.mainSha === currentMain && staging.qa?.state === 'passed' && staging.preview === 'verified';
+  if (batch?.state === 'staged') {
+    const ready = Boolean(verifiedReport && stageReady);
+    items.push({ key: `batch:staged:${batch.sha}:${staging?.sha ?? 'pending'}:${ready ? 'review' : 'check'}`,
+      label: ready ? 'Review staged Update All' : 'Private Update All staging needs verification', href: '#staging-title', state: ready ? 'ready' : 'warning',
+      detail: ready ? 'The combined staging checks passed. Review the private candidate before preparing a separate release.' : 'Verify the exact current private staging deployment and compatibility checks before owner review.' });
+  } else if (!verifiedReport && (staging?.qa?.state === 'failed' || staging?.mainFreshness === 'behind')) {
+    // A newly verified batch is the current replacement for an older stage.
+    // Keep the stage issue visible whenever there is no verified combined candidate.
     items.push({ key: `staging:${staging.sha ?? 'current'}:${staging.qa?.state}:${staging.mainFreshness}`, label: 'Private staging needs review', href: '#staging-title', state: 'warning', detail: staging.qa?.reason ?? 'Verify staging against the current main commit.' });
+  } else if (!verifiedReport && currentMain && gitCommit(staging?.sha) && staging?.sha !== currentMain && stageReady) {
+    items.push({ key: `staging:${staging?.sha}:review`, label: 'Review private staging', href: '#staging-title', state: 'ready', detail: 'A private staging revision distinct from current main passed verification. Review it before preparing a release.' });
   }
   const findings = [...(security?.findings ?? [])].sort((a, b) => Number(b.category === 'production') - Number(a.category === 'production'));
   const summarized = new Set<string>();
@@ -95,6 +115,7 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
   }
   const incomplete = !status || status.packages.some(pkg => pkg.state === 'unknown') || status.v4.state === 'unknown' ||
     status.githubState !== 'available' || status.staging.state === 'unavailable' || batch?.state === 'unverified'
+    || Boolean(batch && ['ready', 'staged'].includes(batch.state) && !verifiedReport)
     || !security || security.state === 'unverified';
   return { count: status || (security && security.state !== 'unverified') ? items.length : null, incomplete, items };
 }
