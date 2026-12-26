@@ -115,6 +115,11 @@ DALAYON plans to use its owner account for day-to-day editing. Confirm the team'
 The separate **DALAYON Website Ownership Handover** Word document is the shareable version of this checklist.
 
 ## Change log
+### 2026-12-26 — Refresh the Policies and Privacy & Retention Management Guide screenshots
+
+- Updated the existing guide in place with seven replacement captures from the authorized `f0c7609` editor: actual fictional notification count and category shortcuts, amber-highlighted retention candidates, due case filter and pending decision, all six pending provider checks, managed/synthetic mode switch, the managed automatic-check schedule, and the retention sample sender with its delivery/cooldown status. Added three verified screenshots of the app sample sender with all three Sent results, the three actual DALAYON Gmail sample subjects, and the received Review Inquiry, Review Bookings and Review Subscribers buttons. Each figure is cropped to the relevant UI, uses red boxes without the mouse pointer, and shows fictional records or sample messages only. The guide now contains 22 screenshots and three tables; captions and concise instructions match the current interface. Checked the in-place document structure and rendered PDF pages for legibility and placement. Updated the existing Go-Live Checklist screenshot count.
+- Used read-only navigation and the existing delivered messages. The fictional practice case remains pending, scheduled production checks remain prepared for launch, and no new emails, case changes, customer activity, deployment or publication occurred.
+
 ### 2026-12-26 — Hosted review notifications and actual app sample delivery
 
 - DALAYON approved the exact new private TinaCloud origin `6b2f552d31a79af4e2d82512`; verified successful add and owner sign-in. Retained `6b2f4d2434c555d6c6bde7b0` for the first three delivered sample links, `6b2f44d9f9f1f14c83d5042f` for the earlier retention email link, and the existing stable stage/live/localhost origins. Netlify production candidate `f0c7609` shows Ready and Publish deploy; project access remains Private, previews private and auto-publishing off.
