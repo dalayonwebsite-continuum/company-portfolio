@@ -55,7 +55,24 @@ function packageStatus(build: SystemUpdateBuild, pkg: typeof systemUpdatePackage
   return { ...pkg, installed, latest, state, releaseUrl: latest ? `https://www.npmjs.com/package/${pkg.name}/v/${latest}` : undefined };
 }
 
-export type QaStatus = { state: 'passed' | 'failed' | 'running' | 'not-run' | 'stale' | 'unknown'; url?: string; checkedAt?: string; reason?: string };
+export type QaStatus = { state: 'passed' | 'failed' | 'running' | 'not-run' | 'stale' | 'unknown'; url?: string; checkedAt?: string; reason?: string;
+  runId?: number; attempt?: number; steps?: { name: string; state: string }[] };
+const requiredQaSteps = ['Verify checked-out revision', 'Install locked dependencies', 'Test the security policy', 'Test the staging policy',
+  'Evaluate production and development advisories', 'Install Chromium for browser checks', 'Run isolated update compatibility tests'];
+
+async function loadQaSteps(qa: QaStatus, read: Reader): Promise<QaStatus> {
+  if (!qa.runId || !qa.attempt) return qa;
+  const result = await read(`${githubApi}/actions/runs/${qa.runId}/attempts/${qa.attempt}/jobs?per_page=100`);
+  if (result.state !== 'ok') return qa;
+  const job = list(object(result.data).jobs).map(object).find(item => item.name === 'Compatibility and security');
+  if (!job) return qa;
+  const steps = requiredQaSteps.map(name => {
+    const step = list(job.steps).map(object).find(item => item.name === name);
+    return { name, state: typeof step?.conclusion === 'string' ? step.conclusion : typeof step?.status === 'string' ? step.status : 'unknown' };
+  });
+  return { ...qa, steps, ...(qa.state === 'passed' && job.conclusion !== 'success' ? { state: 'unknown' as const,
+    reason: 'The exact compatibility job did not report success.' } : {}) };
+}
 
 function qaStatus(runs: JsonResult, sha: string, branch: string, pull?: { number: number; base: Record<string, unknown>; mainSha: string | undefined }): QaStatus {
   if (runs.state !== 'ok' || !Array.isArray(object(runs.data).workflow_runs)) return { state: 'unknown' };
@@ -94,7 +111,7 @@ function qaStatus(runs: JsonResult, sha: string, branch: string, pull?: { number
       return { state: 'stale', url, checkedAt, reason: 'This QA run tested an older main commit. Update the branch and rerun QA.' };
     }
   }
-  return { state, url, checkedAt };
+  return { state, url, checkedAt, runId: id, attempt: integer(run.run_attempt) };
 }
 
 export type UpdateRequest = {
@@ -105,6 +122,7 @@ export type UpdateRequest = {
   migrationRelease?: V4Release;
   migrationReason?: string;
   requiresMigrationReview?: boolean;
+  reviewReason?: string;
 };
 
 function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string): { state: 'available' | 'unavailable'; requests: UpdateRequest[] } {
@@ -120,13 +138,18 @@ function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string):
     const title = typeof pull.title === 'string' ? pull.title.trim().slice(0, 160) : '';
     if (!number || !sha || !branch || !title || (pull.state !== 'open' && pull.state !== 'closed')) return [];
     const ownRepository = object(head.repo).full_name === systemUpdateRepository;
-    const stageEligible = login === 'dependabot[bot]' && branch.startsWith('dependabot/npm_and_yarn/');
+    const npmUpdate = login === 'dependabot[bot]' && branch.startsWith('dependabot/npm_and_yarn/');
+    const actionsUpdate = login === 'dependabot[bot]' && branch.startsWith('dependabot/github_actions/');
+    const versions = /\bfrom\s+(\d+)\.\d+\.\d+\s+to\s+(\d+)\.\d+\.\d+/i.exec(title);
+    const majorUpdate = npmUpdate && versions && versions[1] !== versions[2];
+    const stageEligible = npmUpdate && !majorUpdate;
+    const reviewReason = actionsUpdate ? 'GitHub Actions workflow change requires separate review.' : majorUpdate ? 'Major dependency update requires separate review.' : undefined;
     const migration = author.type === 'User' && typeof login === 'string' && /^[\w.-]{1,100}$/.test(login) &&
       object(object(pull.base).repo).full_name === systemUpdateRepository && object(pull.base).ref === 'main' &&
       /^cms-migration\/v4(?:[-/][A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*)?$/.test(branch);
-    if (!ownRepository || !(stageEligible || migration || branch === systemUpdateBranch)) return [];
+    if (!ownRepository || !(npmUpdate || actionsUpdate || migration || branch === systemUpdateBranch || /^(?:cms-release|cms-recovery)\//.test(branch))) return [];
     const state: UpdateRequest['state'] = pull.state === 'open' ? 'open' : date(pull.merged_at) ? 'merged' : 'closed';
-    return [{ number, title, state, url: `${github}/pull/${number}`, sha, branch, stageEligible, updatedAt: date(pull.updated_at),
+    return [{ number, title, state, url: `${github}/pull/${number}`, sha, branch, stageEligible, updatedAt: date(pull.updated_at), reviewReason,
       ...(migration ? { candidateType: 'tinacms-v4' as const, migrationEligible: false,
         migrationReason: pull.draft !== false ? 'The migration PR must be open and ready for owner review.' : undefined } : {}),
       qa: state === 'open' ? qaStatus(runs, sha, branch, { number, base: object(pull.base), mainSha }) : undefined }];
@@ -272,7 +295,7 @@ async function netlifyDeploySucceeded(sha: string, read: Reader): Promise<boolea
   return latest.state === 'success' && (latest.environment_url === systemUpdatePreview || latest.environment_url === `${systemUpdatePreview}/`);
 }
 
-async function stagingStatus(branch: JsonResult, build: SystemUpdateBuild, read: Reader): Promise<StagingStatus> {
+async function stagingStatus(branch: JsonResult, build: SystemUpdateBuild, read: Reader, currentMain?: string): Promise<StagingStatus> {
   if (branch.state !== 'ok') return { state: branch.state };
   const sha = gitCommit(object(object(branch.data).commit).sha);
   if (!sha || object(branch.data).name !== systemUpdateBranch) return { state: 'unavailable' };
@@ -280,14 +303,14 @@ async function stagingStatus(branch: JsonResult, build: SystemUpdateBuild, read:
     read(`${githubApi}/actions/workflows/${systemUpdateWorkflow}/runs?branch=${systemUpdateBranch}&per_page=15`),
     read(`${githubApi}/compare/main...${sha}?per_page=1`),
   ]);
-  const qa = qaStatus(runs, sha, systemUpdateBranch);
+  const qa = await loadQaSteps(qaStatus(runs, sha, systemUpdateBranch), read);
   const compared = comparison.state === 'ok' ? object(comparison.data) : {};
   const mainSha = gitCommit(object(compared.base_commit).sha);
   const behind = compared.behind_by;
-  const mainFreshness = mainSha && typeof behind === 'number' && Number.isSafeInteger(behind) && behind >= 0
+  const mainFreshness = mainSha && mainSha === currentMain && typeof behind === 'number' && Number.isSafeInteger(behind) && behind >= 0
     ? behind === 0 ? 'current' : 'behind' : 'unknown';
   const isThisDeploy = build.branch === systemUpdateBranch && build.commit === sha && build.context === 'branch-deploy';
-  const verified = qa.state === 'passed' && (isThisDeploy || await netlifyDeploySucceeded(sha, read));
+  const verified = mainFreshness === 'current' && qa.state === 'passed' && (isThisDeploy || await netlifyDeploySucceeded(sha, read));
   return { state: 'available', sha, qa, mainFreshness, mainSha, preview: verified ? 'verified' : 'unverified', url: systemUpdatePreview };
 }
 
@@ -396,16 +419,9 @@ export async function loadSystemUpdateBatchStatus(currentMain: string | undefine
   const qaRuns = workflowRuns(qaResult, 'System Updates QA', systemUpdateBatchBranch);
   const exactRuns = qaRuns?.filter(candidate => gitCommit(candidate.head_sha) === sha);
   let qa: QaStatus = exactRuns ? qaStatus({ state: 'ok', data: { workflow_runs: exactRuns } }, sha, systemUpdateBatchBranch) : { state: 'unknown' };
+  qa = await loadQaSteps(qa, read);
   if (qa.state === 'passed') {
-    const latest = exactRuns?.[0];
-    const id = integer(latest?.id);
-    const attempt = integer(latest?.run_attempt);
-    const jobs = id && attempt ? await read(`${githubApi}/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100`) : undefined;
-    const requiredSteps = ['Verify checked-out revision', 'Install locked dependencies', 'Test the security policy', 'Test the staging policy',
-      'Evaluate production and development advisories', 'Install Chromium for browser checks', 'Run isolated update compatibility tests'];
-    const jobData = jobs?.state === 'ok' ? object(jobs.data) : {};
-    const job = list(jobData.jobs).map(object).find(item => item.name === 'Compatibility and security');
-    if (!job || job.conclusion !== 'success' || !requiredSteps.every(name => list(job.steps).map(object).some(step => step.name === name && step.conclusion === 'success'))) {
+    if (!qa.steps || !requiredQaSteps.every(name => qa.steps?.some(step => step.name === name && step.state === 'success'))) {
       qa = { ...qa, state: 'unknown', reason: 'Every required compatibility and security step could not be confirmed for this exact test attempt.' };
     }
   }
@@ -437,12 +453,52 @@ export type SystemUpdateStatus = {
   staging: StagingStatus;
   batch: SystemUpdateBatchStatus;
   affectedZodVersions: string[];
+  currentMain?: string;
+  activity?: { kind: string; label: string; state: string; at?: string; url?: string; sha?: string; actor?: string }[];
 };
 
+// Workflow activity comes from GitHub's exact repository runs, independent of
+// closed PR history. It shows preparation, testing, approval, release and recovery.
+function updateActivity(result: JsonResult): NonNullable<SystemUpdateStatus['activity']> {
+  if (result.state !== 'ok') return [];
+  const labels: Record<string, string> = {
+    'update-all.yml': 'Combined update preparation', 'approve-update-all.yml': 'Private staging approval',
+    'stage-system-update.yml': 'Individual staging approval', 'system-updates.yml': 'Compatibility and security tests',
+    'prepare-system-release.yml': 'Private release preparation', 'prepare-system-recovery.yml': 'Recovery preparation',
+    'prepare-tinacms-v4.yml': 'TinaCMS v4 migration preparation',
+  };
+  return list(object(result.data).workflow_runs).map(object).flatMap(run => {
+    const file = typeof run.path === 'string' ? /^\.github\/workflows\/([\w-]+\.yml)(?:@.*)?$/.exec(run.path)?.[1] : undefined;
+    const id = integer(run.id);
+    const sha = gitCommit(run.head_sha);
+    if (!file || !Object.hasOwn(labels, file) || !id || !sha || object(run.head_repository).full_name !== systemUpdateRepository ||
+      !['workflow_dispatch', 'push', 'schedule'].includes(String(run.event))) return [];
+    const login = object(run.triggering_actor ?? run.actor).login;
+    const actor = typeof login === 'string' && /^[\w.\[\]-]{1,100}$/.test(login) ? login : undefined;
+    return [{ kind: file, label: labels[file], state: run.status === 'completed' ? String(run.conclusion ?? 'unknown') : String(run.status ?? 'unknown'),
+      at: date(run.updated_at), url: `${github}/actions/runs/${id}`, sha, actor }];
+  }).slice(0, 12);
+}
+
+function serverUpdateFetch(fetcher: typeof fetch): typeof fetch {
+  const token = process.env.DALAYON_SYSTEM_UPDATE_ACTIONS_TOKEN?.trim();
+  return async (input, init) => {
+    if (fetcher === fetch && token && typeof input === 'string' && input.startsWith(`${githubApi}/`)) {
+      const headers = new Headers(init?.headers);
+      headers.set('Authorization', `Bearer ${token}`);
+      const response = await fetcher(input, { ...init, headers });
+      if (response.status !== 401 && response.status !== 403 && response.status !== 404) return response;
+      await response.body?.cancel();
+    }
+    return fetcher(input, init);
+  };
+}
+
 export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: typeof fetch = fetch): Promise<SystemUpdateStatus> {
-  const read: Reader = url => readSystemUpdateJson(url, fetcher);
+  const authenticatedFetch = serverUpdateFetch(fetcher);
+  const read: Reader = url => readSystemUpdateJson(url, authenticatedFetch);
   const checkedAt = new Date().toISOString();
-  const [packageResults, scoped, pulls, closed, runs, branch, main] = await Promise.all([
+  const [packageResults, scoped, pulls, closed, runs, branch, main, activityRuns] = await Promise.all([
     Promise.all(systemUpdatePackages.map(async pkg => ({ pkg, result: await read(`https://registry.npmjs.org/${encodeURIComponent(pkg.name)}/latest`) }))),
     read(tinaV4RegistryUrl('@tinacms/tinacms')),
     read(`${githubApi}/pulls?state=open&sort=updated&direction=desc&per_page=50`),
@@ -450,6 +506,7 @@ export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: 
     read(`${githubApi}/actions/workflows/${systemUpdateWorkflow}/runs?event=pull_request&per_page=40`),
     read(`${githubApi}/branches/${systemUpdateBranch}`),
     read(`${githubApi}/branches/main`),
+    read(`${githubApi}/actions/runs?per_page=50`),
   ]);
   const packages = packageResults.map(({ pkg, result }) => packageStatus(build, pkg, result));
   const v4 = evaluateTinaV4ReleaseStatus({
@@ -460,7 +517,7 @@ export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: 
   const updates = updateRequests(pulls, runs, currentMain);
   const history = updateRequests(closed, runs);
   const [staging, openRequests] = await Promise.all([
-    stagingStatus(branch, build, read),
+    stagingStatus(branch, build, read, currentMain),
     verifyCandidateAncestry(updates.requests.filter(pr => pr.state === 'open'), currentMain, read)
       .then(requests => verifyMigrationCandidates(requests, v4, build, read)),
   ]);
@@ -469,7 +526,11 @@ export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: 
     return !stable || compareStableVersions(stable, '4.6.6') < 0;
   });
   const batch = await loadSystemUpdateBatchStatus(currentMain, pulls, staging, read);
-  return { checkedAt, packages, v4, openRequests,
+  const reviewedRequests = openRequests.map(request => {
+    const exclusion = batch.report?.excluded.find(entry => entry.number === request.number && entry.sha === request.sha);
+    return exclusion ? { ...request, stageEligible: false, reviewReason: exclusion.reason } : request;
+  });
+  return { checkedAt, packages, v4, openRequests: reviewedRequests, currentMain, activity: updateActivity(activityRuns),
     history: history.requests.filter(pr => pr.state !== 'open').slice(0, 8), githubState: updates.state, githubHistoryState: history.state, staging, batch, affectedZodVersions };
 }
 

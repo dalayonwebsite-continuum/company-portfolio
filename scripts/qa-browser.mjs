@@ -733,6 +733,36 @@ async function editorChecks() {
     assert.deepEqual(await appNav.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href'))), apps.map(([path]) => `#/~/_cms/apps/${path}`),
       'Only the four integration Apps should appear in Apps navigation.');
     assert.equal(await systemNav.locator('a').count(), 1, 'System navigation should contain its standalone System Updates entry.');
+    assert.equal(await systemLink.locator('[data-dalayon-system-update-count]').count(), 1, 'System Updates must show a shared review notification badge.');
+    const attentionSection = frame.getByRole('region', { name: 'Needs your attention' });
+    await attentionSection.waitFor({ state: 'visible' });
+    for (const target of await attentionSection.locator('a[href^="#"]').evaluateAll(links => links.map(link => link.getAttribute('href')))) {
+      assert.ok((await frame.locator(target).count()) > 0, `Review queue points to a missing update section: ${target}`);
+    }
+    await frame.getByRole('list', { name: 'Release preparation checklist' }).waitFor({ state: 'visible' });
+    const attentionEndpoint = origin + '/_cms/system-updates/attention';
+    const attentionResponse = await context.request.get(attentionEndpoint);
+    assert.equal(attentionResponse.status(), 200);
+    assert.match(attentionResponse.headers()['cache-control'], /private.*no-store/);
+    const updateAttention = await attentionResponse.json();
+    assert.ok(updateAttention.count === null || Number.isSafeInteger(updateAttention.count));
+    assert.equal(typeof updateAttention.incomplete, 'boolean');
+    if (updateAttention.computedAt === await attentionSection.getAttribute('data-system-update-attention')) {
+      assert.equal(await attentionSection.getAttribute('data-attention-count'), updateAttention.count === null ? '' : String(updateAttention.count));
+      assert.equal(await attentionSection.getAttribute('data-attention-incomplete'), String(updateAttention.incomplete));
+    }
+    assert.equal((await context.request.get(attentionEndpoint, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status(), 403);
+    assert.equal(await frame.locator('[data-update-action]').count(), 0, 'Unconfigured local editor must use GitHub workflow links.');
+    assert.equal((await context.request.post(origin + '/_cms/system-updates/action', { data: { action: 'prepare' }, headers: { Origin: origin } })).status(), 403,
+      'Isolated QA must never dispatch a real update workflow.');
+    const releaseSection = frame.getByRole('region', { name: 'Release and recovery' });
+    const releaseEligible = await releaseSection.getAttribute('data-release-eligible');
+    if (releaseEligible === 'true') {
+      assert.match(await releaseSection.getByRole('link', { name: 'Prepare release candidate' }).getAttribute('href'), /\/actions\/workflows\/prepare-system-release\.yml$/);
+    } else {
+      assert.ok(await releaseSection.getByRole('button', { name: 'Prepare release candidate' }).isDisabled(), 'Unverified or stale stage must not enable release preparation.');
+    }
+    assert.match(await releaseSection.getByRole('link', { name: 'Prepare recovery candidate' }).getAttribute('href'), /\/actions\/workflows\/prepare-system-recovery\.yml$/);
     const v4Section = frame.locator('section[data-v4-release-state]');
     await v4Section.getByRole('heading', { name: 'TinaCMS v4 readiness', exact: true }).waitFor({ state: 'visible' });
     const v4State = await v4Section.getAttribute('data-v4-release-state');
@@ -750,7 +780,11 @@ async function editorChecks() {
     await batchSection.getByRole('heading', { name: 'Update All', exact: true }).waitFor({ state: 'visible' });
     const batchState = await batchSection.getAttribute('data-batch-update-state');
     assert.ok(['not-run', 'preparing', 'awaiting-tests', 'testing', 'failed', 'blocked', 'stale', 'unverified', 'ready', 'staged', 'no-updates'].includes(batchState), 'Unknown combined update status.');
-    assert.match(await batchSection.getByRole('link', { name: 'Update All', exact: true }).getAttribute('href'), /\/actions\/workflows\/update-all\.yml$/);
+    if (['preparing', 'awaiting-tests', 'testing'].includes(batchState)) {
+      assert.ok(await batchSection.getByRole('button', { name: 'Update All', exact: true }).isDisabled(), 'Active combined tests must disable a second preparation.');
+    } else {
+      assert.match(await batchSection.getByRole('link', { name: 'Update All', exact: true }).getAttribute('href'), /\/actions\/workflows\/update-all\.yml$/);
+    }
     if (batchState === 'ready') {
       assert.match(await batchSection.getByRole('link', { name: 'Approve tested batch', exact: true }).getAttribute('href'), /\/actions\/workflows\/approve-update-all\.yml$/);
     } else {

@@ -15,6 +15,7 @@ export const klaviyoEditorApp = { id: 'klaviyoApp', label: 'Klaviyo', url: klavi
 export const gmailUnreadMessage = 'dalayon:gmail-unread';
 export const klaviyoNewSubscribersMessage = 'dalayon:klaviyo-new-subscribers';
 export const privacyReviewAttentionMessage = 'dalayon:privacy-review-attention';
+export const systemUpdateAttentionMessage = 'dalayon:system-update-attention';
 export const gmailSessionRequest = 'dalayon:gmail-session-request';
 export const gmailSessionResult = 'dalayon:gmail-session-result';
 export type PreviewSessionStatus = 'ready' | 'sign-in' | 'unavailable';

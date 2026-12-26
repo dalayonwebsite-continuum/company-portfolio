@@ -6,7 +6,7 @@ import { navigateEditorPage } from './editor-pages';
 import { protectEditorNavigation } from './editor-navigation';
 import { installMediaAccessibility } from './media-accessibility';
 import { installCollectionListStyles } from './collection-list-styles';
-import { activeEditorApp, activeEditorTool, editorApps, editorTools, gmailEditorApp, gmailUnreadMessage, klaviyoEditorApp, klaviyoNewSubscribersMessage, policiesEditor, privacyRetentionEditor, privacyRetentionEditorRoute, privacyReviewAttentionMessage, systemUpdatesEditor } from '../src/lib/editor-pages';
+import { activeEditorApp, activeEditorTool, editorApps, editorTools, gmailEditorApp, gmailUnreadMessage, klaviyoEditorApp, klaviyoNewSubscribersMessage, policiesEditor, privacyRetentionEditor, privacyRetentionEditorRoute, privacyReviewAttentionMessage, systemUpdateAttentionMessage, systemUpdatesEditor } from '../src/lib/editor-pages';
 import { cloudPreviewReady, renewCloudPreviewSession } from './cloud-preview';
 import type { TinaCMS } from 'tinacms';
 
@@ -53,6 +53,11 @@ const appCounters: AppCounter[] = [
     app: privacyRetentionEditor, attribute: 'data-dalayon-privacy-count', endpoint: '/review-attention', message: privacyReviewAttentionMessage,
     field: 'count', count: null, description: (count) => `${count} ${count === 1 ? 'item needs' : 'items need'} review`,
     liveView: '[data-privacy-review-attention]', interval: 5 * 60_000, review: { incomplete: false, computedAt: 0 },
+  },
+  {
+    app: systemUpdatesEditor, attribute: 'data-dalayon-system-update-count', endpoint: '/attention', message: systemUpdateAttentionMessage,
+    field: 'count', count: null, description: (count) => `${count} ${count === 1 ? 'update item needs' : 'update items need'} review`,
+    liveView: '[data-system-update-attention]', interval: 5 * 60_000, review: { incomplete: false, computedAt: 0 },
   },
 ];
 const searchableCollections = new Set(['sitePage', 'project', 'blog']);
@@ -176,6 +181,7 @@ function watchAppCounter(counter: AppCounter, root: HTMLElement, signal: AbortSi
   let reviewRequest: AbortController | undefined;
   let reviewSuspended = false;
   let resumeReviewAfterRequest = false;
+  const privacyCounter = counter.app.id === privacyRetentionEditor.id;
   const frame = () => document.querySelector<HTMLIFrameElement>('#tina-iframe');
   const active = () => (counter.review ? activeEditorTool(location.hash) : activeEditorApp(location.hash))?.id === counter.app.id;
   const validCount = (count: unknown): count is number => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0;
@@ -187,7 +193,7 @@ function watchAppCounter(counter: AppCounter, root: HTMLElement, signal: AbortSi
     }
   };
   const syntheticReview = () => {
-    if (!counter.review) return false;
+    if (!privacyCounter) return false;
     // Tina can mount a managed pathname before restoring the requested synthetic query.
     // The outer deep link and the pending transition both forbid managed sidebar reads.
     if (root.hasAttribute('data-dalayon-retention-qa-pending') ||
@@ -200,7 +206,7 @@ function watchAppCounter(counter: AppCounter, root: HTMLElement, signal: AbortSi
     const document = frame()?.contentDocument;
     if (!document || syntheticReview()) return false;
     const url = new URL(document.URL);
-    return url.origin === location.origin && url.pathname.replace(/\/$/, '') === privacyRetentionEditorRoute;
+    return url.origin === location.origin && url.pathname.replace(/\/$/, '') === counter.app.url;
   };
   const showResult = (result: Record<string, unknown> | undefined) => {
     const count = result?.[counter.field];
@@ -209,7 +215,7 @@ function watchAppCounter(counter: AppCounter, root: HTMLElement, signal: AbortSi
       return;
     }
     const mode = result?.mode;
-    if (!(localMode ? mode === 'fixture' : mode === 'hosted' || mode === 'isolated')) return;
+    if (privacyCounter && !(localMode ? mode === 'fixture' : mode === 'hosted' || mode === 'isolated')) return;
     if (!(validCount(count) || count === null) || typeof result?.incomplete !== 'boolean') return;
     const computedAt = typeof result.computedAt === 'string' ? Date.parse(result.computedAt) : Date.now();
     // An inventory cached before a managed review was created or completed cannot replace its fresh dashboard count.
@@ -239,7 +245,8 @@ function watchAppCounter(counter: AppCounter, root: HTMLElement, signal: AbortSi
     if (fetching || document.hidden || signal.aborted) return;
     if (counter.liveView && active() && (!counter.review || reviewFrame())) {
       const view = frame()?.contentDocument?.querySelector(counter.liveView);
-      if (view && (!counter.review || Date.now() - Date.parse(view.getAttribute('data-privacy-review-attention') ?? '') < (counter.interval ?? 0))) return;
+      const timestampAttr = privacyCounter ? 'data-privacy-review-attention' : 'data-system-update-attention';
+      if (view && (!counter.review || Date.now() - Date.parse(view.getAttribute(timestampAttr) ?? '') < (counter.interval ?? 0))) return;
     }
     const requestedVersion = version;
     reviewRequest = counter.review ? new AbortController() : undefined;
@@ -279,7 +286,7 @@ function watchAppCounter(counter: AppCounter, root: HTMLElement, signal: AbortSi
     }
   }
 
-  if (counter.review) {
+  if (privacyCounter) {
     const reviewModeChanged = () => {
       if (syntheticReview()) {
         suspendReview();
@@ -298,7 +305,7 @@ function watchAppCounter(counter: AppCounter, root: HTMLElement, signal: AbortSi
 
   window.addEventListener('message', (event) => {
     if (event.origin !== location.origin || event.source !== frame()?.contentWindow ||
-      !active() || event.data?.type !== counter.message || (counter.review && (!reviewFrame() || event.data.mode === 'qa'))) return;
+      !active() || event.data?.type !== counter.message || (counter.review && (!reviewFrame() || privacyCounter && event.data.mode === 'qa'))) return;
     version++;
     showResult(event.data);
   }, { signal });
