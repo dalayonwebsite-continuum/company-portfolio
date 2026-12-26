@@ -185,7 +185,11 @@ async function verifyMenuDrawer(page) {
   const expected = ['Homepage', 'Pages', 'Case studies', 'Blogs', 'Header', 'Footer', 'Global Settings', 'Policies',
     'Privacy & retention', 'System Updates', 'Inquiries', 'Klaviyo', 'Netlify Forms', 'Bookings'];
   const commonRows = collectionList.locator(':scope > li > a');
-  assert.deepEqual(await commonRows.evaluateAll(links => links.map(link => link.innerText.trim())), expected,
+  assert.deepEqual(await commonRows.evaluateAll(links => links.map(link => {
+    const label = link.cloneNode(true);
+    label.querySelectorAll('[aria-hidden="true"]').forEach(decoration => decoration.remove());
+    return label.textContent.trim();
+  })), expected,
     'Main menu collection and utility labels or order changed.');
   const iconNames = [];
   for (const row of await commonRows.all()) iconNames.push(await assertCompactMenuRow(row));
@@ -235,7 +239,11 @@ async function verifyToolMenuPanels(page) {
     const panel = page.locator(`nav[data-dalayon-${type}-navigation]:visible`).first();
     await panel.waitFor();
     const rows = panel.locator(':scope > a');
-    assert.deepEqual(await rows.evaluateAll(links => links.map(link => link.innerText.trim())), labels,
+    assert.deepEqual(await rows.evaluateAll(links => links.map(link => {
+      const label = link.cloneNode(true);
+      label.querySelectorAll('[aria-hidden="true"]').forEach(decoration => decoration.remove());
+      return label.textContent.trim();
+    })), labels,
       'Dedicated tool menu structure changed.');
     for (const row of await rows.all()) await assertCompactMenuRow(row);
   }
@@ -533,10 +541,20 @@ async function editorChecks() {
     await waitForPolicies();
     await verifyToolMenuPanels(page);
     await assertControlContrast(frame.getByRole('link', { name: 'Refresh status' }), 'Policies refresh', { boundary: true });
-    const privacyLink = page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Privacy & retention', exact: true });
+    const privacyLink = page.locator('nav[data-dalayon-global-tool-navigation]:visible a[data-dalayon-editor-collection="privacyRetention"]');
+    const reviewBadge = privacyLink.locator('[data-dalayon-privacy-count]');
+    await reviewBadge.waitFor({ state: 'visible' });
+    assert.match(await reviewBadge.innerText(), /^\d+\+?$/, 'The fixture sidebar must show the review notification count.');
+    assert.match(await privacyLink.getAttribute('aria-label') ?? '', /Privacy & retention, .*need review/);
+    await assertControlContrast(reviewBadge, 'Privacy review notification count');
     await privacyLink.click();
     await frame.getByRole('heading', { name: 'Privacy & retention', exact: true }).waitFor();
     assert.equal(await privacyLink.getAttribute('aria-current'), 'page');
+    const dashboardCount = frame.locator('#review-attention-count');
+    await dashboardCount.filter({ hasText: /\d+/ }).waitFor();
+    const loadedCount = (await dashboardCount.innerText()).trim();
+    assert.equal((await reviewBadge.innerText()).replace(/\+$/, ''), loadedCount,
+      'The managed editor sidebar and dashboard must show the same review count.');
     await verifyToolMenuPanels(page);
     await page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Policies', exact: true }).click();
     await waitForPolicies();
@@ -926,6 +944,41 @@ async function privacyChecks() {
     assert.ok(['qa', 'fixture'].includes(inventory.mode));
     assert.deepEqual(inventory.sources.map(source => source.id).sort(), ['bookings', 'inquiries', 'newsletter']);
     assert.ok(inventory.sources.every(source => source.candidates.length > 0));
+    const attentionEndpoint = origin + route + '/review-attention';
+    const attentionResponse = await context.request.get(attentionEndpoint);
+    assert.equal(attentionResponse.status(), 200);
+    assert.match(attentionResponse.headers()['cache-control'], /no-store/);
+    const attention = await attentionResponse.json();
+    assert.equal(attention.mode, 'fixture');
+    assert.ok(Number.isSafeInteger(attention.count) && attention.count > 0);
+    assert.equal(attention.incomplete, true, 'The synthetic partial booking source must keep the review count marked incomplete.');
+    assert.ok(attention.warningCount >= 1);
+    assert.ok(!JSON.stringify(attention).includes('example-inquiry'), 'The sidebar endpoint must only return aggregate data.');
+    assert.equal((await context.request.get(attentionEndpoint, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status(), 403);
+    const reviewPanel = page.locator('#privacy-review-attention');
+    await reviewPanel.waitFor({ state: 'visible' });
+    await page.waitForFunction(() => /\d/.test(document.querySelector('#review-attention-count')?.textContent ?? ''));
+    assert.match(await page.locator('#review-attention-count').innerText(), new RegExp('^' + attention.count + '\\+?$'));
+    await page.locator('#attention-source-bookings').click();
+    const bookingAttention = page.locator('#retention-source-bookings');
+    await bookingAttention.waitFor({ state: 'visible' });
+    assert.ok(await bookingAttention.getAttribute('data-source-attention') !== null, 'Incomplete source must have a visible review marker.');
+    await page.locator('#attention-source-inquiries').click();
+    assert.ok(await page.locator('#retention-source-inquiries [data-review-attention="true"]').count() > 0, 'Untracked inquiry candidate must be highlighted.');
+    await page.locator('#attention-open-cases').click();
+    await page.locator('#privacy-register').waitFor({ state: 'visible' });
+    assert.ok(await page.locator('[data-case-attention]').count() > 0, 'Open register case must be highlighted.');
+    await page.locator('#privacy-record-filter').selectOption('all');
+    const inventoryRoute = '**/_cms/privacy-retention/inventory?qa=1';
+    await page.route(inventoryRoute, intercepted => intercepted.fulfill({ status: 503, json: { message: 'Synthetic inventory failure.' } }));
+    await page.locator('#privacy-refresh').click();
+    await page.getByText(/Inventory unavailable/).waitFor();
+    await page.waitForFunction(() => document.querySelector('#review-attention-coverage')?.textContent === 'Incomplete scan');
+    assert.equal(await page.locator('#review-attention-count').innerText(), await page.locator('#metric-open').innerText(),
+      'An unavailable inventory must preserve the known open-case count and identify incomplete coverage.');
+    await page.unroute(inventoryRoute);
+    await page.locator('#privacy-refresh').click();
+    await page.waitForFunction(expected => document.querySelector('#review-attention-count')?.textContent === String(expected), attention.count);
     const automationPanel = page.locator('section[aria-labelledby="automation-title"]');
     await automationPanel.getByRole('heading', { name: 'Automatic retention checks' }).waitFor();
     await automationPanel.getByText('Isolated test mode', { exact: true }).waitFor();
@@ -999,6 +1052,8 @@ async function privacyChecks() {
     const created = (await post(create)).record;
     assert.equal(created.version, 1);
     assert.deepEqual((await post(create)).record, created);
+    assert.equal((await (await context.request.get(attentionEndpoint)).json()).count, attention.count + 1,
+      'An independently opened privacy case must raise the review count.');
     const update = { action: 'update', id, version: created.version, reviewOn: created.reviewOn, identity: 'verified', holdReason: 'Synthetic hold', decision: 'approved', decisionNote: 'Synthetic authorized review', tasks: created.tasks, status: 'open' };
     const held = (await post(update)).record;
     assert.equal(held.holdReason, 'Synthetic hold');
@@ -1007,11 +1062,14 @@ async function privacyChecks() {
     await post({ ...update, version: held.version, holdReason: '', status: 'completed' }, 400);
     const closed = (await post({ ...update, version: held.version, holdReason: '', tasks: completedTasks, status: 'completed' })).record;
     assert.equal(closed.status, 'completed');
+    assert.equal((await (await context.request.get(attentionEndpoint)).json()).count, attention.count,
+      'Completing a separate privacy request must lower the review count again.');
     await post({ ...update, version: closed.version, holdReason: 'Reopen attempt' }, 409);
     const persisted = await (await context.request.get(endpoint)).json();
     assert.deepEqual(persisted.records.find(record => record.id === id), closed);
     await page.locator('#privacy-refresh').click();
     await page.getByText(create.reference, { exact: true }).first().waitFor();
+    const countBeforeReview = await page.locator('#review-attention-count').innerText();
     await page.getByRole('button', { name: 'Start review', exact: true }).first().click();
     const candidateReference = await page.locator('#case-reference').inputValue();
     assert.match(candidateReference, /^QA-/);
@@ -1019,6 +1077,27 @@ async function privacyChecks() {
     assert.equal(await page.locator('#case-kind').inputValue(), 'retention-review');
     await page.locator('#create-privacy-case').click();
     await page.getByText('Case created.', { exact: true }).waitFor();
+    assert.equal(await page.locator('#review-attention-count').innerText(), countBeforeReview,
+      'Starting a case for a flagged record must not inflate the notification count.');
+    assert.equal(await page.locator('.candidate[data-review-attention="true"]').filter({ hasText: candidateReference }).count(), 0,
+      'The source row should link to its existing open review instead of being highlighted as a new untracked item.');
+    assert.equal(await page.locator('.record-row[data-case-attention]').filter({ hasText: candidateReference }).count(), 1);
+    assert.equal(await page.locator('.task[data-task-attention]').count(), created.tasks.length,
+      'Every unresolved provider verification task must be highlighted when a case opens.');
+    const firstTaskStatus = page.locator('#task-status-' + created.tasks[0].system);
+    await firstTaskStatus.selectOption('not-applicable');
+    assert.equal(await page.locator('.task[data-task-attention]').count(), created.tasks.length,
+      'Selecting an outcome without required evidence must keep the task highlighted.');
+    const firstTaskEvidence = page.locator('#task-evidence-' + created.tasks[0].system);
+    await firstTaskEvidence.fill('Synthetic evidence for highlight test');
+    assert.equal(await page.locator('.task[data-task-attention]').count(), created.tasks.length - 1,
+      'The highlight must respond to the case field without recording an automatic decision.');
+    await page.locator('#attention-open-cases').click();
+    assert.equal(await firstTaskEvidence.inputValue(), 'Synthetic evidence for highlight test',
+      'Jumping to a review filter must preserve any unsaved case fields.');
+    await page.locator('#privacy-record-filter').selectOption('all');
+    await firstTaskStatus.selectOption('pending');
+    await firstTaskEvidence.fill('');
     assert.equal(await page.locator('#edit-hold-reason').inputValue(), '');
     await assertControlContrast(page.locator('#edit-hold-reason'), 'Privacy hold field placeholder', { boundary: true, placeholder: true });
     await page.locator('#edit-hold-reason').fill('Synthetic preservation check');
@@ -1046,6 +1125,9 @@ async function privacyChecks() {
     assert.equal(result.status(), 200, await result.text());
     await page.getByText('Case completed and recorded.', { exact: true }).waitFor();
     assert.equal(await page.locator('#case-state').innerText(), 'Completed');
+    assert.equal(await page.locator('.record-row[data-case-attention]').filter({ hasText: candidateReference }).count(), 0,
+      'Completed cases must no longer appear as open review alerts.');
+    assert.equal(await page.locator('.task[data-task-attention]').count(), 0, 'A completed case must clear pending-task indicators.');
     assert.equal(await page.locator('#case-actions').isVisible(), false);
     await assertControlContrast(page.locator('#edit-hold-reason'), 'Completed privacy hold field', { boundary: true, disabled: true });
     await assertControlContrast(page.locator('#edit-identity'), 'Completed privacy identity field', { boundary: true, disabled: true });

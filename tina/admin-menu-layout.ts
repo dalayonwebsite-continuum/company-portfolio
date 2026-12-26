@@ -73,6 +73,8 @@ const styles = `
 }
 #root [data-dalayon-menu-action]:hover { background: #eef2f7; color: var(--dalayon-admin-accent); }
 #root [data-dalayon-menu-action]:is([aria-current="page"], [aria-current="true"]) { background: #e4effe; color: var(--dalayon-admin-accent); font-weight: 650; }
+#root [data-dalayon-menu-action][data-dalayon-review-attention]:not([aria-current="page"], [aria-current="true"]) { background: #fff5e2; color: #713b08; font-weight: 650; }
+#root [data-dalayon-menu-action][data-dalayon-review-attention]:hover:not([aria-current="page"], [aria-current="true"]) { background: #ffebc7; }
 #root [data-dalayon-menu-action]:focus-visible { outline: 2px solid var(--dalayon-admin-accent); outline-offset: -2px; }
 #root [data-dalayon-menu-action]:has(> svg.text-red-400) > [data-dalayon-menu-icon] { color: #a32326; }
 #root [data-dalayon-menu-cloud-row] { display: block; min-width: 0; opacity: 1; }

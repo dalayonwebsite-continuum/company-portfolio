@@ -5,7 +5,7 @@ import {
 } from '../lib/privacy-records';
 
 interface RegisterStore extends PrivacyCaseStore {
-  list(): Promise<{ records: PrivacyCase[]; notice?: string }>;
+  list(signal?: AbortSignal): Promise<{ records: PrivacyCase[]; notice?: string }>;
 }
 
 function sorted(records: PrivacyCase[]) {
@@ -46,10 +46,12 @@ export function hostedPrivacyStore(qa: boolean): RegisterStore {
     async update(record, etag) {
       return (await store.setJSON(recordKey(record.id), record, { onlyIfMatch: etag })).modified;
     },
-    async list() {
+    async list(signal) {
       const ids: string[] = [];
       let truncated = false;
+      signal?.throwIfAborted();
       for await (const page of store.list({ prefix: 'case/', paginate: true })) {
+        signal?.throwIfAborted();
         for (const { key } of page.blobs) {
           if (ids.length === MAX_CASES) {
             truncated = true;
@@ -61,12 +63,14 @@ export function hostedPrivacyStore(qa: boolean): RegisterStore {
       }
       const records: PrivacyCase[] = [];
       for (let offset = 0; offset < ids.length; offset += 12) {
+        signal?.throwIfAborted();
         const results = await Promise.all(ids.slice(offset, offset + 12).map(read));
         for (const entry of results) {
           if (!entry) throw new Error('A privacy record could not be loaded.');
           records.push(entry.record);
         }
       }
+      signal?.throwIfAborted();
       return {
         records: sorted(records),
         ...(truncated ? { notice: 'The register reached its 1,000-record display limit. Contact the administrator for a complete review.' } : {}),
