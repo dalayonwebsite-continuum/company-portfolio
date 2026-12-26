@@ -1,5 +1,6 @@
 import { getStore } from '@netlify/blobs';
 import { dalayonEmailRaw } from '../../src/lib/dalayon-email-mime.mjs';
+import { renderDalayonEmail } from '../../src/lib/dalayon-email.mjs';
 import { contactReplyMailbox, contactReplySettings, gmailAccessToken } from '../../src/editor/contact-reply-settings.ts';
 
 /** A staged production candidate shares configuration but must never send a real notification. */
@@ -23,10 +24,32 @@ export function philippineTimeLabel(value) {
   }).format(new Date(timestamp)) + ' PHT';
 }
 
-async function sendRaw(raw, token) {
+const liveOrigin = 'https://dalayon-website-continuum.netlify.app';
+
+export function isPrivateOwnerNotificationOrigin(origin) {
+  return typeof origin === 'string' && /^https:\/\/[a-f0-9]{24}--dalayon-website-continuum\.netlify\.app$/.test(origin);
+}
+
+/** Keep actual and sample emails on the same template, with samples explicitly fictional. */
+export function renderOwnerNotificationEmail(options, sampleOrigin) {
+  if (sampleOrigin === undefined) return renderDalayonEmail(options);
+  if (!isPrivateOwnerNotificationOrigin(sampleOrigin)) throw new Error('Invalid DALAYON private sample preview.');
+  return renderDalayonEmail({
+    ...options,
+    eyebrow: options.eyebrow + ' · SAMPLE',
+    intro: '[TEST] This is a fictional example for design and action-button testing. Example: ' + options.intro,
+    actions: options.actions.map(action => {
+      if (!action.url.startsWith(liveOrigin + '/admin/index.html#/~/_cms/apps/')) throw new Error('Invalid owner sample action.');
+      return { ...action, url: sampleOrigin + action.url.slice(liveOrigin.length) };
+    }),
+    footer: 'Sample only. No customer details or real activity were used. ' + options.footer,
+  });
+}
+
+export async function sendOwnerNotificationRaw(raw, token, signal = AbortSignal.timeout(4_000)) {
   const response = await fetch(`https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(contactReplyMailbox)}/messages/send`, {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ raw }), signal: AbortSignal.timeout(4_000), redirect: 'error',
+    body: JSON.stringify({ raw }), signal, redirect: 'error',
   }).catch(() => undefined);
   if (response?.ok) return 'sent';
   return response && [400, 401, 403, 404, 422, 429].includes(response.status) ? 'rejected' : 'unknown';
@@ -57,7 +80,7 @@ export async function sendOwnerNotification({ storeName, key, kind, subject, bod
 
     // Gmail does not offer a send idempotency key. Persist the claim before the
     // send, and never retry a possibly accepted message, even after a timeout.
-    const result = await sendRaw(raw, token).catch(() => 'unknown');
+    const result = await sendOwnerNotificationRaw(raw, token).catch(() => 'unknown');
     const checkpoint = await requests.set(key, result, { onlyIfMatch: claim.etag }).catch(() => undefined);
     return checkpoint?.modified ? result : 'unknown';
   } catch {

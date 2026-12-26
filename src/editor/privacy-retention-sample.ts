@@ -27,11 +27,8 @@ export interface RetentionSampleDependencies {
   send(id: string, now: Date, signal: AbortSignal): Promise<MailDelivery>;
 }
 
-function sampleStore(): RetentionSampleDependencies['store'] {
-  // The sample journal is physically separate from the actual automation ledger and records.
-  const store = getStore({ name: 'dalayon-privacy-retention-sample', consistency: 'strong' });
-  // The branded template has its own sample journal. Preserve the completed plain-text test in v1.
-  const key = 'one-sample-branded-v2';
+export function createSampleAttemptStore(name: string, key: string): RetentionSampleDependencies['store'] {
+  const store = getStore({ name, consistency: 'strong' });
   return {
     async read() {
       const entry = await store.getWithMetadata(key, { type: 'json' });
@@ -99,7 +96,8 @@ function hostedDependencies(origin: string): RetentionSampleDependencies {
   return {
     configured: Boolean(contactReplySettings()),
     clock: () => new Date(),
-    store: sampleStore(),
+    // Preserve the prior retention sample journal, physically separate from the production ledger.
+    store: createSampleAttemptStore('dalayon-privacy-retention-sample', 'one-sample-branded-v2'),
     send: (id, now, signal) => sendRetentionSampleDigest(id, now, signal, origin),
   };
 }

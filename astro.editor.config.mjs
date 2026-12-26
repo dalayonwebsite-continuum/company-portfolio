@@ -14,6 +14,8 @@ import { systemUpdateBuildFromLock } from './src/lib/system-updates.ts';
 import publicConfig from './astro.config.mjs';
 
 const hosted = process.env.DALAYON_HOSTED_EDITOR === '1';
+const appNotificationSampleOrigin = hosted && process.env.CONTEXT === 'production'
+  && (process.env.HEAD || process.env.BRANCH) === 'main' ? process.env.DEPLOY_URL?.trim() || '' : '';
 const systemUpdateBuild = systemUpdateBuildFromLock(
   JSON.parse(readFileSync(new URL('./package-lock.json', import.meta.url), 'utf8')),
   { branch: process.env.HEAD || process.env.BRANCH, commit: process.env.COMMIT_REF, context: process.env.CONTEXT },
@@ -38,6 +40,7 @@ export default defineConfig({
           injectRoute({ pattern: `${privacyRetentionEditorRoute}/review-attention`, entrypoint: './src/editor/privacy-review-attention-api.ts' });
           injectRoute({ pattern: `${privacyRetentionEditorRoute}/automation`, entrypoint: './src/editor/privacy-retention-automation-api.ts' });
           injectRoute({ pattern: `${privacyRetentionEditorRoute}/automation/sample`, entrypoint: './src/editor/privacy-retention-sample-api.ts' });
+          injectRoute({ pattern: `${privacyRetentionEditorRoute}/automation/app-samples`, entrypoint: './src/editor/app-notification-sample-api.ts' });
           injectRoute({ pattern: `${privacyRetentionEditorRoute}/records`, entrypoint: './src/editor/privacy-records.ts' });
           injectRoute({ pattern: klaviyoEditorRoute, entrypoint: './src/editor/KlaviyoApp.astro' });
           injectRoute({ pattern: `${klaviyoEditorRoute}/status`, entrypoint: './src/editor/klaviyo-status.ts' });
@@ -73,7 +76,10 @@ export default defineConfig({
     tina(),
   ],
   vite: {
-    define: { __DALAYON_SYSTEM_UPDATE_BUILD__: JSON.stringify(systemUpdateBuild) },
+    define: {
+      __DALAYON_SYSTEM_UPDATE_BUILD__: JSON.stringify(systemUpdateBuild),
+      __DALAYON_APP_NOTIFICATION_SAMPLE_ORIGIN__: JSON.stringify(appNotificationSampleOrigin),
+    },
     server: {
       // Tina writes content files in place. Wait for the write to finish before Astro reads them.
       watch: { awaitWriteFinish: { stabilityThreshold: 160, pollInterval: 25 } },

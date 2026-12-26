@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
-import { renderDalayonEmail } from '../../src/lib/dalayon-email.mjs';
 import { websiteActivityEditorRoute } from '../../src/lib/editor-pages.ts';
 import { isContactFormName } from '../../src/lib/site-forms.ts';
-import { ownerNotificationReference, philippineTimeLabel, publishedProduction, sendOwnerNotification } from './owner-notification.mjs';
+import { ownerNotificationReference, philippineTimeLabel, publishedProduction, renderOwnerNotificationEmail, sendOwnerNotification } from './owner-notification.mjs';
 
 const submissionIdPattern = /^[a-z\d_-]{1,128}$/i;
 const contactNamePattern = /^contact(?:-[a-z0-9]+)*$/;
@@ -24,18 +23,19 @@ function submissionKey(id) {
   return createHash('sha256').update(id).digest('hex');
 }
 
-export function renderInquiryNotification(key, submittedAt) {
+/** @param {string} [sampleOrigin] */
+export function renderInquiryNotification(key, submittedAt, sampleOrigin) {
   const rows = [{ label: 'Notification reference', value: ownerNotificationReference(key) }];
   const received = philippineTimeLabel(submittedAt);
   if (received) rows.unshift({ label: 'Received', value: received });
-  return renderDalayonEmail({
+  return renderOwnerNotificationEmail({
     eyebrow: 'INQUIRIES',
     title: 'A new website inquiry',
     intro: 'A verified contact form submission is ready for review.',
     sections: [{ heading: 'Review and respond', text: 'Open Inquiries in TinaCMS to read the message and reply using the DALAYON mailbox.', rows }],
     actions: [{ label: 'Review Inquiry', url: reviewUrl }],
     footer: 'For your privacy, the inquiry details are available inside the authenticated editor.',
-  });
+  }, sampleOrigin);
 }
 
 /** Called only by the platform-verified submission event; no public email endpoint exists. */

@@ -1,7 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { klaviyoEditorRoute } from '../../src/lib/editor-pages.ts';
-import { renderDalayonEmail } from '../../src/lib/dalayon-email.mjs';
-import { ownerNotificationReference, philippineTimeLabel, publishedProduction, sendOwnerNotification } from './owner-notification.mjs';
+import { ownerNotificationReference, philippineTimeLabel, publishedProduction, renderOwnerNotificationEmail, sendOwnerNotification } from './owner-notification.mjs';
 
 const flowId = 'TFzCPt';
 const flagName = 'DALAYON_BRANDED_NEWSLETTER_NOTIFICATIONS_ENABLED';
@@ -89,10 +88,11 @@ async function verifiedNewsletterJoin(profileId, listId, apiKey) {
   return { key: hash(JSON.stringify([listId, profileId, joinedTime])).toString('hex'), joinedAt: joinedTime };
 }
 
-export function renderNewsletterNotification(key, joinedAt) {
+/** @param {string} [sampleOrigin] */
+export function renderNewsletterNotification(key, joinedAt, sampleOrigin) {
   const joinedLabel = philippineTimeLabel(joinedAt);
   if (!joinedLabel) throw new Error('Invalid newsletter membership date.');
-  return renderDalayonEmail({
+  return renderOwnerNotificationEmail({
     eyebrow: 'NEWSLETTER', title: 'A new newsletter subscriber',
     intro: 'A subscriber has joined the DALAYON Email List with confirmed email marketing consent.',
     sections: [{
@@ -105,7 +105,7 @@ export function renderNewsletterNotification(key, joinedAt) {
     }],
     actions: [{ label: 'Review Subscribers', url: reviewUrl }],
     footer: 'For your privacy, subscriber information is available inside the authenticated editor.',
-  });
+  }, sampleOrigin);
 }
 
 export async function handleNewsletterNotification(request, context) {

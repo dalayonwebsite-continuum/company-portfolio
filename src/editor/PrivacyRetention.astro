@@ -2,6 +2,7 @@
 import { bookingsEditorRoute, klaviyoEditorRoute, netlifyFormsEditorRoute, policiesEditorRoute, privacyRetentionEditorRoute, websiteActivityEditorRoute } from '../lib/editor-pages';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
 import { enabledForHostedRun } from './privacy-retention-automation';
+import { isAppNotificationSamplePreview } from './app-notification-sample';
 
 export const prerender = false;
 
@@ -12,6 +13,7 @@ const user = hosted && session ? await getPreviewUser('Bearer ' + session) : und
 const authorized = !hosted || isEditorProjectAdmin(user);
 const ownerId = process.env.TINA_FOLDER_OWNER_ID?.trim();
 const showSampleNotification = Boolean(hosted && qa && enabledForHostedRun() && ownerId && user?.id === ownerId);
+const showAppSampleNotifications = Boolean(hosted && qa && authorized && ownerId && user?.verified && user.id === ownerId && user.enabled !== false && isAppNotificationSamplePreview(Astro.url.origin));
 Astro.response.headers.set('Cache-Control', 'private, no-store, no-transform');
 Astro.response.headers.set('X-Robots-Tag', 'noindex,nofollow');
 Astro.response.headers.set('Referrer-Policy', 'no-referrer');
@@ -143,6 +145,37 @@ const kinds = [
                 <p class="status-line" id="sample-notification-status" role="status" tabindex="-1">Checking sample delivery status…</p>
               </div>
             )}
+            {showAppSampleNotifications && (
+              <section class="sample-notification" id="app-notification-samples" aria-labelledby="app-sample-title">
+                <div class="section-heading">
+                  <div>
+                    <h3 id="app-sample-title">Sample app notification emails</h3>
+                    <p>Test the designs and action buttons with fictional samples. Emails go only to <strong>dalayonwebsite@gmail.com</strong>.</p>
+                  </div>
+                  <button type="button" class="button secondary" id="send-app-sample-notifications" aria-expanded="false" aria-controls="app-sample-confirmation" disabled>Send app sample emails</button>
+                </div>
+                <ul class="app-sample-list" aria-label="App sample delivery status">
+                  {([
+                    ['inquiry', 'Inquiries'],
+                    ['booking', 'Bookings'],
+                    ['newsletter', 'Newsletter'],
+                  ] as const).map(([kind, label]) => (
+                    <li>
+                      <strong>{label}</strong>
+                      <span id={'app-sample-status-' + kind} class="badge neutral">Checking…</span>
+                      <span id={'app-sample-detail-' + kind} class="muted" hidden></span>
+                    </li>
+                  ))}
+                </ul>
+                <div id="app-sample-confirmation" class="completion-confirmation" role="group" aria-labelledby="app-sample-confirmation-title" hidden>
+                  <strong id="app-sample-confirmation-title">Send the available sample emails?</strong>
+                  <p id="app-sample-confirmation-detail">Each email is labeled [TEST] and links to the matching private app. Sample delivery is recorded separately.</p>
+                  <button type="button" class="button primary" id="confirm-app-sample-notifications">Confirm app sample send</button>
+                  <button type="button" class="button secondary" id="cancel-app-sample-notifications">Cancel</button>
+                </div>
+                <p class="status-line" id="app-sample-notification-status" role="status" tabindex="-1">Checking sample delivery status…</p>
+              </section>
+            )}
           </section>
           <section class="card" aria-labelledby="privacy-workflow-title">
             <div class="section-heading">
@@ -239,6 +272,7 @@ const kinds = [
 
 <script>
   import type { PrivacyCase } from '../lib/privacy-records';
+  import { appNotificationSampleKinds, type AppNotificationSampleKind, type AppNotificationSamples } from '../lib/app-notification-sample-types';
   import { retentionSourceLabels, type RetentionCandidate, type RetentionInventory, type RetentionSourceId } from '../lib/privacy-retention';
   import type { RetentionAutomationStatus, RetentionSampleStatus } from '../lib/privacy-retention-automation-types';
   import { bookingsEditorRoute, klaviyoEditorRoute, privacyRetentionEditorRoute, websiteActivityEditorRoute } from '../lib/editor-pages';
@@ -278,6 +312,10 @@ const kinds = [
   let sampleRequest = 0;
   let sampleBusy = false;
   let sampleAvailable = false;
+  let appSamples: AppNotificationSamples['samples'] | undefined;
+  let appSampleRequest = 0;
+  let appSamplesBusy = false;
+  const unconfirmedAppSamples = new Set<AppNotificationSampleKind>();
 
   function dateToday() {
     const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
@@ -750,6 +788,115 @@ const kinds = [
     }
   }
 
+  function availableAppSampleKinds() {
+    return appNotificationSampleKinds.filter(kind => {
+      const status = appSamples?.[kind];
+      return status?.available && status.state !== 'sending' && !unconfirmedAppSamples.has(kind);
+    });
+  }
+
+  function resetAppSampleConfirmation() {
+    get('app-sample-confirmation').hidden = true;
+    button('send-app-sample-notifications').setAttribute('aria-expanded', 'false');
+  }
+
+  function renderAppSampleNotifications() {
+    const send = button('send-app-sample-notifications');
+    const available = availableAppSampleKinds().length;
+    send.disabled = appSamplesBusy || available === 0;
+    for (const kind of appNotificationSampleKinds) {
+      const status = appSamples?.[kind];
+      const uncertain = unconfirmedAppSamples.has(kind);
+      const badge = get('app-sample-status-' + kind);
+      const detail = get('app-sample-detail-' + kind);
+      let label = 'Unavailable';
+      let tone = 'attention';
+      if (uncertain) label = 'Check mailbox';
+      else if (status?.state === 'available' && status.available) { label = 'Ready'; tone = 'neutral'; }
+      else if (status?.state === 'sending') { label = 'Sending…'; tone = 'neutral'; }
+      else if (status?.state === 'sent') { label = 'Sent'; tone = 'good'; }
+      else if (status?.state === 'failed') label = 'Failed';
+      else if (status?.state === 'unknown') label = 'Check mailbox';
+      badge.textContent = label;
+      badge.className = 'badge ' + tone;
+      const details = [status?.message, status?.attemptedAt ? 'Last attempt: ' + timeLabel(status.attemptedAt) : '',
+        !status?.available && status?.nextAvailableAt ? 'Next eligible: ' + timeLabel(status.nextAvailableAt) : ''].filter(Boolean);
+      detail.textContent = details.join(' • ');
+      detail.hidden = !details.length;
+    }
+    if (appSamplesBusy) return;
+    if (!available) resetAppSampleConfirmation();
+    const allSent = appNotificationSampleKinds.every(kind => appSamples?.[kind]?.state === 'sent' && !unconfirmedAppSamples.has(kind));
+    const uncertain = unconfirmedAppSamples.size > 0 || appNotificationSampleKinds.some(kind => appSamples?.[kind]?.state === 'unknown');
+    if (!appSamples || uncertain) {
+      message('app-sample-notification-status', 'Check the DALAYON mailbox and refresh data to confirm sample delivery.', true);
+    } else if (available) {
+      message('app-sample-notification-status', `${available} sample email${available === 1 ? ' is' : 's are'} available to send.`);
+    } else if (allSent) {
+      message('app-sample-notification-status', 'Gmail accepted all three samples. Open DALAYON Gmail to check their designs and buttons.');
+    } else {
+      message('app-sample-notification-status', 'No samples are currently available. Check each delivery status.', true);
+    }
+  }
+
+  async function refreshAppSampleNotifications() {
+    const send = button('send-app-sample-notifications');
+    if (!send || appSamplesBusy) return;
+    const attempt = ++appSampleRequest;
+    appSamples = undefined;
+    send.disabled = true;
+    resetAppSampleConfirmation();
+    message('app-sample-notification-status', 'Checking sample delivery status…');
+    for (const kind of appNotificationSampleKinds) {
+      const badge = get('app-sample-status-' + kind);
+      badge.textContent = 'Checking…';
+      badge.className = 'badge neutral';
+      get('app-sample-detail-' + kind).hidden = true;
+    }
+    try {
+      const result = await request<AppNotificationSamples>('/automation/app-samples');
+      if (attempt !== appSampleRequest) return;
+      appSamples = result.samples;
+      unconfirmedAppSamples.clear();
+    } catch {
+      if (attempt !== appSampleRequest) return;
+    }
+    renderAppSampleNotifications();
+  }
+
+  async function sendAppSampleNotifications() {
+    const kinds = availableAppSampleKinds();
+    if (appSamplesBusy || !kinds.length || get('app-sample-confirmation').hidden) return;
+    ++appSampleRequest;
+    appSamplesBusy = true;
+    const send = button('send-app-sample-notifications');
+    send.disabled = true;
+    send.textContent = 'Sending samples…';
+    resetAppSampleConfirmation();
+    message('app-sample-notification-status', 'Sending the fictional sample emails…');
+    try {
+      for (const kind of kinds) {
+        // Each sample has its own claim. Skip any that became unavailable during the batch.
+        if (!appSamples || !availableAppSampleKinds().includes(kind)) continue;
+        appSamples[kind] = { ...appSamples[kind], available: false, state: 'sending' };
+        renderAppSampleNotifications();
+        try {
+          const result = await request<AppNotificationSamples>('/automation/app-samples', { kind });
+          appSamples = result.samples;
+        } catch {
+          // A lost response may have accepted the send. Never retry it automatically.
+          unconfirmedAppSamples.add(kind);
+        }
+        renderAppSampleNotifications();
+      }
+    } finally {
+      appSamplesBusy = false;
+      send.textContent = 'Send app sample emails';
+      renderAppSampleNotifications();
+      get('app-sample-notification-status').focus();
+    }
+  }
+
   function openCreate(candidate?: RetentionCandidate) {
     if (!canWrite() || !safeToNavigate()) return;
     resetCompletion();
@@ -855,6 +1002,7 @@ const kinds = [
     setBusy(true);
     void refreshAutomation();
     void refreshSampleNotification();
+    void refreshAppSampleNotifications();
     message('inventory-status', 'Checking retention sources…');
     message('register-status', 'Loading requests…');
     const [inventoryResult, registerResult] = await Promise.allSettled([
@@ -972,7 +1120,7 @@ const kinds = [
 
   if (createForm && editForm && !followPendingSyntheticLink()) {
     get('privacy-toggle-qa')?.addEventListener('click', event => {
-      if (busy || sampleBusy || !safeToNavigate()) event.preventDefault();
+      if (busy || sampleBusy || appSamplesBusy || !safeToNavigate()) event.preventDefault();
     });
     button('new-privacy-request').addEventListener('click', () => openCreate());
     button('privacy-refresh').addEventListener('click', () => void refresh());
@@ -1025,6 +1173,22 @@ const kinds = [
       button('cancel-sample-notification').addEventListener('click', () => {
         resetSampleConfirmation();
         sampleButton.focus();
+      });
+    }
+    const appSampleButton = button('send-app-sample-notifications');
+    if (appSampleButton) {
+      appSampleButton.addEventListener('click', () => {
+        const available = availableAppSampleKinds().length;
+        if (appSamplesBusy || !available) return;
+        get('app-sample-confirmation-title').textContent = `Send ${available} sample email${available === 1 ? '' : 's'} to DALAYON?`;
+        get('app-sample-confirmation').hidden = false;
+        appSampleButton.setAttribute('aria-expanded', 'true');
+        button('confirm-app-sample-notifications').focus();
+      });
+      button('confirm-app-sample-notifications').addEventListener('click', () => void sendAppSampleNotifications());
+      button('cancel-app-sample-notifications').addEventListener('click', () => {
+        resetAppSampleConfirmation();
+        appSampleButton.focus();
       });
     }
     void refresh();
@@ -1114,6 +1278,9 @@ const kinds = [
   .sample-notification .section-heading > div { min-width: 0; }
   .sample-notification .completion-confirmation { margin-top: 12px; }
   .sample-notification .status-line { margin-bottom: 0; }
+  .app-sample-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none; padding: 0; gap: 8px; }
+  .app-sample-list li { display: grid; align-content: start; gap: 5px; padding: 10px; min-width: 0; border: 1px solid #dbe1e8; border-radius: 7px; background: white; }
+  .app-sample-list .muted { overflow-wrap: anywhere; }
   .rules > div { display: grid; grid-template-columns: minmax(180px, .7fr) minmax(0, 1.5fr); gap: 10px; padding: 10px 0; border-top: 1px solid #e9edf2; }
   .rules dt { font-weight: 600; }
   .rules dd { display: grid; grid-template-columns: minmax(90px, .4fr) minmax(0, 1fr); gap: 12px; color: #4c5b70; font-size: 13px; }
@@ -1192,6 +1359,7 @@ const kinds = [
     .page-heading, .section-heading, .mode-notice { display: grid; gap: 10px; }
     .page-heading .button, .section-heading .button, .mode-notice .button { justify-self: start; }
     .card, .stat, .mode-notice { padding: 13px; }
+    .app-sample-list { grid-template-columns: 1fr; }
     .workflow { gap: 11px; }
     .automation-details, .automation-counts { grid-template-columns: 1fr; gap: 8px; }
     .automation-coverage li { grid-template-columns: 1fr auto; }

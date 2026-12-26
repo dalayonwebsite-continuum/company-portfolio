@@ -1,7 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { renderDalayonEmail } from '../../src/lib/dalayon-email.mjs';
 import { bookingsEditorRoute } from '../../src/lib/editor-pages.ts';
-import { ownerNotificationReference, philippineTimeLabel, publishedProduction, sendOwnerNotification } from './owner-notification.mjs';
+import { ownerNotificationReference, philippineTimeLabel, publishedProduction, renderOwnerNotificationEmail, sendOwnerNotification } from './owner-notification.mjs';
 
 const flagName = 'DALAYON_BRANDED_BOOKING_NOTIFICATIONS_ENABLED';
 const reviewUrl = 'https://dalayon-website-continuum.netlify.app/admin/index.html#/~' + bookingsEditorRoute;
@@ -34,19 +33,20 @@ function notificationKey(eventType, eventTypeId, uid) {
   return createHash('sha256').update(`${eventType}\n${eventTypeId}\n${uid}`).digest('hex');
 }
 
-export function renderBookingNotification(key, eventType, occurredAt) {
+/** @param {string} [sampleOrigin] */
+export function renderBookingNotification(key, eventType, occurredAt, sampleOrigin) {
   const event = Object.hasOwn(events, eventType) ? events[eventType] : undefined;
   if (!event) throw new Error('Invalid booking notification event.');
   const rows = [{ label: 'Status', value: event.status }, { label: 'Notification reference', value: ownerNotificationReference(key) }];
   const received = philippineTimeLabel(occurredAt);
   if (received) rows.splice(1, 0, { label: 'Event time', value: received });
-  return renderDalayonEmail({
+  return renderOwnerNotificationEmail({
     eyebrow: 'BOOKINGS', title: event.title,
     intro: 'A Discovery Call booking has been updated in DALAYON’s scheduling account.',
     sections: [{ heading: 'Review the booking', text: event.detail, rows }],
     actions: [{ label: 'Review Bookings', url: reviewUrl }],
     footer: 'Booking details, guest information and meeting invitations remain in the authenticated booking tools.',
-  });
+  }, sampleOrigin);
 }
 
 function response(status) {

@@ -926,7 +926,7 @@ async function privacyChecks() {
   page.on('pageerror', error => errors.push(String(error)));
   let sampleRequests = 0;
   page.on('request', request => {
-    if (new URL(request.url()).pathname === route + '/automation/sample') sampleRequests++;
+    if ([route + '/automation/sample', route + '/automation/app-samples'].includes(new URL(request.url()).pathname)) sampleRequests++;
   });
   try {
     await visit(page, route + '?qa=1');
@@ -996,11 +996,16 @@ async function privacyChecks() {
     assert.equal(automation.notification, 'not-run');
     assert.equal(automation.summary, undefined);
     assert.equal(await automationPanel.getByRole('button', { name: 'Send sample notification', exact: true }).count(), 0);
+    assert.equal(await page.locator('#app-notification-samples').count(), 0, 'Local mode must hide app sample email controls.');
     const sampleEndpoint = origin + route + '/automation/sample?qa=1';
     const sampleStatus = await context.request.get(sampleEndpoint);
     assert.equal(sampleStatus.status(), 403, 'Local synthetic mode must not expose the owner sample sender.');
     const sampleSend = await context.request.post(sampleEndpoint, { data: {}, headers: { Origin: origin } });
     assert.equal(sampleSend.status(), 403, 'Local synthetic mode must reject a sample send.');
+    const appSampleEndpoint = origin + route + '/automation/app-samples?qa=1';
+    assert.equal((await context.request.get(appSampleEndpoint)).status(), 403, 'Local mode must never expose the app sample sender.');
+    assert.equal((await context.request.post(appSampleEndpoint, { data: { kind: 'inquiry' }, headers: { Origin: origin } })).status(), 403,
+      'Local mode must reject branded app sample email delivery.');
     const blockedAutomation = await context.request.get(automationEndpoint, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
     assert.equal(blockedAutomation.status(), 403);
     const automationRoute = '**/_cms/privacy-retention/automation?qa=1';
