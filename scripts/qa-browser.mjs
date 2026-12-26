@@ -142,6 +142,7 @@ async function verifyScopedDisabledButtons(main, label, variants) {
 }
 
 async function assertCompactMenuRow(row, { footerRelease = false } = {}) {
+  await row.waitFor({ state: 'visible' });
   const data = await row.evaluate((element) => {
     const visible = (graphic) => {
       const rect = graphic.getBoundingClientRect();
@@ -447,19 +448,19 @@ async function editorChecks() {
     assert.ok(await pagesMenu.evaluate(link => document.activeElement === link && link.matches(':focus-visible') &&
       getComputedStyle(link).outlineStyle !== 'none' && parseFloat(getComputedStyle(link).outlineWidth) >= 2),
     'Keyboard navigation needs a visible focus indicator on the compact menu.');
-    const mobileMenu = await context.newPage();
-    try {
-      await mobileMenu.setViewportSize({ width: 390, height: 844 });
-      await visit(mobileMenu, '/admin/index.html#/~/_cms/home');
-      await mobileMenu.locator('#tina-iframe').waitFor({ state: 'attached' });
-      const mobileEnter = mobileMenu.getByRole('button', { name: 'Enter Edit Mode', exact: true });
-      if (await mobileEnter.isVisible()) await mobileEnter.click();
-      await mobileMenu.getByRole('button', { name: 'Open navigation menu' }).click();
-      await mobileMenu.locator('[data-dalayon-menu-drawer]:visible > * [data-dalayon-editor-collection="page"]:visible').waitFor();
-      await verifyMenuDrawer(mobileMenu);
-    } finally {
-      await mobileMenu.close();
-    }
+    // Close the drawer before changing the viewport so Tina can settle its responsive editor.
+    await drawer.locator(':scope > div:first-child > button').click();
+    await drawer.waitFor({ state: 'hidden' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-dalayon-mobile-view]').waitFor({ state: 'attached' });
+    await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    const mobileDrawer = await verifyMenuDrawer(page);
+    await mobileDrawer.locator(':scope > div:first-child > button').click();
+    await mobileDrawer.waitFor({ state: 'hidden' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('[data-dalayon-mobile-view]').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    await policiesLink.waitFor({ state: 'visible' });
     console.log('[QA] Compact desktop and mobile drawer, all collection and native options, icon accessibility and keyboard focus verified.');
     assert.ok(await policiesLink.evaluate(link => Boolean(link.closest('li')?.previousElementSibling?.querySelector('a[data-dalayon-editor-collection="siteSettings"]'))),
       'Policies must be next to Global Settings in the main menu.');
