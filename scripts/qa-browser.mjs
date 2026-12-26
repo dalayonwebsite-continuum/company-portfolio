@@ -640,8 +640,11 @@ async function editorChecks() {
     await categoryNav.locator('button[aria-current="true"]').waitFor({ state: 'hidden' });
     assert.ok(await seoCategory.evaluate(element => document.activeElement === element),
       'Closing Global Settings should return focus to the selected category.');
+    await page.locator('[data-dalayon-settings-panel]').waitFor({ state: 'detached' });
 
     await page.setViewportSize({ width: 390, height: 844 });
+    const mobileViews = page.getByRole('navigation', { name: 'Mobile editor views' });
+    await mobileViews.getByRole('button', { name: 'Sections', exact: true }).click();
     await page.locator('[data-dalayon-mobile-view="outline"]').waitFor({ state: 'attached' });
     await verifyGlobalSettingsCategories(page, 38);
     await categoryNav.getByRole('button', { name: 'Typography', exact: true }).click();
@@ -650,6 +653,7 @@ async function editorChecks() {
     await page.getByRole('button', { name: 'Close settings', exact: true }).click();
     await page.locator('[data-dalayon-mobile-view="outline"]').waitFor({ state: 'attached' });
     await categoryNav.getByRole('button', { name: 'Typography', exact: true }).waitFor({ state: 'visible' });
+    await page.locator('[data-dalayon-settings-panel]').waitFor({ state: 'detached' });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.locator('[data-dalayon-mobile-view]').waitFor({ state: 'detached' });
     console.log('[QA] All 12 Global Settings categories, compact desktop/mobile typography and icons, keyboard selection, and settings panel close verified.');
