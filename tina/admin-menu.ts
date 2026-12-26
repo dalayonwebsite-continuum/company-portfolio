@@ -1,6 +1,7 @@
 import { createCollectionListUpdater } from './collection-list';
 import { installCreateDocumentStyles } from './create-document-layout';
 import { installAdminContrastStyles } from './admin-contrast';
+import { compactMenuDrawer, decorateMenuAction, installAdminMenuLayoutStyles } from './admin-menu-layout';
 import { navigateEditorPage } from './editor-pages';
 import { protectEditorNavigation } from './editor-navigation';
 import { installMediaAccessibility } from './media-accessibility';
@@ -59,9 +60,10 @@ function updateCollectionRoute(root: HTMLElement) {
   const activeTool = activeEditorTool(hash);
   if (activeTool) showToolNavigation(root);
   root.toggleAttribute('data-dalayon-policies-route', activeTool?.id === policiesEditor.id || activeTool?.id === privacyRetentionEditor.id);
-  for (const { id } of editorTools) {
+  for (const [id, route] of editorRoutes) {
+    const current = activeTool ? activeTool.id === id : hash.split('?', 1)[0] === '#/~' + route;
     for (const link of root.querySelectorAll(collectionLink(id))) {
-      if (activeTool?.id === id) link.setAttribute('aria-current', 'page');
+      if (current) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
   }
@@ -80,12 +82,10 @@ function scopeCollectionSearch(root: HTMLElement) {
   updateCollectionRoute(root);
 }
 
-function menuHeading(name: string, label: string, first = false) {
+function menuHeading(name: string, label: string) {
   const item = document.createElement('li');
   item.setAttribute('role', 'presentation');
   item.dataset.dalayonMenuGroup = name;
-  item.style.marginBlockStart = first ? '2rem' : '1rem';
-  item.style.marginBlockEnd = '-0.25rem';
 
   const heading = document.createElement('h4');
   heading.className = 'uppercase font-sans font-bold text-sm text-gray-700';
@@ -111,7 +111,7 @@ function groupCollections(list: HTMLUListElement) {
       if (existing.nextElementSibling !== row) row.before(existing);
       continue;
     }
-    row.before(menuHeading(firstCollection, label, index === 0));
+    row.before(menuHeading(firstCollection, label));
   }
 
   originalHeading.style.display = 'none';
@@ -123,6 +123,7 @@ function toolLink({ id, label, url }: typeof editorTools[number]) {
   link.dataset.dalayonEditorCollection = id;
   link.href = '#/~' + url;
   link.textContent = label;
+  decorateMenuAction(link, id);
   const counter = appCounters.find(({ app }) => app.id === id);
   if (counter) {
     const badge = document.createElement('span');
@@ -219,6 +220,7 @@ function showToolNavigation(root: HTMLElement) {
   settingsLink.dataset.dalayonEditorCollection = 'siteSettings';
   settingsLink.href = '#/~/_cms/settings';
   settingsLink.textContent = 'Global Settings';
+  decorateMenuAction(settingsLink, 'siteSettings');
   globalNavigation.querySelector('a')?.before(settingsLink);
   const systemNavigation = toolNavigation('System', [systemUpdatesEditor]);
   systemNavigation.dataset.dalayonSystemNavigation = '';
@@ -269,6 +271,7 @@ function groupMenus(root: HTMLElement) {
       editorLink.dataset.dalayonEditorCollection = name;
       editorLink.setAttribute('href', '#/~' + url);
     }
+    compactMenuDrawer(list);
   }
   updateCollectionRoute(root);
 }
@@ -281,6 +284,7 @@ export function organizeAdminMenu(cms: TinaCMS) {
   installCreateDocumentStyles();
   installCollectionListStyles();
   installAdminContrastStyles();
+  installAdminMenuLayoutStyles();
   menuEvents?.abort();
   menuEvents = new AbortController();
   const updateCollectionList = createCollectionListUpdater(root, cms, menuEvents.signal);

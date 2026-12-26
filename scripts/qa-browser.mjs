@@ -141,6 +141,100 @@ async function verifyScopedDisabledButtons(main, label, variants) {
   }
 }
 
+async function assertCompactMenuRow(row, { footerRelease = false } = {}) {
+  const data = await row.evaluate((element) => {
+    const visible = (graphic) => {
+      const rect = graphic.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && getComputedStyle(graphic).visibility === 'visible';
+    };
+    const icons = [...element.querySelectorAll('svg')].filter(visible);
+    const icon = icons[0];
+    return {
+      label: element.innerText.trim(), decorated: element.hasAttribute('data-dalayon-menu-action'),
+      height: element.getBoundingClientRect().height, iconCount: icons.length,
+      icon: icon && {
+        name: icon.getAttribute('data-dalayon-menu-icon'), width: icon.getBoundingClientRect().width,
+        height: icon.getBoundingClientRect().height, hidden: icon.getAttribute('aria-hidden'),
+        focusable: icon.getAttribute('focusable'),
+      },
+    };
+  });
+  const iconSize = footerRelease ? 15 : 18;
+  const minimumHeight = footerRelease ? 28 : 34;
+  assert.ok(data.decorated, `${data.label} is missing the shared menu treatment.`);
+  assert.ok(data.height >= minimumHeight && data.height <= 38.5, `${data.label} menu row is ${data.height}px tall.`);
+  assert.equal(data.iconCount, 1, `${data.label} must display exactly one icon.`);
+  assert.ok(data.icon.name, `${data.label} is missing its menu icon.`);
+  assert.equal(data.icon.width, iconSize, `${data.label} icon has the wrong width.`);
+  assert.equal(data.icon.height, iconSize, `${data.label} icon has the wrong height.`);
+  assert.equal(data.icon.hidden, 'true', `${data.label} icon must be decorative.`);
+  assert.equal(data.icon.focusable, 'false', `${data.label} icon must stay out of keyboard navigation.`);
+  return data.icon.name;
+}
+
+async function verifyMenuDrawer(page) {
+  const drawer = page.locator('[data-dalayon-menu-drawer]:visible').first();
+  await drawer.waitFor();
+  const collectionList = drawer.locator('[data-dalayon-menu-list]:has(> [data-dalayon-menu-group="page"])');
+  const expected = ['Homepage', 'Pages', 'Case studies', 'Blogs', 'Header', 'Footer', 'Global Settings', 'Policies',
+    'Privacy & retention', 'System Updates', 'Inquiries', 'Klaviyo', 'Netlify Forms', 'Bookings'];
+  const commonRows = collectionList.locator(':scope > li > a');
+  assert.deepEqual(await commonRows.evaluateAll(links => links.map(link => link.innerText.trim())), expected,
+    'Main menu collection and utility labels or order changed.');
+  const iconNames = [];
+  for (const row of await commonRows.all()) iconNames.push(await assertCompactMenuRow(row));
+  assert.equal(new Set(iconNames).size, expected.length, 'Main menu entries must have distinct icons.');
+
+  const groups = drawer.locator('h4:visible');
+  const headings = await groups.evaluateAll(items => items.map(item => ({
+    label: item.innerText.trim(), fit: item.scrollWidth <= item.clientWidth + 1,
+  })));
+  assert.deepEqual(headings.slice(0, 5).map(({ label }) => label), ['MAIN PAGE', 'PAGES', 'GLOBAL', 'SYSTEM', 'APPS'],
+    'Main menu headings are missing or in the wrong order.');
+  assert.ok(headings.every(({ fit }) => fit), 'A menu heading overflows its row.');
+
+  // Native Tina options may vary by account, environment and collection view.
+  // Check every rendered list row and footer action without activating them.
+  const nativeOptions = drawer.locator([
+    '[data-dalayon-menu-scroll] ul:not(:has(> [data-dalayon-menu-group="page"])) > li > :is(a, button)',
+    '[data-dalayon-menu-scroll] ul:not(:has(> [data-dalayon-menu-group="page"])) > li > span > a',
+    '[data-dalayon-menu-scroll] > button',
+    '[data-dalayon-menu-scroll] a[href="https://tina.io/whats-new/tinacms/"]',
+  ].join(','));
+  for (const option of await nativeOptions.filter({ visible: true }).all()) {
+    const footerRelease = await option.evaluate(element => Boolean(element.closest('[data-dalayon-menu-version]')));
+    await assertCompactMenuRow(option, { footerRelease });
+  }
+  assert.ok(await drawer.getByRole('button', { name: 'Log Out', exact: true }).isVisible(), 'The native Log Out option is missing.');
+  assert.ok(await drawer.getByRole('button', { name: 'Media Manager', exact: true }).isVisible(), 'The native Media Manager option is missing.');
+  assert.ok(await drawer.getByRole('button', { name: 'Media Usage', exact: true }).isVisible(), 'The native Media Usage option is missing.');
+  const fit = await drawer.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    const scroll = element.querySelector('[data-dalayon-menu-scroll]');
+    return { width: rect.width, left: rect.left, right: rect.right, viewportWidth: innerWidth,
+      noOverflow: document.documentElement.scrollWidth <= innerWidth + 2 && scroll.scrollWidth <= scroll.clientWidth + 1 };
+  });
+  assert.ok(fit.width <= 288.5 && fit.left >= -1 && fit.right <= fit.viewportWidth + 1 && fit.noOverflow,
+    `The compact drawer does not fit the viewport (${JSON.stringify(fit)}).`);
+  return drawer;
+}
+
+async function verifyToolMenuPanels(page, { global = false } = {}) {
+  const panels = [
+    ['system', ['System Updates']],
+    ['app', ['Inquiries', 'Klaviyo', 'Netlify Forms', 'Bookings']],
+  ];
+  if (global) panels.unshift(['global-tool', ['Global Settings', 'Policies', 'Privacy & retention']]);
+  for (const [type, labels] of panels) {
+    const panel = page.locator(`nav[data-dalayon-${type}-navigation]:visible`).first();
+    await panel.waitFor();
+    const rows = panel.locator(':scope > a');
+    assert.deepEqual(await rows.evaluateAll(links => links.map(link => link.innerText.trim())), labels,
+      'Dedicated tool menu structure changed.');
+    for (const row of await rows.all()) await assertCompactMenuRow(row);
+  }
+}
+
 async function publicChecks() {
   const dist = resolve('dist');
   const routes = await outputRoutes(dist);
@@ -337,6 +431,31 @@ async function editorChecks() {
     const policiesLink = page.locator(`a[href="${policiesHash}"]:visible`).first();
     if (!(await policiesLink.isVisible())) await page.getByRole('button', { name: 'Open navigation menu' }).click();
     await policiesLink.waitFor({ state: 'visible' });
+    const drawer = await verifyMenuDrawer(page);
+    const homepageMenu = drawer.getByRole('link', { name: 'Homepage', exact: true });
+    const pagesMenu = drawer.getByRole('link', { name: 'Pages', exact: true });
+    assert.equal(await homepageMenu.getAttribute('aria-current'), 'page', 'The active Homepage menu item is not identified.');
+    assert.notEqual(await homepageMenu.evaluate(link => getComputedStyle(link).backgroundColor),
+      await pagesMenu.evaluate(link => getComputedStyle(link).backgroundColor), 'The active menu item is not visually distinct.');
+    await homepageMenu.focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await pagesMenu.evaluate(link => document.activeElement === link && link.matches(':focus-visible') &&
+      getComputedStyle(link).outlineStyle !== 'none' && parseFloat(getComputedStyle(link).outlineWidth) >= 2),
+    'Keyboard navigation needs a visible focus indicator on the compact menu.');
+    const mobileMenu = await context.newPage();
+    try {
+      await mobileMenu.setViewportSize({ width: 390, height: 844 });
+      await visit(mobileMenu, '/admin/index.html#/~/_cms/home');
+      await mobileMenu.locator('#tina-iframe').waitFor({ state: 'attached' });
+      const mobileEnter = mobileMenu.getByRole('button', { name: 'Enter Edit Mode', exact: true });
+      if (await mobileEnter.isVisible()) await mobileEnter.click();
+      await mobileMenu.getByRole('button', { name: 'Open navigation menu' }).click();
+      await mobileMenu.locator('[data-dalayon-menu-drawer]:visible > * [data-dalayon-editor-collection="page"]:visible').waitFor();
+      await verifyMenuDrawer(mobileMenu);
+    } finally {
+      await mobileMenu.close();
+    }
+    console.log('[QA] Compact desktop and mobile drawer, all collection and native options, icon accessibility and keyboard focus verified.');
     assert.ok(await policiesLink.evaluate(link => Boolean(link.closest('li')?.previousElementSibling?.querySelector('a[data-dalayon-editor-collection="siteSettings"]'))),
       'Policies must be next to Global Settings in the main menu.');
     await policiesLink.click();
@@ -346,6 +465,7 @@ async function editorChecks() {
       await page.locator('nav[data-dalayon-global-tool-navigation]:visible').locator(`a[aria-current="page"][href="${policiesHash}"]`).waitFor({ state: 'visible' });
     };
     await waitForPolicies();
+    await verifyToolMenuPanels(page, { global: true });
     await assertControlContrast(frame.getByRole('link', { name: 'Refresh status' }), 'Policies refresh', { boundary: true });
     const privacyLink = page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Privacy & retention', exact: true });
     await privacyLink.click();
@@ -475,6 +595,7 @@ async function editorChecks() {
     };
     await waitForSystem();
     await appNav.waitFor({ state: 'visible' });
+    await verifyToolMenuPanels(page);
     assert.deepEqual(await appNav.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href'))), apps.map(([path]) => `#/~/_cms/apps/${path}`),
       'Only the four integration Apps should appear in Apps navigation.');
     assert.equal(await systemNav.locator('a').count(), 1, 'System navigation should contain its standalone System Updates entry.');
