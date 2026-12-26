@@ -7,11 +7,13 @@ async function bundle(entry, options = {}) {
   return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString('base64')}`);
 }
 
-const { sampleRetentionReminder, formatRetentionSampleDigest, sendRetentionSampleDigest } =
+const { sampleRetentionReminder, formatRetentionSampleDigest, formatRetentionSampleEmail, sendRetentionSampleDigest } =
   await bundle('src/editor/privacy-retention-automation.ts');
 const { runRetentionSampleWithDependencies: run, getRetentionSampleStatusWithDependencies: status } =
   await bundle('src/editor/privacy-retention-sample.ts');
 const date = new Date('2026-12-26T02:00:00Z');
+const previewOrigin = 'https://000000000000000000000001--dalayon-website-continuum.netlify.app';
+const sampleReviewUrl = previewOrigin + '/admin/index.html#/~/_cms/privacy-retention?qa=1';
 
 function harness(delivery = 'sent', configured = true) {
   let clock = date;
@@ -57,6 +59,10 @@ test('sample planner produces exactly one fictional due signup with a valid 90-d
   assert.match(digest, new RegExp(`Review date: ${candidate.reviewAt.slice(0, 10)}`));
   assert.match(digest, /New records due for review: 1/);
   assert.match(digest, /No records were changed or deleted/);
+  const email = formatRetentionSampleEmail(date, previewOrigin);
+  assert.ok(email.text.includes(sampleReviewUrl));
+  assert.match(email.html, /Review Records/);
+  assert.ok(email.html.includes(`href="${sampleReviewUrl}"`));
 });
 
 test('sample send claims atomically before transport and is limited to one attempt per 24 hours', async () => {
@@ -107,7 +113,61 @@ test('missing transport and failed claim never deliver sample mail', async () =>
   assert.equal(failed.sent.length, 0);
 });
 
-test('same Gmail send transport uses fixed sender and recipient, test subject and fictional digest', async () => {
+test('the branded sample uses its own journal without overwriting the previous plain-text attempt', async () => {
+  const previous = { version: 1, id: '00000000-0000-4000-8000-000000000001', attemptedAt: new Date().toISOString(), state: 'sent' };
+  const journal = new Map([['one-sample-v1', { data: previous, etag: 'v1' }]]);
+  globalThis.__brandedSampleJournal = journal;
+  globalThis.__brandedSampleSends = [];
+  try {
+    const branded = await bundle('src/editor/privacy-retention-sample.ts', {
+      plugins: [{
+        name: 'mock-branded-sample-journal',
+        setup(build) {
+          build.onResolve({ filter: /^(?:@netlify\/blobs|\.\/contact-reply-settings|\.\/privacy-retention-automation)$/ },
+            ({ path }) => ({ path, namespace: 'branded-sample-test' }));
+          build.onLoad({ filter: /.*/, namespace: 'branded-sample-test' }, ({ path }) => {
+            if (path === '@netlify/blobs') return { contents: `
+              export function getStore(options) {
+                if (options.name !== 'dalayon-privacy-retention-sample' || options.consistency !== 'strong') throw new Error('Wrong sample store.');
+                const journal = globalThis.__brandedSampleJournal;
+                return {
+                  async getWithMetadata(key) { return journal.get(key); },
+                  async setJSON(key, data, options) {
+                    const entry = journal.get(key);
+                    if (options.onlyIfNew ? Boolean(entry) : options.onlyIfMatch !== entry?.etag) return { modified: false };
+                    const etag = String((Number(entry?.etag) || 0) + 1);
+                    journal.set(key, { data: structuredClone(data), etag });
+                    return { modified: true, etag };
+                  },
+                };
+              }
+            ` };
+            if (path.endsWith('contact-reply-settings')) return { contents: 'export function contactReplySettings() { return {}; }' };
+            return { contents: `
+              export function enabledForHostedRun() { return true; }
+              export async function bounded(operation) { return operation(); }
+              export async function sendRetentionSampleDigest(id, date, signal, origin) {
+                globalThis.__brandedSampleSends.push(origin);
+                return 'sent';
+              }
+            ` };
+          });
+        },
+      }],
+    });
+    assert.deepEqual(await branded.getRetentionSampleStatus(previewOrigin), { available: true, state: 'available' });
+    assert.equal((await branded.runRetentionSample(previewOrigin)).status.state, 'sent');
+    assert.equal((await branded.runRetentionSample(previewOrigin)).outcome, 'duplicate');
+    assert.deepEqual(journal.get('one-sample-v1'), { data: previous, etag: 'v1' });
+    assert.equal(journal.get('one-sample-branded-v2').data.state, 'sent');
+    assert.deepEqual(globalThis.__brandedSampleSends, [previewOrigin]);
+  } finally {
+    delete globalThis.__brandedSampleJournal;
+    delete globalThis.__brandedSampleSends;
+  }
+});
+
+test('same Gmail send transport includes branded HTML and plain text with the exact preview button', async () => {
   const env = {
     DALAYON_RETENTION_AUTOMATION_ENABLED: '1', CONTEXT: 'production', PUBLIC_DALAYON_UPDATE_PREVIEW: '0', NETLIFY_DEV: 'false',
     GMAIL_CONTACT_CLIENT_ID: 'synthetic.apps.googleusercontent.com', GMAIL_CONTACT_CLIENT_SECRET: 'synthetic-secret',
@@ -127,17 +187,43 @@ test('same Gmail send transport uses fixed sender and recipient, test subject an
       }
       assert.match(url, /^https:\/\/gmail\.googleapis\.com\/gmail\/v1\/users\/dalayonwebsite%40gmail\.com\/messages\/send$/);
       const rawMime = Buffer.from(JSON.parse(options.body).raw, 'base64url').toString();
-      const [headers, encoded] = rawMime.split('\r\n\r\n');
+      const headerEnd = rawMime.indexOf('\r\n\r\n');
+      const headers = rawMime.slice(0, headerEnd);
+      const mimeBody = rawMime.slice(headerEnd + 4);
       assert.match(headers, /From: DALAYON <dalayonwebsite@gmail\.com>/);
       assert.match(headers, /To: dalayonwebsite@gmail\.com/);
       assert.match(headers, /Subject: \[TEST\] DALAYON retention records need review/);
-      assert.equal(Buffer.from(encoded.replace(/\r\n/g, ''), 'base64').toString(), formatRetentionSampleDigest(date));
+      const boundary = headers.match(/Content-Type: multipart\/alternative; boundary="([^"]+)"/)?.[1];
+      assert.ok(boundary);
+      const [empty, plain, html, closing] = mimeBody.split(`--${boundary}`);
+      assert.equal(empty, '');
+      assert.equal(closing, '--\r\n');
+      const decodePart = (part, contentType) => {
+        const [partHeaders, encoded] = part.trim().split('\r\n\r\n');
+        assert.ok(partHeaders.includes(`Content-Type: ${contentType}; charset=UTF-8`));
+        assert.match(partHeaders, /Content-Transfer-Encoding: base64/);
+        assert.ok(encoded.split('\r\n').every(line => line.length <= 76));
+        return Buffer.from(encoded.replace(/\r\n/g, ''), 'base64').toString();
+      };
+      const rendered = formatRetentionSampleEmail(date, previewOrigin);
+      assert.equal(decodePart(plain, 'text/plain'), rendered.text);
+      assert.equal(decodePart(html, 'text/html'), rendered.html);
+      assert.ok(rendered.text.includes(sampleReviewUrl));
+      assert.ok(rendered.html.includes(`href="${sampleReviewUrl}"`));
+      assert.match(rendered.html, /Review Records/);
+      assert.match(rendered.html, /QA-newsletter-sample-01/);
+      assert.doesNotMatch(rendered.html, /<img\b|<script\b/);
       return Response.json({ id: 'mock-sent' });
     };
-    assert.equal(await sendRetentionSampleDigest('synthetic-id', date, AbortSignal.timeout(5_000)), 'sent');
+    assert.equal(await sendRetentionSampleDigest('synthetic-id', date, AbortSignal.timeout(5_000), previewOrigin), 'sent');
+    assert.equal(requests.length, 2);
+    for (const origin of ['https://private-editor.example.invalid', previewOrigin + '.example.invalid', previewOrigin.replace('https:', 'http:')]) {
+      assert.equal(await sendRetentionSampleDigest('synthetic-id', date, AbortSignal.timeout(5_000), origin), 'rejected');
+    }
+    assert.equal(await sendRetentionSampleDigest('invalid\r\nBcc:other@example.invalid', date, AbortSignal.timeout(5_000), previewOrigin), 'rejected');
     assert.equal(requests.length, 2);
     process.env.CONTEXT = 'branch-deploy';
-    assert.equal(await sendRetentionSampleDigest('synthetic-id', date, AbortSignal.timeout(5_000)), 'rejected');
+    assert.equal(await sendRetentionSampleDigest('synthetic-id', date, AbortSignal.timeout(5_000), previewOrigin), 'rejected');
     assert.equal(requests.length, 2);
   } finally {
     globalThis.fetch = originalFetch;
@@ -162,16 +248,16 @@ async function sampleEndpoint({ dev = false, staging = false } = {}) {
               : token === 'Bearer disabled' ? { id: 'owner-id', role: 'admin', verified: true, enabled: false } : undefined;
           }
         ` : `
-          export async function getRetentionSampleStatus() { globalThis.__retentionSampleTestCalls++; return { available: true, state: 'available' }; }
-          export async function runRetentionSample() { globalThis.__retentionSampleTestCalls++; return { outcome: 'claimed', status: { available: false, state: 'sent' } }; }
+          export async function getRetentionSampleStatus(origin) { globalThis.__retentionSampleTestCalls++; globalThis.__retentionSampleTestOrigins.push(origin); return { available: true, state: 'available' }; }
+          export async function runRetentionSample(origin) { globalThis.__retentionSampleTestCalls++; globalThis.__retentionSampleTestOrigins.push(origin); return { outcome: 'claimed', status: { available: false, state: 'sent' } }; }
         ` }));
       },
     }],
   });
 }
 
-function context({ auth, qa = true, crossSite = false, method = 'GET', origin = true, body = '{}' } = {}) {
-  const url = new URL('https://private-editor.example.invalid/_cms/privacy-retention/automation/sample' + (qa ? '?qa=1' : ''));
+function context({ auth, qa = true, crossSite = false, method = 'GET', origin = true, siteOrigin = previewOrigin, body = '{}' } = {}) {
+  const url = new URL(siteOrigin + '/_cms/privacy-retention/automation/sample' + (qa ? '?qa=1' : ''));
   const request = new Request(url, { method, headers: {
     ...(crossSite && { 'Sec-Fetch-Site': 'cross-site' }),
     ...(method === 'POST' && { 'Content-Type': 'application/json', Origin: origin ? url.origin : 'https://other.example.invalid' }),
@@ -185,6 +271,7 @@ test('sample endpoint requires hosted owner QA and rejects cross-origin or calle
   try {
     Object.assign(process.env, env);
     globalThis.__retentionSampleTestCalls = 0;
+    globalThis.__retentionSampleTestOrigins = [];
     const hosted = await sampleEndpoint();
     for (const method of ['GET', 'POST']) {
       assert.equal((await hosted[method](context({ method }))).status, 401);
@@ -192,6 +279,9 @@ test('sample endpoint requires hosted owner QA and rejects cross-origin or calle
       assert.equal((await hosted[method](context({ method, auth: 'disabled' }))).status, 401);
       assert.equal((await hosted[method](context({ method, auth: 'owner', qa: false }))).status, 403);
       assert.equal((await hosted[method](context({ method, auth: 'owner', crossSite: true }))).status, 403);
+      for (const siteOrigin of ['https://private-editor.example.invalid', 'https://cms-updates--dalayon-website-continuum.netlify.app', previewOrigin + '.example.invalid']) {
+        assert.equal((await hosted[method](context({ method, auth: 'owner', siteOrigin }))).status, 403);
+      }
     }
     assert.equal((await hosted.POST(context({ method: 'POST', auth: 'owner', origin: false }))).status, 403);
     assert.equal((await hosted.POST(context({ method: 'POST', auth: 'owner', body: '{"recipient":"other@example.invalid"}' }))).status, 400);
@@ -213,8 +303,10 @@ test('sample endpoint requires hosted owner QA and rejects cross-origin or calle
     assert.equal(post.status, 200);
     assert.deepEqual(await post.json(), { available: false, state: 'sent' });
     assert.equal(globalThis.__retentionSampleTestCalls, 2);
+    assert.deepEqual(globalThis.__retentionSampleTestOrigins, [previewOrigin, previewOrigin]);
   } finally {
     delete globalThis.__retentionSampleTestCalls;
+    delete globalThis.__retentionSampleTestOrigins;
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }

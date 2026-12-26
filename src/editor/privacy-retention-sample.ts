@@ -30,7 +30,8 @@ export interface RetentionSampleDependencies {
 function sampleStore(): RetentionSampleDependencies['store'] {
   // The sample journal is physically separate from the actual automation ledger and records.
   const store = getStore({ name: 'dalayon-privacy-retention-sample', consistency: 'strong' });
-  const key = 'one-sample-v1';
+  // The branded template has its own sample journal. Preserve the completed plain-text test in v1.
+  const key = 'one-sample-branded-v2';
   return {
     async read() {
       const entry = await store.getWithMetadata(key, { type: 'json' });
@@ -93,20 +94,20 @@ export async function runRetentionSampleWithDependencies(deps: RetentionSampleDe
   return { outcome: 'claimed', status: statusFor(saved?.modified ? resolved : { ...claim, state: 'unknown' }, deps.configured, deps.clock()) };
 }
 
-function hostedDependencies(): RetentionSampleDependencies {
+function hostedDependencies(origin: string): RetentionSampleDependencies {
   if (!enabledForHostedRun()) throw new Error('Sample notification unavailable outside hosted production context.');
   return {
     configured: Boolean(contactReplySettings()),
     clock: () => new Date(),
     store: sampleStore(),
-    send: sendRetentionSampleDigest,
+    send: (id, now, signal) => sendRetentionSampleDigest(id, now, signal, origin),
   };
 }
 
-export function getRetentionSampleStatus() {
-  return getRetentionSampleStatusWithDependencies(hostedDependencies());
+export function getRetentionSampleStatus(origin: string) {
+  return getRetentionSampleStatusWithDependencies(hostedDependencies(origin));
 }
 
-export function runRetentionSample() {
-  return runRetentionSampleWithDependencies(hostedDependencies());
+export function runRetentionSample(origin: string) {
+  return runRetentionSampleWithDependencies(hostedDependencies(origin));
 }

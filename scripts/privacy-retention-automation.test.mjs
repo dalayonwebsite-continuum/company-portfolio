@@ -5,7 +5,7 @@ import { build } from 'esbuild';
 // Bundle without Astro environment substitutions, as the Netlify standalone worker is bundled.
 const result = await build({ entryPoints: ['src/editor/privacy-retention-automation.ts'], bundle: true,
   write: false, platform: 'node', format: 'esm' });
-const { formatRetentionDigest, runRetentionAutomation, runRetentionAutomationWithDependencies: run } =
+const { formatRetentionDigest, renderRetentionEmail, runRetentionAutomation, runRetentionAutomationWithDependencies: run } =
   await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString('base64')}`);
 
 const start = new Date('2026-12-26T00:00:00Z');
@@ -99,7 +99,16 @@ test('send claim is durable, successful new reminders deduplicate and new dates 
   const email = formatRetentionDigest(h.attempts[0].summary);
   assert.match(email, /New records due for review: 1/);
   assert.match(email, /No records were changed or deleted/);
-  assert.doesNotMatch(email + JSON.stringify(h.ledger()), /private-record|Private provider/);
+  const rendered = renderRetentionEmail(h.attempts[0].summary);
+  const reviewUrl = 'https://dalayon-website-continuum.netlify.app/admin/index.html#/~/_cms/privacy-retention';
+  assert.equal(rendered.text, email);
+  assert.ok(email.includes(reviewUrl));
+  assert.ok(rendered.html.includes(`href="${reviewUrl}"`));
+  assert.match(rendered.html, /Review Records/);
+  assert.match(rendered.html, /Your approval is required/);
+  assert.doesNotMatch(email + rendered.html, /\?qa=1|\[TEST\]|<img\b|<script\b/);
+  assert.doesNotMatch(email + rendered.html + JSON.stringify(h.ledger()), /private-record|Private provider/);
+  assert.throws(() => renderRetentionEmail(h.attempts[0].summary, { reviewUrl: 'https://untrusted.example.invalid/' }), /Invalid DALAYON/);
   h.setDate('2026-12-27T00:00:00Z');
   assert.equal((await run(true, h.deps)).outcome, 'no-alerts');
   assert.equal(h.attempts.length, 1);

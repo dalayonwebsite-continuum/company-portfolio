@@ -10,8 +10,10 @@ import { contactReplyMailbox, contactReplySettings, gmailAccessToken, gmailReadS
 import { gmailMailboxUrl } from './contact-gmail-thread';
 import { hostedPrivacyStore } from './privacy-record-store';
 import { scanHostedRetentionInventory } from './privacy-retention-inventory';
+import { renderRetentionEmail, retentionReviewUrl } from './privacy-retention-email';
 
 export type { RetentionAutomationStatus } from '../lib/privacy-retention-automation-types';
+export { renderRetentionEmail } from './privacy-retention-email';
 
 const maxAlertKeys = 20_000;
 const maxUnconfirmedDeliveries = 200;
@@ -134,32 +136,26 @@ function messageId(deliveryId: string) {
 }
 
 export function formatRetentionDigest(summary: RetentionReminderSummary) {
-  const lines = [
-    'DALAYON retention review reminder',
-    '',
-    `New records due for review: ${summary.newCandidates}`,
-    `New records requiring date or activity verification: ${summary.newVerification}`,
-    `Newly due privacy cases: ${summary.newCases}`,
-    `New incomplete-source warnings: ${summary.newWarnings}`,
-    '',
-    'Review the latest queue and case records in the authenticated DALAYON editor:',
-    'https://dalayon-website-continuum.netlify.app/admin/index.html#/~/_cms/privacy-retention',
-    '',
-    'Coverage of this check:',
-    ...summary.sources.map(source => `${retentionSourceLabels[source.id]}: ${source.status}. ${source.scanned} scanned; ${source.candidates} due; ${source.verification} requiring verification.`),
-    ...(summary.registerIncomplete ? ['Privacy request register: incomplete. Verify the remaining records manually.'] : []),
-    '',
-    'These are review signals. Records, permission, activity, client obligations and holds must be checked before the owner approves any action. No records were changed or deleted by this check.',
-  ];
-  return lines.join('\r\n');
+  return renderRetentionEmail(summary).text;
 }
 
-async function sendRetentionMail(deliveryId: string, subject: string, body: string, signal: AbortSignal): Promise<MailDelivery> {
+function alternativePart(boundary: string, contentType: 'text/plain' | 'text/html', body: string) {
+  const encoded = Buffer.from(body, 'utf8').toString('base64').replace(/.{76}(?=.)/g, '$&\r\n');
+  return [
+    `--${boundary}`,
+    `Content-Type: ${contentType}; charset=UTF-8`,
+    'Content-Transfer-Encoding: base64',
+    '', encoded,
+  ];
+}
+
+async function sendRetentionMail(deliveryId: string, subject: string, body: ReturnType<typeof renderRetentionEmail>, signal: AbortSignal): Promise<MailDelivery> {
+  if (!/^[a-z0-9-]{1,64}$/i.test(deliveryId) || /[\r\n]/.test(subject)) return 'rejected';
   const settings = contactReplySettings();
   if (!settings || signal.aborted) return 'rejected';
   const token = await gmailAccessToken(settings, AbortSignal.any([signal, AbortSignal.timeout(3_000)])).catch(() => undefined);
   if (!token || signal.aborted) return 'rejected';
-  const encodedText = Buffer.from(body, 'utf8').toString('base64').replace(/.{76}(?=.)/g, '$&\r\n');
+  const boundary = 'dalayon-retention-' + randomUUID();
   const raw = Buffer.from([
     `From: DALAYON <${contactReplyMailbox}>`,
     `To: ${contactReplyMailbox}`,
@@ -167,9 +163,11 @@ async function sendRetentionMail(deliveryId: string, subject: string, body: stri
     `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: <${messageId(deliveryId)}>`,
     'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
-    '', encodedText,
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    '',
+    ...alternativePart(boundary, 'text/plain', body.text),
+    ...alternativePart(boundary, 'text/html', body.html),
+    `--${boundary}--`, '',
   ].join('\r\n')).toString('base64url');
   const response = await fetch(gmailMailboxUrl('messages/send'), {
     method: 'POST',
@@ -182,7 +180,7 @@ async function sendRetentionMail(deliveryId: string, subject: string, body: stri
 }
 
 function sendDigest(deliveryId: string, summary: RetentionReminderSummary, signal: AbortSignal) {
-  return sendRetentionMail(deliveryId, 'DALAYON retention records need review', formatRetentionDigest(summary), signal);
+  return sendRetentionMail(deliveryId, 'DALAYON retention records need review', renderRetentionEmail(summary), signal);
 }
 
 /** Exactly one fictional due record. Never use a live provider or the real privacy register. */
@@ -205,25 +203,29 @@ export function sampleRetentionReminder(now: Date) {
   return { candidate, summary: plan.summary };
 }
 
-export function formatRetentionSampleDigest(now: Date) {
+export function formatRetentionSampleEmail(now: Date, origin?: string) {
   const { candidate, summary } = sampleRetentionReminder(now);
-  return [
-    '[TEST] Fictional retention example. No live DALAYON customer or privacy record was scanned.',
-    'This is a one-time sample reminder sent to the DALAYON mailbox from the private test workspace.',
-    '',
-    `Sample reference: ${candidate.reference}`,
-    `Sample record: Unconfirmed newsletter signup (90-day review period).`,
-    `Last activity: ${candidate.lastActivity!.slice(0, 10)}`,
-    `Review date: ${candidate.reviewAt!.slice(0, 10)}`,
-    'Use the private editor test workspace to review the fictional example. The production link below shows the standard reminder format for launch.',
-    '',
-    formatRetentionDigest(summary),
-  ].join('\r\n');
+  return renderRetentionEmail(summary, {
+    reviewUrl: retentionReviewUrl(origin, true),
+    sample: {
+      reference: candidate.reference,
+      lastActivity: candidate.lastActivity!.slice(0, 10),
+      reviewAt: candidate.reviewAt!.slice(0, 10),
+    },
+  });
 }
 
-export function sendRetentionSampleDigest(deliveryId: string, now: Date, signal: AbortSignal) {
+export function formatRetentionSampleDigest(now: Date, origin?: string) {
+  return formatRetentionSampleEmail(now, origin).text;
+}
+
+export function sendRetentionSampleDigest(deliveryId: string, now: Date, signal: AbortSignal, origin: string) {
   if (!enabledForHostedRun()) return Promise.resolve('rejected' as const);
-  return sendRetentionMail(deliveryId, '[TEST] DALAYON retention records need review', formatRetentionSampleDigest(now), signal);
+  try {
+    return sendRetentionMail(deliveryId, '[TEST] DALAYON retention records need review', formatRetentionSampleEmail(now, origin), signal);
+  } catch {
+    return Promise.resolve('rejected' as const);
+  }
 }
 
 // Gmail send has no idempotency key. A durable Message-ID claim is made before every send.

@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { getPreviewUser, previewCookie } from './cloud-preview-auth';
 import { enabledForHostedRun } from './privacy-retention-automation';
+import { retentionReviewUrl } from './privacy-retention-email';
 import { getRetentionSampleStatus, runRetentionSample } from './privacy-retention-sample';
 
 export const prerender = false;
@@ -20,6 +21,11 @@ async function authorize({ cookies, url, request }: Parameters<APIRoute>[0]) {
   if (!enabledForHostedRun() || url.searchParams.get('qa') !== '1' || request.headers.get('sec-fetch-site') === 'cross-site') {
     return response({ message: 'Sample notifications are available only in the private hosted test workspace.' }, 403);
   }
+  try {
+    retentionReviewUrl(url.origin, true);
+  } catch {
+    return response({ message: 'Open the sample test workspace from the DALAYON editor.' }, 403);
+  }
   const token = cookies.get(previewCookie)?.value;
   const user = token ? await getPreviewUser('Bearer ' + token) : undefined;
   if (!user?.verified || user.enabled === false) return response({ message: 'Sign in to TinaCMS.' }, 401);
@@ -32,7 +38,7 @@ export const GET: APIRoute = async context => {
   const rejected = await authorize(context);
   if (rejected) return rejected;
   try {
-    return response(await getRetentionSampleStatus());
+    return response(await getRetentionSampleStatus(context.url.origin));
   } catch {
     return response({ message: 'Sample notification status is unavailable. Refresh to try again.' }, 503);
   }
@@ -58,7 +64,7 @@ export const POST: APIRoute = async context => {
     return response({ message: 'Invalid sample notification request.' }, 400);
   }
   try {
-    const { outcome, status } = await runRetentionSample();
+    const { outcome, status } = await runRetentionSample(context.url.origin);
     return response(status, outcome === 'duplicate' ? 409 : outcome === 'unavailable' ? 503 : 200);
   } catch {
     return response({ message: 'Sample notification could not be confirmed. Refresh status before sending again.' }, 503);
