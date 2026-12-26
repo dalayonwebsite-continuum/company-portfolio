@@ -32,7 +32,7 @@ function run(id, sha, branch, event, conclusion = 'success', baseSha = previousS
 const ok = data => new Response(JSON.stringify(data), { status: 200 });
 const absent = () => new Response('Not found', { status: 404 });
 
-function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls = [], failedRegistry = false, failedGithub = false, latest = '1.0.0', scopedLatest = null, scopedUnavailable = false, checkerLatest, toolchainLatest = {}, issueStates = {}, behindBy = 0, candidateBehind = 0, mainAvailable = true, manifests = {} } = {}) {
+function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls = [], failedRegistry = false, failedGithub = false, latest = '1.0.0', scopedLatest = null, scopedUnavailable = false, checkerLatest, toolchainLatest = {}, issueStates = {}, behindBy = 0, candidateBehind = 0, mainAvailable = true, manifests = {}, candidateFiles = [], qaSteps = [] } = {}) {
   return async raw => {
     const url = new URL(raw);
     const path = url.pathname;
@@ -70,7 +70,8 @@ function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls
       return ok({ type: 'file', path: 'package.json', encoding: 'base64', size: data.length, content: data.toString('base64') });
     }
     if (path.includes('/compare/main...')) return behindBy === null ? absent() : ok({ base_commit: { sha: previousSha }, behind_by: behindBy });
-    if (path.includes(`/compare/${previousSha}...`)) return candidateBehind === null ? absent() : ok({ status: candidateBehind ? 'diverged' : 'ahead', base_commit: { sha: previousSha }, merge_base_commit: { sha: candidateBehind ? stagingSha : previousSha }, behind_by: candidateBehind, ahead_by: 1 });
+    if (path.includes(`/compare/${previousSha}...`)) return candidateBehind === null ? absent() : ok({ status: candidateBehind ? 'diverged' : 'ahead', base_commit: { sha: previousSha }, merge_base_commit: { sha: candidateBehind ? stagingSha : previousSha }, behind_by: candidateBehind, ahead_by: 1, files: candidateFiles });
+    if (/\/actions\/runs\/\d+\/attempts\/\d+\/jobs$/.test(path)) return ok({ jobs: [{ name: 'Compatibility and security', conclusion: 'success', steps: qaSteps }] });
     if (path.endsWith('/system-updates.yml/runs')) return ok({ workflow_runs: url.searchParams.has('branch') ? (stagingRun ? [stagingRun] : []) : pullRuns });
     if (path.endsWith('/check-runs')) return ok({ check_runs: netlifySha ? [{ head_sha: netlifySha, app: { slug: 'netlify' }, name: 'netlify/dalayon-website-continuum/branch-deploy', status: 'completed', conclusion: 'success' }] : [] });
     if (path.endsWith('/status')) return ok({ sha: stagingSha, statuses: [] });
@@ -78,6 +79,36 @@ function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls
     assert.fail(`Unexpected request: ${url.pathname}`);
   };
 }
+
+test('generic dependency major review requires current-main ancestry, protected scope and complete exact tests', async () => {
+  const proposal = pull(1, { title: 'Bump astro from 7.1.0 to 8.0.0', branch: 'dependabot/npm_and_yarn/astro-8.0.0' });
+  const pullRun = { ...run(39, candidateSha, proposal.head.ref, 'pull_request'), run_attempt: 1 };
+  const qaSteps = ['Verify checked-out revision', 'Install locked dependencies', 'Test the security policy', 'Test the staging policy',
+    'Evaluate production and development advisories', 'Install Chromium for browser checks', 'Run isolated update compatibility tests']
+    .map(name => ({ name, conclusion: 'success' }));
+  const candidateFiles = ['package.json', 'package-lock.json'].map(filename => ({ filename, status: 'modified' }));
+  const baseManifest = { dependencies: { astro: '^7.1.0' }, devDependencies: { typescript: '^6.0.3' } };
+  const candidateManifest = { dependencies: { astro: '^8.0.0' }, devDependencies: { typescript: '^6.0.3' } };
+  const options = { pulls: [proposal], pullRuns: [pullRun], qaSteps, candidateFiles, manifests: { [previousSha]: baseManifest, [candidateSha]: candidateManifest } };
+  const requested = (await loadSystemUpdateStatus(snapshot, fakeFetch(options))).openRequests[0];
+  assert.equal(requested.candidateType, 'technology-major');
+  assert.equal(requested.migrationEligible, true);
+  assert.equal(requested.stageEligible, false, 'Major upgrades may never use the routine approval path.');
+  const grouped = pull(1, { title: 'Bump the astro-major group across 1 directory with 2 updates', branch: 'dependabot/npm_and_yarn/astro-major-1234' });
+  const groupedRequest = (await loadSystemUpdateStatus(snapshot, fakeFetch({ ...options, pulls: [grouped],
+    pullRuns: [{ ...run(40, candidateSha, grouped.head.ref, 'pull_request'), run_attempt: 1 }] }))).openRequests[0];
+  assert.equal(groupedRequest.candidateType, 'technology-major');
+  assert.equal(groupedRequest.migrationEligible, true);
+  assert.equal(groupedRequest.stageEligible, false);
+  for (const invalid of [
+    { candidateFiles: [...candidateFiles, { filename: 'src/editor/SystemUpdatesApp.astro', status: 'modified' }] },
+    { qaSteps: qaSteps.slice(0, -1) }, { candidateBehind: 1 },
+    { manifests: { [previousSha]: baseManifest, [candidateSha]: { ...candidateManifest, devDependencies: { typescript: '^7.1.2' } } } },
+  ]) {
+    const blocked = (await loadSystemUpdateStatus(snapshot, fakeFetch({ ...options, ...invalid }))).openRequests[0];
+    assert.equal(blocked.migrationEligible, false);
+  }
+});
 
 const batchSha = 'd'.repeat(40);
 const batchTree = 'e'.repeat(40);

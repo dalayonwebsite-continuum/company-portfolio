@@ -4,6 +4,8 @@ import {
   readStageInputs, selectLatestQaRun, stageUpdate, verifyComparison, verifyManifest, verifyPullRequest, verifyQaJobs,
   verifyMigrationLock, verifyMigrationManifest, verifyOfficialV4Release, verifyRoutineCoreUpdate, stageApprovalReceipt,
   verifyTypeScriptMigrationConfig, verifyTypeScriptMigrationLock, verifyTypeScriptMigrationManifest, verifyOfficialTypeScript7Release,
+  verifyTechnologyMajorManifest, verifyTechnologyMajorLock, verifyOfficialTechnologyReleases,
+  verifyRoutineTechnologyMajorUpdate, verifyTechnologyMajorReceipt,
 } from './stage-system-update.mjs';
 
 const repository = 'dalayonwebsite-continuum/company-portfolio';
@@ -270,6 +272,135 @@ function dispatchEnvironment() {
     GITHUB_RUN_ID: '300', GITHUB_RUN_ATTEMPT: '1',
   };
 }
+
+const technologyMigration = { kind: 'technology-major', reviewed: true };
+const technologyInputs = { ...inputs, migration: technologyMigration };
+
+function technologyManifest(astro = '^8.0.0', react = '^20.0.0', adapter = '^8.3.1') {
+  const base = typeScriptManifest();
+  return { ...base, dependencies: { ...base.dependencies, astro, react },
+    devDependencies: { ...base.devDependencies, '@astrojs/netlify': adapter }, overrides: { zod: '4.8.0' } };
+}
+
+function technologyCandidate(overrides = {}) {
+  const previousManifest = technologyManifest('^7.5.3', '^19.3.1', '^8.3.0');
+  const proposedManifest = technologyManifest();
+  return { previousManifest, manifest: proposedManifest, ...overrides };
+}
+
+function technologyHumanPullRequest() {
+  return { ...pullRequest(), user: { login: 'developer', type: 'User' },
+    head: { ...pullRequest().head, ref: 'cms-migration/technology-react-20-astro-8' } };
+}
+
+function technologyReleases(overrides = {}) {
+  const requests = [];
+  const fetcher = async (url, options) => {
+    requests.push(url);
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.headers.Authorization, undefined);
+    const path = new URL(url);
+    assert.equal(path.origin, 'https://registry.npmjs.org');
+    const [name, version] = path.pathname.slice(1).split('/').map(decodeURIComponent);
+    return new Response(JSON.stringify({ name, version, dist: { tarball: tarball(name, version), integrity }, ...overrides }), { status: 200 });
+  };
+  return { fetcher, requests };
+}
+
+test('major technology reviews require explicit owner confirmation, exact current PR and dependency-only scope', () => {
+  const env = { ...dispatchEnvironment(), CANDIDATE_TYPE: 'technology-major', REVIEWED_MIGRATION: 'true' };
+  assert.deepEqual(readStageInputs(env), technologyInputs);
+  assert.throws(() => readStageInputs({ ...env, REVIEWED_MIGRATION: 'false' }), /Explicit owner review/);
+  verifyPullRequest(pullRequest(), technologyInputs, main);
+  verifyPullRequest(technologyHumanPullRequest(), technologyInputs, main);
+  assert.throws(() => verifyPullRequest({ ...pullRequest(), head: { ...pullRequest().head, ref: 'dependabot/github_actions/actions-checkout-9' } },
+    technologyInputs, main), /same-repository npm Dependabot/);
+  assert.throws(() => verifyPullRequest({ ...technologyHumanPullRequest(), head: { ...technologyHumanPullRequest().head, ref: 'other/developer' } },
+    technologyInputs, main), /CMS|cms-migration/);
+  assert.throws(() => verifyPullRequest({ ...technologyHumanPullRequest(), head: { ...technologyHumanPullRequest().head, repo: { full_name: 'outside/repo' } } },
+    technologyInputs, main), /same-repository/);
+  assert.deepEqual(verifyComparison(comparison(), pullRequest(), main, false, 'technology-major'), ['package.json', 'package-lock.json']);
+  for (const filename of ['.github/workflows/system-updates.yml', 'netlify.toml', 'src/editor/Policies.astro', 'tina/tina-lock.json', 'tsconfig.json']) {
+    const compare = { ...comparison(), files: [{ filename, status: 'modified' }, { filename: 'package-lock.json', status: 'modified' }] };
+    assert.throws(() => verifyComparison(compare, pullRequest(), main, false, 'technology-major'), /manifest and resolved lockfile only/);
+  }
+});
+
+test('major technology policy verifies exact stable lock versions, protected manifest and official package artifacts', async () => {
+  const { previousManifest: before, manifest: after } = technologyCandidate();
+  const previousLock = lockfile(before), proposedLock = lockfile(after);
+  verifyTechnologyMajorManifest(before, after, technologyMigration);
+  const plan = verifyTechnologyMajorLock(before, after, previousLock, proposedLock, pullRequest());
+  assert.deepEqual(plan.majors, [{ name: 'astro', from: '7.5.3', to: '8.0.0' }, { name: 'react', from: '19.3.1', to: '20.0.0' }]);
+  assert.deepEqual(plan.changes.map(change => change.name), ['@astrojs/netlify', 'astro', 'react']);
+  assert.throws(() => verifyRoutineTechnologyMajorUpdate(before, after, previousLock, proposedLock), /direct major/);
+  const { fetcher, requests } = technologyReleases();
+  const releases = await verifyOfficialTechnologyReleases(plan.changes, proposedLock, fetcher);
+  assert.deepEqual(releases.map(release => release.version), ['8.3.1', '8.0.0', '20.0.0']);
+  assert.equal(requests.length, 3);
+  await assert.rejects(verifyOfficialTechnologyReleases(plan.changes, proposedLock, technologyReleases({ version: '0.0.0' }).fetcher), /exact official/);
+  for (const changed of [
+    { ...after, scripts: { ...after.scripts, build: 'unsafe' } },
+    { ...after, overrides: { zod: '5.0.0' } },
+    { ...after, dependencies: { ...after.dependencies, extra: '1.0.0' } },
+    { ...after, dependencies: { ...after.dependencies, astro: 'file:../../astro' } },
+  ]) assert.throws(() => verifyTechnologyMajorManifest(before, changed, technologyMigration), /beyond|overrides/);
+  const tamperedLock = structuredClone(proposedLock);
+  tamperedLock.packages['node_modules/astro'].resolved = 'https://external.invalid/astro.tgz';
+  assert.throws(() => verifyTechnologyMajorLock(before, after, previousLock, tamperedLock, pullRequest()), /registry packages/);
+  const swappedArtifact = structuredClone(proposedLock);
+  swappedArtifact.packages['node_modules/typescript'].integrity = 'sha512-' + 'B'.repeat(86) + '==';
+  assert.throws(() => verifyTechnologyMajorLock(before, after, previousLock, swappedArtifact, pullRequest()), /different package artifact/);
+  assert.throws(() => verifyTechnologyMajorLock(after, before, proposedLock, previousLock, pullRequest()), /major approval versions/);
+  assert.throws(() => verifyTechnologyMajorLock(before, before, previousLock, previousLock, pullRequest()), /major approval versions/);
+  assert.throws(() => verifyTechnologyMajorReceipt([{ name: 'astro', from: '7.5.3', to: '8.0.0-beta.1' }]), /major approval versions/);
+});
+
+test('initial TinaCMS and TypeScript migration guards cannot be bypassed by the generic route', () => {
+  const { previousManifest: before, manifest: after } = technologyCandidate();
+  for (const [name, version] of [['tinacms', '4.0.0'], ['typescript', '7.1.2']]) {
+    const proposed = { ...after, devDependencies: { ...after.devDependencies, [name]: version } };
+    assert.throws(() => verifyTechnologyMajorLock(before, proposed, lockfile(before), lockfile(proposed), technologyHumanPullRequest()), /dedicated reviewed migration path/);
+  }
+  const transitive = lockfile(after);
+  transitive.packages['node_modules/@tinacms/tinacms'] = { version: '4.0.0',
+    resolved: tarball('@tinacms/tinacms', '4.0.0'), integrity };
+  assert.throws(() => verifyTechnologyMajorLock(before, after, lockfile(before), transitive, technologyHumanPullRequest()), /dedicated reviewed migration path/);
+  const previouslyMigrated = { ...before, devDependencies: { ...before.devDependencies, tinacms: '4.0.0', typescript: '7.1.2' } };
+  const futureCompiler = { ...after, devDependencies: { ...after.devDependencies, tinacms: '5.0.0', typescript: '8.0.0' } };
+  assert.throws(() => verifyTechnologyMajorLock(previouslyMigrated, futureCompiler, lockfile(previouslyMigrated), lockfile(futureCompiler), pullRequest()),
+    /developer-reviewed technology migration branch/);
+  const approved = verifyTechnologyMajorLock(previouslyMigrated, futureCompiler, lockfile(previouslyMigrated), lockfile(futureCompiler), technologyHumanPullRequest());
+  assert.equal(approved.majors.find(change => change.name === 'typescript').to, '8.0.0');
+});
+
+test('exact reviewed major dependency candidate stages only after registry, QA and owner safeguards', async () => {
+  const api = mockRepository(technologyCandidate({ pr: technologyHumanPullRequest() }));
+  const registry = technologyReleases();
+  const result = await stageUpdate(api, technologyInputs, registry.fetcher);
+  assert.equal(result.stagedSha, staged);
+  assert.equal(registry.requests.length, 6);
+  const receipt = writes(api)[0].body.message.split('\n').find(line => line.startsWith('DALAYON_STAGE_APPROVAL_V1: '));
+  const approved = JSON.parse(receipt.slice('DALAYON_STAGE_APPROVAL_V1: '.length));
+  assert.equal(approved.kind, 'technology-major');
+  assert.deepEqual(approved.majorVersions, [{ name: 'astro', from: '7.5.3', to: '8.0.0' }, { name: 'react', from: '19.3.1', to: '20.0.0' }]);
+  assert.deepEqual(writes(api).map(call => call.path), ['/git/commits', '/git/refs/heads/cms-updates', '/actions/workflows/system-updates.yml/dispatches']);
+  const unreviewed = mockRepository(technologyCandidate());
+  await assert.rejects(stageUpdate(unreviewed, inputs), /direct major/);
+  assert.deepEqual(writes(unreviewed), []);
+  for (const options of [{ permission: 'write' }, { runs: [qaRun({ conclusion: 'failure' })] }, { mainAdvances: true },
+    { comparison: { ...comparison(), files: [{ filename: 'package.json', status: 'modified' }, { filename: '.github/workflows/system-updates.yml', status: 'modified' }] } },
+    { packageMode: '120000' }]) {
+    const bad = mockRepository(technologyCandidate(options));
+    await assert.rejects(stageUpdate(bad, technologyInputs, technologyReleases().fetcher), undefined, JSON.stringify(options));
+    assert.ok(writes(bad).every(call => call.path === '/git/commits'), 'An unsafe candidate must not advance staging.');
+  }
+  const changedEvidence = mockRepository(technologyCandidate());
+  let checked = 0;
+  const normal = technologyReleases().fetcher, changed = technologyReleases({ dist: { integrity, tarball: 'https://registry.npmjs.org/wrong/-/wrong-1.0.0.tgz' } }).fetcher;
+  await assert.rejects(stageUpdate(changedEvidence, technologyInputs, (...args) => (++checked > 3 ? changed : normal)(...args)), /exact official/);
+  assert.ok(writes(changedEvidence).every(call => call.path === '/git/commits'));
+});
 
 test('accepts only explicit main-branch dispatches with an exact candidate SHA', () => {
   assert.deepEqual(readStageInputs(dispatchEnvironment()), inputs);

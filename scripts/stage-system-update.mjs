@@ -7,6 +7,9 @@ const stagingBranch = 'cms-updates';
 const qaWorkflow = 'system-updates.yml';
 const allowedPaths = new Set(['package.json', 'package-lock.json', 'tina/tina-lock.json']);
 const typescriptMigrationPaths = new Set(['package.json', 'package-lock.json', 'tsconfig.json']);
+const technologyMajorPaths = new Set(['package.json', 'package-lock.json']);
+const stableVersion = /^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/;
+const npmPackageName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const compilerToolchainNames = new Set(['typescript', 'astro', '@astrojs/check', '@astrojs/ts-content-mapper',
   '@astrojs/netlify', '@astrojs/node', '@astrojs/sitemap']);
 const dependencyFields = new Set(['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'overrides']);
@@ -54,6 +57,19 @@ function isTypeScriptMigration(migration) {
   return migration?.kind === 'typescript-7';
 }
 
+function isTechnologyMajor(migration) {
+  return migration?.kind === 'technology-major';
+}
+
+function verifyTechnologyMajorSelection(migration) {
+  requireCondition(migration?.reviewed === true, 'Explicit owner review of the major technology migration is required.');
+}
+
+function isTechnologyMajorBranch(branch) {
+  return typeof branch === 'string' && branch.length <= 150 &&
+    /^cms-migration\/technology-[A-Za-z0-9][A-Za-z0-9._-]*$/.test(branch);
+}
+
 function typeScriptMigrationBranch(version, mainSha) {
   return 'cms-migration/typescript-7-' + version + '-' + mainSha;
 }
@@ -71,7 +87,7 @@ function isMigrationBranch(branch) {
 
 export function readStageInputs(env) {
   const candidateType = env.CANDIDATE_TYPE || 'dependabot';
-  requireCondition(['dependabot', 'tinacms-v4', 'typescript-7', 'typescript-7-auto'].includes(candidateType), 'Choose a supported update type.');
+  requireCondition(['dependabot', 'tinacms-v4', 'typescript-7', 'typescript-7-auto', 'technology-major'].includes(candidateType), 'Choose a supported update type.');
   const automatic = candidateType === 'typescript-7-auto';
   const number = automatic ? undefined : Number(env.UPDATE_PR);
   requireCondition(automatic ? !env.UPDATE_PR : /^[1-9]\d*$/.test(env.UPDATE_PR ?? '') && Number.isSafeInteger(number),
@@ -93,8 +109,9 @@ export function readStageInputs(env) {
   } : candidateType === 'typescript-7' || automatic ? {
     kind: 'typescript-7', reviewed: env.REVIEWED_MIGRATION === 'true', version: env.EXPECTED_TYPESCRIPT_VERSION,
     ...(automatic ? { automatic: true } : {}),
-  } : undefined;
+  } : candidateType === 'technology-major' ? { kind: 'technology-major', reviewed: env.REVIEWED_MIGRATION === 'true' } : undefined;
   if (isTypeScriptMigration(migration)) verifyTypeScriptMigrationSelection(migration);
+  else if (isTechnologyMajor(migration)) verifyTechnologyMajorSelection(migration);
   else if (migration) verifyMigrationSelection(migration);
   return {
     number,
@@ -109,11 +126,12 @@ export function readStageInputs(env) {
 
 export const stageApprovalMarker = 'DALAYON_STAGE_APPROVAL_V1: ';
 
-export function stageApprovalReceipt(inputs, kind, candidateSha) {
+export function stageApprovalReceipt(inputs, kind, candidateSha, majorVersions) {
   return stageApprovalMarker + JSON.stringify({ kind, mainSha: inputs.workflowSha, candidateSha,
     runId: inputs.runId, runAttempt: inputs.runAttempt,
     reviewedTinaLock: inputs.reviewedTinaLock === true,
     ...(kind === 'typescript-7' ? { typescriptVersion: inputs.migration.version, ...(inputs.migration.automatic ? { automatic: true } : {}) } : {}),
+    ...(kind === 'technology-major' ? { majorVersions: verifyTechnologyMajorReceipt(majorVersions) } : {}),
     ...(inputs.number ? { pullRequest: inputs.number } : {}),
   });
 }
@@ -128,6 +146,12 @@ export function verifyPullRequest(pr, inputs, mainSha) {
       requireCondition(sameRepository && pr.user?.type === 'User' && typeof pr.user.login === 'string' &&
         pr.head.ref === typeScriptMigrationBranch(inputs.migration.version, mainSha),
         'A TypeScript migration must be a reviewed, same-repository human-authored prepared branch PR from current main.');
+    } else if (isTechnologyMajor(inputs.migration)) {
+      verifyTechnologyMajorSelection(inputs.migration);
+      const dependabot = pr.user?.login === 'dependabot[bot]' && pr.user?.type === 'Bot' && /^dependabot\/npm_and_yarn\//.test(pr.head?.ref ?? '');
+      const reviewedDeveloper = pr.user?.type === 'User' && typeof pr.user.login === 'string' && isTechnologyMajorBranch(pr.head?.ref);
+      requireCondition(sameRepository && (dependabot || reviewedDeveloper),
+        'A major technology migration requires a same-repository npm Dependabot PR or a human-authored cms-migration/technology-* review PR.');
     } else {
       verifyMigrationSelection(inputs.migration);
       requireCondition(sameRepository && pr.user?.type === 'User' && typeof pr.user.login === 'string' &&
@@ -141,7 +165,7 @@ export function verifyPullRequest(pr, inputs, mainSha) {
     'The candidate must target the current main commit.');
   requireCondition(pr.head.sha === inputs.headSha, 'The PR head changed after review. Verify the new SHA and run QA again.');
   requireCondition(Number.isInteger(pr.changed_files) && pr.changed_files >= 1 &&
-    pr.changed_files <= (isTypeScriptMigration(inputs.migration) ? typescriptMigrationPaths.size : inputs.migration ? maxMigrationFiles : allowedPaths.size),
+    pr.changed_files <= (isTechnologyMajor(inputs.migration) ? technologyMajorPaths.size : isTypeScriptMigration(inputs.migration) ? typescriptMigrationPaths.size : inputs.migration ? maxMigrationFiles : allowedPaths.size),
     inputs.migration ? 'The migration file set is too large for this reviewed workflow.' :
       'The update must contain dependency manifest or lockfile changes only.');
 }
@@ -185,6 +209,12 @@ export function verifyComparison(compare, pr, mainSha, reviewedTinaLock, migrati
   const files = compare.files;
   requireCondition(Array.isArray(files) && (pr ? files.length === pr.changed_files : migration === 'typescript-7' && files.length <= typescriptMigrationPaths.size),
     'Could not confirm the complete candidate file change list.');
+  if (migration === 'technology-major') {
+    requireCondition(files.length === technologyMajorPaths.size && new Set(files.map(file => file.filename)).size === files.length &&
+      files.every(file => technologyMajorPaths.has(file.filename) && file.status === 'modified' && !file.previous_filename),
+      'A major technology migration must change the existing package manifest and resolved lockfile only. Code or infrastructure changes need normal developer review.');
+    return files.map(file => file.filename);
+  }
   if (migration === 'typescript-7') return verifyTypeScriptMigrationFiles(files);
   if (migration) return verifyMigrationFiles(files, reviewedTinaLock);
   requireCondition(new Set(files.map(file => file.filename)).size === files.length &&
@@ -299,6 +329,113 @@ export function verifyTypeScriptMigrationConfig(previous, proposed, manifest) {
   const expected = usesMapper ? { ...previous, contentMappers: [{ package: '@astrojs/ts-content-mapper', extensions: ['.astro'] }] } : previous;
   requireCondition(isDeepStrictEqual(expected, proposed),
     'TypeScript configuration must preserve the existing diagnostic coverage. Only the exact official Astro content mapper may be added.');
+}
+
+// Classify the resolved versions, independent of PR titles or declared ranges.
+// The exact candidate lock also captures every transitive package resolution.
+function directVersionChanges(previousManifest, proposedManifest, previousLock, proposedLock) {
+  const names = [...new Set(directDependencyFields.flatMap(field => Object.keys(proposedManifest[field] ?? {})))].sort();
+  return names.flatMap(name => {
+    const before = previousLock?.packages?.['node_modules/' + name]?.version;
+    const after = proposedLock?.packages?.['node_modules/' + name]?.version;
+    requireCondition(npmPackageName.test(name) && typeof before === 'string' && typeof after === 'string' &&
+      directDependencyFields.some(field => Object.hasOwn(previousManifest[field] ?? {}, name)),
+    'Could not confirm existing direct dependency versions for ' + name + '.');
+    if (before === after) return [];
+    requireCondition(stableVersion.test(before) && stableVersion.test(after),
+      'Non-stable direct dependency releases require normal developer review: ' + name + '.');
+    return [{ name, from: before, to: after }];
+  });
+}
+
+function majorVersion(version) {
+  return Number(version.split('.')[0]);
+}
+
+export function verifyRoutineTechnologyMajorUpdate(previousManifest, proposedManifest, previousLock, proposedLock) {
+  requireCondition(!directVersionChanges(previousManifest, proposedManifest, previousLock, proposedLock)
+    .some(change => majorVersion(change.from) !== majorVersion(change.to)),
+  'A direct major dependency change requires explicit review via the appropriate major migration staging path.');
+}
+
+export function verifyTechnologyMajorManifest(previous, proposed, migration) {
+  verifyTechnologyMajorSelection(migration);
+  verifyManifest(previous, proposed);
+  requireCondition(isDeepStrictEqual(previous.overrides, proposed.overrides),
+    'Major technology migrations may not change dependency overrides. Review override changes separately.');
+}
+
+export function verifyTechnologyMajorReceipt(changes) {
+  requireCondition(Array.isArray(changes) && changes.length > 0 && changes.length <= 100 &&
+    new Set(changes.map(change => change?.name)).size === changes.length && changes.every(change =>
+      isObject(change) && typeof change.name === 'string' && npmPackageName.test(change.name) &&
+      typeof change.from === 'string' && typeof change.to === 'string' && stableVersion.test(change.from) &&
+      stableVersion.test(change.to) && Object.keys(change).sort().join(',') === 'from,name,to' &&
+      majorVersion(change.to) > majorVersion(change.from)), 'Invalid exact technology major approval versions.');
+  return changes;
+}
+
+export function verifyTechnologyMajorLock(previousManifest, proposedManifest, previousLock, proposedLock, pr) {
+  verifyResolvedRegistryLock(previousManifest, previousLock);
+  verifyResolvedRegistryLock(proposedManifest, proposedLock);
+  const changes = directVersionChanges(previousManifest, proposedManifest, previousLock, proposedLock);
+  const majors = changes.filter(change => majorVersion(change.from) !== majorVersion(change.to));
+  verifyTechnologyMajorReceipt(majors);
+  requireCondition(changes.length <= 100, 'Too many direct dependency releases in one major migration. Review a smaller candidate.');
+  for (const name of [...corePackages, 'typescript']) {
+    const baseline = coreMajor(previousLock, name);
+    const target = coreMajor(proposedLock, name);
+    const dedicated = name === 'typescript' ? 7 : 4;
+    if (target === undefined || baseline === target || target < dedicated) continue;
+    requireCondition(baseline !== undefined && baseline >= dedicated && majors.some(change => change.name === name),
+      'The initial core or compiler major crossing (including transitive changes) requires its dedicated reviewed migration path: ' + name + '.');
+  }
+  for (const [path, current] of Object.entries(proposedLock.packages)) {
+    const previous = previousLock.packages[path];
+    if (!path || previous?.version !== current.version) continue;
+    requireCondition(previous.resolved === current.resolved && previous.integrity === current.integrity,
+      'An unchanged locked version has a different package artifact: ' + path + '.');
+  }
+  for (const change of majors) {
+    const core = corePackages.includes(change.name);
+    const compiler = change.name === 'typescript';
+    if (!core && !compiler) continue;
+    requireCondition(core ? majorVersion(change.from) >= 4 : majorVersion(change.from) >= 7,
+      core ? 'The initial TinaCMS v4 core crossing requires its dedicated reviewed migration path.' :
+        'The initial TypeScript 7 crossing requires its dedicated reviewed migration path.');
+    requireCondition(pr?.user?.type === 'User' && isTechnologyMajorBranch(pr.head?.ref),
+      'Future TinaCMS core and TypeScript majors require a developer-reviewed technology migration branch and supported diagnostic coverage.');
+  }
+  return { changes, majors };
+}
+
+export async function verifyOfficialTechnologyReleases(changes, proposedLock, fetcher = fetch) {
+  const verified = [];
+  // Bound concurrent calls against the public npm registry. No repository
+  // credentials are sent and candidate code is never executed by this check.
+  for (let index = 0; index < changes.length; index += 5) {
+    const group = await Promise.all(changes.slice(index, index + 5).map(async change => {
+      const { name, to } = change;
+      requireCondition(typeof name === 'string' && npmPackageName.test(name) && typeof to === 'string' && stableVersion.test(to),
+        'Invalid official registry release request.');
+      const response = await fetcher('https://registry.npmjs.org/' + encodeURIComponent(name) + '/' + encodeURIComponent(to), {
+        headers: { Accept: 'application/json', 'User-Agent': 'DALAYON-System-Updates' },
+        redirect: 'error', signal: AbortSignal.timeout(15000),
+      });
+      requireCondition(response?.ok, 'Could not verify official stable registry release ' + name + '@' + to + '.');
+      const raw = await response.text();
+      requireCondition(raw.length <= 2 * 1024 * 1024, 'Invalid official release metadata for ' + name + '.');
+      const release = JSON.parse(raw);
+      const locked = proposedLock.packages['node_modules/' + name];
+      const tarball = 'https://registry.npmjs.org/' + name + '/-/' + name.split('/').at(-1) + '-' + to + '.tgz';
+      requireCondition(release?.name === name && release.version === to && release.dist?.tarball === tarball &&
+        isIntegrity(release.dist?.integrity) && locked?.resolved === tarball && locked.integrity === release.dist.integrity,
+      'The candidate does not resolve the exact official stable registry artifact for ' + name + '@' + to + '.');
+      return { name, version: to, tarball, integrity: release.dist.integrity };
+    }));
+    verified.push(...group);
+  }
+  return verified;
 }
 
 function coreMajor(lock, name) {
@@ -654,6 +791,7 @@ export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScrip
   requireCondition(mainSha === inputs.workflowSha, 'Main advanced after dispatch. Run staging from the latest main branch.');
   const migration = inputs.migration;
   const typescriptMigration = isTypeScriptMigration(migration);
+  const technologyMajor = isTechnologyMajor(migration);
   let automaticBranch, observation, pr;
   let typescriptBaseline;
   if (typescriptMigration && migration.automatic) {
@@ -668,11 +806,12 @@ export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScrip
     verifyPullRequest(pr, inputs, mainSha);
   }
   const comparison = await api.request('/compare/' + mainSha + '...' + inputs.headSha + '?per_page=100');
-  const files = verifyComparison(comparison, pr, mainSha, inputs.reviewedTinaLock, typescriptMigration ? 'typescript-7' : Boolean(migration));
+  const files = verifyComparison(comparison, pr, mainSha, inputs.reviewedTinaLock,
+    typescriptMigration ? 'typescript-7' : technologyMajor ? 'technology-major' : Boolean(migration));
   const candidateCommit = await readCommit(api, inputs.headSha);
   const previousManifest = await readManifest(api, mainSha);
   const proposedManifest = await readManifest(api, inputs.headSha);
-  let officialRelease;
+  let officialRelease, technologyPlan, technologyLock;
   if (typescriptMigration) {
     await verifyMigrationFileTypes(api, candidateCommit, mainSha, files);
     verifyTypeScriptMigrationManifest(previousManifest, proposedManifest, migration);
@@ -685,6 +824,12 @@ export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScrip
     verifyTypeScriptMigrationLock(typescriptBaseline, proposedManifest, candidateLock, migration, officialRelease);
     await verifyTypeScriptPreparation(api, comparison, mainSha, migration, officialRelease, automaticBranch, candidateCommit, observation, readPublication);
     if (!automaticBranch) await verifyTypeScriptObservation(observeTypeScript, typescriptBaseline, migration.version);
+  } else if (technologyMajor) {
+    await verifyManifestFiles(api, candidateCommit, files);
+    verifyTechnologyMajorManifest(previousManifest, proposedManifest, migration);
+    technologyLock = await readLockfile(api, inputs.headSha);
+    technologyPlan = verifyTechnologyMajorLock(previousManifest, proposedManifest, await readLockfile(api, mainSha), technologyLock, pr);
+    officialRelease = await verifyOfficialTechnologyReleases(technologyPlan.changes, technologyLock, fetcher);
   } else if (migration) {
     await verifyMigrationFileTypes(api, candidateCommit, mainSha, files);
     verifyMigrationManifest(previousManifest, proposedManifest, migration);
@@ -695,15 +840,23 @@ export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScrip
   } else {
     await verifyManifestFiles(api, candidateCommit, files);
     verifyManifest(previousManifest, proposedManifest);
-    verifyRoutineCoreUpdate(await readLockfile(api, mainSha), await readLockfile(api, inputs.headSha), previousManifest, proposedManifest);
+    const [previousLock, proposedLock] = await Promise.all([readLockfile(api, mainSha), readLockfile(api, inputs.headSha)]);
+    verifyRoutineCoreUpdate(previousLock, proposedLock, previousManifest, proposedManifest);
+    verifyRoutineTechnologyMajorUpdate(previousManifest, proposedManifest, previousLock, proposedLock);
   }
   const qa = await readLatestQa(api, pr, mainSha, automaticBranch, inputs.headSha);
 
   const previousStaging = await readRef(api, stagingBranch, true);
-  const message = (automaticBranch ? 'Stage Automatic TypeScript 7 Migration' : (typescriptMigration ? 'Stage TypeScript 7 Migration PR #' : migration ? 'Stage TinaCMS v4 Migration PR #' : 'Stage System Update PR #') + inputs.number) + '\n\nCandidate: ' + inputs.headSha +
-    (typescriptMigration ? '\nReviewed compiler release: typescript@' + migration.version : migration ? '\nReviewed core release: ' + migration.packageName + '@' + migration.version : '') +
+  const title = automaticBranch ? 'Stage Automatic TypeScript 7 Migration' :
+    (typescriptMigration ? 'Stage TypeScript 7 Migration PR #' : technologyMajor ? 'Stage Major Technology Migration PR #' :
+      migration ? 'Stage TinaCMS v4 Migration PR #' : 'Stage System Update PR #') + inputs.number;
+  const reviewedRelease = typescriptMigration ? '\nReviewed compiler release: typescript@' + migration.version :
+    technologyMajor ? '\nReviewed major versions: ' + technologyPlan.majors.map(change => change.name + '@' + change.to).join(', ') :
+      migration ? '\nReviewed core release: ' + migration.packageName + '@' + migration.version : '';
+  const kind = typescriptMigration ? 'typescript-7' : technologyMajor ? 'technology-major' : migration ? 'tinacms-v4' : 'routine';
+  const message = title + '\n\nCandidate: ' + inputs.headSha + reviewedRelease +
     '\nVerified QA run: ' + qa.id + ' (attempt ' + qa.run_attempt + ')\n' +
-    stageApprovalReceipt(inputs, typescriptMigration ? 'typescript-7' : migration ? 'tinacms-v4' : 'routine', inputs.headSha);
+    stageApprovalReceipt(inputs, kind, inputs.headSha, technologyPlan?.majors);
   let stagedSha;
   let alreadyStaged = false;
   if (previousStaging) {
@@ -741,6 +894,9 @@ export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScrip
       'Official TypeScript 7 release metadata changed during staging. Review the release and candidate again.');
     const currentObservation = await verifyTypeScriptObservation(observeTypeScript, typescriptBaseline, migration.version);
     requireCondition(!automaticBranch || currentObservation.revision === observation.revision, 'Upstream compatibility evidence changed during staging. Review the fresh candidate.');
+  } else if (technologyMajor) {
+    requireCondition(isDeepStrictEqual(await verifyOfficialTechnologyReleases(technologyPlan.changes, technologyLock, fetcher), officialRelease),
+      'Official technology release metadata changed during staging. Review the exact candidate again.');
   } else if (migration) {
     requireCondition(isDeepStrictEqual(await verifyOfficialV4Release(migration, fetcher), officialRelease),
       'Official TinaCMS v4 release metadata changed during staging. Review the release and candidate again.');
@@ -786,8 +942,10 @@ export async function runStage(env = process.env) {
   const summary = [
     '## System update staged',
     '',
-    inputs.migration?.automatic ? '- Reviewed automatic TypeScript 7 candidate' : '- ' + (isTypeScriptMigration(inputs.migration) ? 'Reviewed TypeScript 7 migration' : inputs.migration ? 'Reviewed TinaCMS v4 migration' : 'Dependabot') + ' PR: #' + inputs.number,
-    ...(isTypeScriptMigration(inputs.migration) ? ['- Verified compiler release: typescript@' + inputs.migration.version] : inputs.migration ? ['- Verified core release: ' + inputs.migration.packageName + '@' + inputs.migration.version] : []),
+    inputs.migration?.automatic ? '- Reviewed automatic TypeScript 7 candidate' : '- ' + (isTypeScriptMigration(inputs.migration) ? 'Reviewed TypeScript 7 migration' :
+      isTechnologyMajor(inputs.migration) ? 'Reviewed major technology migration' : inputs.migration ? 'Reviewed TinaCMS v4 migration' : 'Dependabot') + ' PR: #' + inputs.number,
+    ...(isTypeScriptMigration(inputs.migration) ? ['- Verified compiler release: typescript@' + inputs.migration.version] :
+      inputs.migration && !isTechnologyMajor(inputs.migration) ? ['- Verified core release: ' + inputs.migration.packageName + '@' + inputs.migration.version] : []),
     '- Tested candidate: ' + result.candidateSha,
     '- Candidate QA: https://github.com/' + repositoryName + '/actions/runs/' + result.qaRun,
     '- Staging ref: ' + stagingBranch + ' at ' + result.stagedSha,

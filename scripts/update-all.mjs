@@ -6,6 +6,8 @@ export const batchBranch = 'cms-update-all';
 const stageBranch = 'cms-updates';
 const prepareWorkflow = 'update-all.yml';
 const qaWorkflow = 'system-updates.yml';
+const automaticWorkflow = 'auto-review-technology.yml';
+const automaticWorkflowName = 'Technology stack automatic review';
 const manifestPath = 'package.json';
 const lockPath = 'package-lock.json';
 const allowedPaths = new Set([manifestPath, lockPath]);
@@ -29,14 +31,22 @@ export function readBatchInputs(env, approval = false) {
   requireCondition(env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.GITHUB_REF === 'refs/heads/main' &&
     env.GITHUB_REPOSITORY === repository && isSha(env.GITHUB_SHA), 'Dispatch Update All from DALAYON main only.');
   const actors = [...new Set([env.GITHUB_ACTOR, env.GITHUB_TRIGGERING_ACTOR])];
-  requireCondition(actors.every(actor => typeof actor === 'string' && /^[\w.-]+$/.test(actor)), 'Only a repository administrator may run Update All.');
   const runId = Number(env.GITHUB_RUN_ID);
   const runAttempt = Number(env.GITHUB_RUN_ATTEMPT);
   requireCondition(validId(runId) && validId(runAttempt), 'Invalid GitHub workflow identity.');
+  const automatic = [env.AUTOMATIC_REVIEW_RUN, env.AUTOMATIC_REVIEW_ATTEMPT, env.AUTOMATIC_MAIN_SHA].some(Boolean);
+  let source;
+  if (automatic) {
+    source = { runId: Number(env.AUTOMATIC_REVIEW_RUN), runAttempt: Number(env.AUTOMATIC_REVIEW_ATTEMPT) };
+    requireCondition(!approval && actors.length === 1 && actors[0] === 'github-actions[bot]' && validId(source.runId) &&
+      validId(source.runAttempt) && env.AUTOMATIC_MAIN_SHA === env.GITHUB_SHA,
+      'Automated preparation requires the exact trusted technology review dispatch.');
+  } else requireCondition(actors.every(actor => typeof actor === 'string' && /^[\w.-]+$/.test(actor)),
+    'Only a repository administrator may run Update All.');
   if (approval) requireCondition(env.APPROVE_COMBINED_UPDATE === 'true' && isSha(env.EXPECTED_HEAD_SHA),
     'Confirm approval and enter the exact full tested combined candidate SHA.');
   return { actors, workflowSha: env.GITHUB_SHA, runId, runAttempt,
-    ...(approval ? { candidateSha: env.EXPECTED_HEAD_SHA } : {}) };
+    ...(source ? { automatic: source } : {}), ...(approval ? { candidateSha: env.EXPECTED_HEAD_SHA } : {}) };
 }
 
 // Merge only changes measured against the immutable main baseline. A package
@@ -170,9 +180,22 @@ async function verifyAdmins(api, inputs) {
   requireCondition(await readRef(api, 'main') === inputs.workflowSha, 'Main advanced after dispatch. Refresh and retry on current main.');
 }
 
+async function verifyAutomaticPreparation(api, inputs) {
+  const workflowId = await readWorkflow(api, automaticWorkflow, automaticWorkflowName);
+  const source = inputs.automatic;
+  const run = await api.request('/actions/runs/' + source.runId + '/attempts/' + source.runAttempt);
+  requireCondition(run?.id === source.runId && run.run_attempt === source.runAttempt && run.workflow_id === workflowId &&
+    run.name === automaticWorkflowName && ['schedule', 'workflow_dispatch'].includes(run.event) &&
+    run.head_branch === 'main' && run.head_sha === inputs.workflowSha && run.head_repository?.full_name === repository &&
+    (run.status === 'in_progress' || run.status === 'completed' && run.conclusion === 'success'),
+    'The exact current technology review run could not be verified.');
+  requireCondition(await readRef(api, 'main') === inputs.workflowSha, 'Main changed after the automatic review.');
+}
+
 function isUpdateRequest(pr) {
   return pr?.user?.login === 'dependabot[bot]' || pr?.head?.ref?.startsWith('cms-migration/v4') ||
-    pr?.head?.ref?.startsWith('cms-migration/typescript-7-');
+    pr?.head?.ref?.startsWith('cms-migration/typescript-7-') || pr?.head?.ref?.startsWith('cms-migration/technology-') ||
+    pr?.head?.ref?.startsWith('cms-migration/runtime-') || pr?.head?.ref?.startsWith('cms-migration/actions-');
 }
 
 async function readOpenRequests(api) {
@@ -202,6 +225,8 @@ function reportEntry(pr) {
 function priorExclusion(pr) {
   if (pr.head.ref.startsWith('cms-migration/v4')) return 'TinaCMS major migration uses its separately reviewed workflow.';
   if (pr.head.ref.startsWith('cms-migration/typescript-7-')) return 'TypeScript major migration uses its separately reviewed workflow.';
+  if (pr.head.ref.startsWith('cms-migration/technology-')) return 'Technology major migration uses its separately reviewed staging workflow.';
+  if (pr.head.ref.startsWith('cms-migration/runtime-') || pr.head.ref.startsWith('cms-migration/actions-')) return 'Runtime or automation changes require their separate trusted review.';
   if (pr.head.ref.startsWith('dependabot/github_actions/')) return 'GitHub Actions workflow changes require individual review.';
   return undefined;
 }
@@ -365,7 +390,8 @@ async function dispatchQa(api, branch, sha) {
 }
 
 export async function prepareBatch(api, policy, inputs) {
-  await verifyAdmins(api, inputs);
+  if (inputs.automatic) await verifyAutomaticPreparation(api, inputs);
+  else await verifyAdmins(api, inputs);
   const plan = await discoverBatch(api, policy, inputs.workflowSha);
   const report = reportFor(plan, inputs);
   const old = await readRef(api, batchBranch, true);
@@ -388,15 +414,20 @@ function latestRun(runs, match) {
   return runs.workflow_runs.filter(match).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)[0];
 }
 
-async function verifyPrepareRun(api, report) {
+async function latestPrepareRun(api) {
   const workflowId = await readWorkflow(api, prepareWorkflow, 'Update All - Prepare');
   const results = await api.request('/actions/workflows/' + prepareWorkflow + '/runs?event=workflow_dispatch&branch=main&per_page=100');
   // Recent runs are sorted by GitHub. The latest one must match the report,
   // including rerun attempt, so an old success cannot override a new failure.
-  const latest = latestRun({ ...results, total_count: Math.min(results.total_count, 100) }, run => run.workflow_id === workflowId &&
+  return latestRun({ ...results, total_count: Math.min(results.total_count, 100) }, run => run.workflow_id === workflowId &&
     run.event === 'workflow_dispatch' && run.head_branch === 'main' && run.head_repository?.full_name === repository);
+}
+
+async function verifyPrepareRun(api, report) {
+  const latest = await latestPrepareRun(api);
   requireCondition(latest?.id === report.runId && latest.run_attempt === report.runAttempt && latest.head_sha === report.mainSha &&
     latest.status === 'completed' && latest.conclusion === 'success', 'Latest Update All preparation has not successfully completed for this report.');
+  return latest;
 }
 
 export function verifyExactBatchQa(runs, candidateSha, workflowId) {
@@ -416,7 +447,276 @@ async function readCombinedQa(api, policy, candidateSha) {
   return run;
 }
 
+async function latestCombinedQa(api, candidateSha) {
+  const id = await readWorkflow(api, qaWorkflow, 'System Updates QA');
+  const runs = await api.request('/actions/workflows/' + qaWorkflow + '/runs?event=workflow_dispatch&branch=' + batchBranch + '&head_sha=' + candidateSha + '&per_page=100');
+  return latestRun(runs, run => run.workflow_id === id && run.event === 'workflow_dispatch' && run.head_sha === candidateSha &&
+    run.head_branch === batchBranch && run.head_repository?.full_name === repository && run.name === 'System Updates QA');
+}
+
+// Compare the current complete dependency plan with the latest preparation.
+// Scheduled scans preserve an unchanged candidate, even while its tests run.
+export async function inspectAutomaticBatch(api, policy, mainSha) {
+  requireCondition(await readRef(api, 'main') === mainSha, 'Main changed during the scheduled review.');
+  const plan = await discoverBatch(api, policy, mainSha);
+  if (!plan.included.length) return { state: 'waiting', plan };
+  const latest = await latestPrepareRun(api);
+  if (latest?.head_sha === mainSha && latest.status !== 'completed') return { state: 'preparing', plan };
+  const sha = await readRef(api, batchBranch, true);
+  if (sha && latest?.conclusion === 'success' && latest.head_sha === mainSha) {
+    const candidate = await readSnapshot(api, sha);
+    try {
+      const report = readBatchReport(candidate.commit);
+      const expected = reportFor(plan, { workflowSha: mainSha, runId: report.runId, runAttempt: report.runAttempt });
+      requireCondition(latest.id === report.runId && latest.run_attempt === report.runAttempt && isDeepStrictEqual(report, expected),
+        'A fresh preparation is required for changed requests.');
+      verifyTreeScope(plan.base, candidate);
+      requireCondition(isDeepStrictEqual(candidate.manifest, plan.combined.manifest) && isDeepStrictEqual(candidate.lock, plan.combined.lock),
+        'The existing candidate differs from the verified plan.');
+      return { state: 'candidate', plan, sha, report };
+    } catch { /* Prepare a newly verified candidate using trusted main. */ }
+  }
+  return { state: 'prepare', plan };
+}
+
+export async function notifyTechnologyOwner(api, identity, isCurrent) {
+  const owner = 'dalayonwebsite-continuum';
+  const marker = '<!-- DALAYON_TECHNOLOGY_READY_V1:' + identity.key + ' -->';
+  let existing;
+  for (let page = 1; page <= 100; page++) {
+    const issues = await api.request('/issues?state=all&per_page=100&page=' + page);
+    requireCondition(Array.isArray(issues), 'Owner notification history could not be verified.');
+    existing = issues.find(issue => !issue.pull_request && issue.user?.type === 'Bot' && issue.user.login === 'github-actions[bot]' &&
+      typeof issue.body === 'string' && issue.body.includes(marker));
+    if (existing || issues.length < 100) break;
+    requireCondition(page < 100, 'Too many issues to safely verify notification history.');
+  }
+  if (existing?.assignees?.some(user => user.login === owner)) return 'already-notified';
+  const repo = await api.request('');
+  requireCondition(repo?.full_name === repository && repo.owner?.login === owner && repo.owner.type === 'User' &&
+    (await api.request('/collaborators/' + owner + '/permission'))?.permission === 'admin', 'The DALAYON owner could not be verified.');
+  if (!await isCurrent()) return 'stale';
+  let issue;
+  if (existing) {
+    requireCondition(existing.state === 'open' && validId(existing.number) && existing.assignees?.length === 0,
+      'The existing readiness issue requires owner review of its assignment.');
+    issue = await api.request('/issues/' + existing.number, { method: 'PATCH', body: { assignees: [owner] } });
+  } else {
+    issue = await api.request('/issues', { method: 'POST', body: { title: identity.title, body: marker + '\n' + identity.body, assignees: [owner] } });
+  }
+  requireCondition(validId(issue?.number) && issue.assignees?.length === 1 && issue.assignees[0].login === owner,
+    'The readiness issue was not assigned to the verified owner.');
+  return 'notified';
+}
+
+export async function reviewAutomaticBatch(api, policy, inputs, wait = ms => new Promise(resolve => setTimeout(resolve, ms))) {
+  let inspection = await inspectAutomaticBatch(api, policy, inputs.workflowSha);
+  if (inspection.state === 'waiting') return inspection;
+  if (inspection.state === 'prepare') {
+    await api.request('/actions/workflows/' + prepareWorkflow + '/dispatches', { method: 'POST', body: { ref: 'main', inputs: {
+      automatic_review_run: String(inputs.runId), automatic_review_attempt: String(inputs.runAttempt), automatic_main_sha: inputs.workflowSha,
+    } } });
+  }
+  // A scheduled scan never repeats the dispatch in this run. The existing
+  // preparation workflow owns candidate writes and the staging lock.
+  for (let attempt = 0; attempt < 60 && inspection.state !== 'candidate' && inspection.state !== 'waiting'; attempt++) {
+    await wait(15000);
+    if (await readRef(api, 'main') !== inputs.workflowSha) return { ...inspection, state: 'stale' };
+    inspection = await inspectAutomaticBatch(api, policy, inputs.workflowSha);
+  }
+  if (inspection.state !== 'candidate') return inspection;
+  const { sha, report, plan } = inspection;
+  if (report.blocked.length) return { ...inspection, state: 'blocked' };
+  const current = async () => await readRef(api, 'main') === inputs.workflowSha && await readRef(api, batchBranch) === sha;
+  let qa = await latestCombinedQa(api, sha);
+  for (let attempt = 0; attempt < 150 && (!qa || qa.status !== 'completed'); attempt++) {
+    await wait(15000);
+    if (!await current()) return { ...inspection, state: 'stale' };
+    qa = await latestCombinedQa(api, sha);
+  }
+  if (!qa || qa.status !== 'completed') return { ...inspection, state: 'testing' };
+  if (qa.conclusion !== 'success') return { ...inspection, state: 'failed' };
+  const verifiedQa = await readCombinedQa(api, policy, sha);
+  const isReady = async () => {
+    if (!await current()) return false;
+    const latest = await inspectAutomaticBatch(api, policy, inputs.workflowSha);
+    if (latest.state !== 'candidate' || latest.sha !== sha || !isDeepStrictEqual(latest.report, report) || latest.report.blocked.length) return false;
+    const confirmed = await readCombinedQa(api, policy, sha);
+    if (confirmed.id !== verifiedQa.id || confirmed.run_attempt !== verifiedQa.run_attempt) return false;
+    const staged = await readRef(api, stageBranch, true);
+    if (staged) {
+      const commit = await readCommit(api, staged);
+      if (typeof commit.message === 'string' && commit.message.split('\n').includes('Update-All approved: ' + sha)) return false;
+    }
+    return true;
+  };
+  if (!await isReady()) return { ...inspection, state: 'stale' };
+  const baseUrl = 'https://github.com/' + repository;
+  const notice = await notifyTechnologyOwner(api, {
+    key: 'batch:' + sha, title: 'DALAYON technology updates ready for approval',
+    body: ['The exact combined candidate passed compatibility and security QA.', '',
+      'Candidate: [' + sha + '](' + baseUrl + '/commit/' + sha + ')',
+      '[Exact test results](' + baseUrl + '/actions/runs/' + verifiedQa.id + '/attempts/' + verifiedQa.run_attempt + ')',
+      '[Review and approve private staging](' + baseUrl + '/actions/workflows/approve-update-all.yml)', '',
+      'Review the included updates and the separate major/runtime requests in System Updates. Approval is required before private staging and release.'].join('\n'),
+  }, isReady);
+  return { state: notice === 'stale' ? 'stale' : 'ready', sha, report, plan, notice, qa: verifiedQa };
+}
+
+// Each supported major has its own current, dependency-only candidate and QA.
+// Major upgrades never enter a combined compatible batch merely because tests
+// pass, and first TinaCMS/TypeScript migrations retain their dedicated gates.
+export async function reviewAutomaticTechnologyMajors(api, policy, inputs, plan, fetcher = fetch) {
+  const separate = plan.excluded.filter(entry => entry.reason.startsWith('Major version change for ') ||
+    entry.reason.startsWith('Technology major migration'));
+  if (!separate.length) return [];
+  const workflowId = await readWorkflow(api, qaWorkflow, 'System Updates QA');
+  const results = [];
+  for (const entry of separate) {
+    async function verifyCandidate() {
+      requireCondition(await readRef(api, 'main') === inputs.workflowSha, 'Main changed during major update review.');
+      const pr = await api.request('/pulls/' + entry.number);
+      const migration = { kind: 'technology-major', reviewed: true };
+      policy.verifyPullRequest(pr, { number: entry.number, headSha: entry.sha, migration }, inputs.workflowSha);
+      const comparison = await api.request('/compare/' + inputs.workflowSha + '...' + entry.sha + '?per_page=100');
+      policy.verifyComparison(comparison, pr, inputs.workflowSha, false, 'technology-major');
+      const candidate = await readSnapshot(api, entry.sha);
+      verifyTreeScope(plan.base, candidate);
+      policy.verifyTechnologyMajorManifest(plan.base.manifest, candidate.manifest, migration);
+      const scope = policy.verifyTechnologyMajorLock(plan.base.manifest, candidate.manifest, plan.base.lock, candidate.lock, pr);
+      await policy.verifyOfficialTechnologyReleases(scope.changes, candidate.lock, fetcher);
+      const qa = await readPrQa(api, policy, pr, inputs.workflowSha, workflowId);
+      return qa;
+    }
+    try {
+      const qa = await verifyCandidate();
+      const stage = await readRef(api, stageBranch, true);
+      if (stage) {
+        const staged = await readCommit(api, stage);
+        if (staged.parents.some(parent => parent.sha === entry.sha) && typeof staged.message === 'string' &&
+          staged.message.includes('"kind":"technology-major"')) {
+          results.push({ ...entry, state: 'staged' });
+          continue;
+        }
+      }
+      const baseUrl = 'https://github.com/' + repository;
+      const notice = await notifyTechnologyOwner(api, {
+        key: 'major:' + entry.sha, title: 'DALAYON major technology update ready for approval',
+        body: ['The current individually checked major candidate passed the required compatibility and security QA.', '',
+          '[Update request #' + entry.number + '](' + baseUrl + '/pull/' + entry.number + ')',
+          'Exact candidate: `' + entry.sha + '`',
+          '[Exact test results](' + baseUrl + '/actions/runs/' + qa.qaRunId + '/attempts/' + qa.qaAttempt + ')',
+          '[Open private staging approval](' + baseUrl + '/actions/workflows/stage-system-update.yml)', '',
+          'From main, choose technology-major, enter the PR number and exact candidate SHA, and confirm the reviewed migration checkbox after reviewing the changes. Release and publication require separate owner approval.'].join('\n'),
+      }, async () => {
+        const latest = await verifyCandidate().catch(() => undefined);
+        return latest?.qaRunId === qa.qaRunId && latest.qaAttempt === qa.qaAttempt;
+      });
+      results.push({ ...entry, state: notice === 'stale' ? 'stale' : 'ready', notice });
+    } catch (error) {
+      results.push({ ...entry, state: 'review', reason: String(error?.message ?? 'Separated migration requires review.').slice(0, 350).replace(/[\r\n]/g, ' ') });
+    }
+  }
+  return results;
+}
+
+const reviewWorkflows = {
+  node: { file: 'review-node-runtime.yml', name: 'Review Node.js Runtime', jobs: [
+    'Verify trusted runtime and candidate scope', 'Exact Node runtime website and integration compatibility', 'Confirm exact successful runtime review'],
+    testStep: 'Run complete isolated website, CMS and integration QA' },
+  actions: { file: 'review-github-actions.yml', name: 'Review GitHub Actions Updates', jobs: [
+    'Verify exact official action releases and protected changes', 'Isolated least-privilege action and application compatibility', 'Confirm the exact successful action review'],
+    testStep: 'Run complete isolated website, CMS and integration QA' },
+};
+
+async function currentPlatformPr(api, pr, mainSha) {
+  if (await readRef(api, 'main') !== mainSha) return false;
+  const current = await api.request('/pulls/' + pr.number);
+  if (current?.number !== pr.number || current.state !== 'open' || current.merged !== false || current.draft !== false ||
+      current.head?.sha !== pr.head.sha || current.head.ref !== pr.head.ref || current.user?.login !== pr.user?.login || current.user?.type !== pr.user?.type ||
+      current.head.repo?.full_name !== repository || current.base?.repo?.full_name !== repository || current.base?.ref !== 'main' || current.base.sha !== mainSha) return false;
+  const comparison = await api.request('/compare/' + mainSha + '...' + pr.head.sha + '?per_page=100');
+  return comparison?.status === 'ahead' && comparison.behind_by === 0 && comparison.base_commit?.sha === mainSha && comparison.merge_base_commit?.sha === mainSha;
+}
+
+export async function reviewAutomaticPlatforms(api, inputs, nodeTarget) {
+  const requests = await readOpenRequests(api);
+  const specs = [], results = [];
+  if (nodeTarget && stableVersion.test(nodeTarget)) specs.push({ kind: 'node', title: 'Node runtime ' + nodeTarget + ' baseline',
+    workflowInputs: { expected_node_version: nodeTarget } });
+  for (const pr of requests) {
+    const branch = pr.head?.ref ?? '';
+    const actions = branch.startsWith('dependabot/github_actions/') && pr.user?.login === 'dependabot[bot]' ||
+      branch.startsWith('cms-migration/actions-') && pr.user?.type === 'User';
+    const runtime = branch.startsWith('cms-migration/runtime-') && pr.user?.type === 'User';
+    if (!actions && !runtime) continue;
+    try {
+      if (!await currentPlatformPr(api, pr, inputs.workflowSha)) continue;
+      const workflowInputs = { pull_request_number: String(pr.number), expected_head_sha: pr.head.sha };
+      if (actions) specs.push({ kind: 'actions', title: 'GitHub Actions review ' + pr.number + ' ' + pr.head.sha, workflowInputs, pr });
+      else {
+        const config = await api.request('/contents/netlify.toml?ref=' + pr.head.sha, { raw: true });
+        const pin = typeof config === 'string' && /^\s*NODE_VERSION\s*=\s*"(\d+\.\d+\.\d+)"\s*$/m.exec(config)?.[1];
+        if (pin && stableVersion.test(pin)) specs.push({ kind: 'node', title: 'Node runtime ' + pin + ' ' + pr.head.sha,
+          workflowInputs: { ...workflowInputs, expected_node_version: pin }, pr });
+        else results.push({ title: 'Node runtime PR #' + pr.number, state: 'review required', reason: 'The runtime target must be pinned exactly.' });
+      }
+    } catch (error) {
+      results.push({ title: 'Platform PR #' + pr.number, state: 'review required', reason: String(error?.message ?? 'Review evidence unavailable.').slice(0, 200).replace(/[\r\n]/g, ' ') });
+    }
+  }
+  for (const spec of specs) {
+    const workflow = reviewWorkflows[spec.kind];
+    try {
+      const id = await readWorkflow(api, workflow.file, workflow.name);
+      const query = '/actions/workflows/' + workflow.file + '/runs?event=workflow_dispatch&branch=main&head_sha=' + inputs.workflowSha + '&per_page=100';
+      const readLatest = async () => latestRun(await api.request(query), run => run.name === workflow.name && run.workflow_id === id &&
+        run.event === 'workflow_dispatch' && run.head_branch === 'main' && run.head_sha === inputs.workflowSha &&
+        run.head_repository?.full_name === repository && run.display_title === spec.title);
+      const latest = await readLatest();
+      const isCurrent = async () => await readRef(api, 'main') === inputs.workflowSha && (!spec.pr || await currentPlatformPr(api, spec.pr, inputs.workflowSha));
+      if (!await isCurrent()) { results.push({ title: spec.title, state: 'stale' }); continue; }
+      if (!latest) {
+        await api.request('/actions/workflows/' + workflow.file + '/dispatches', { method: 'POST', body: { ref: 'main', inputs: {
+          ...spec.workflowInputs, automatic_review_run: String(inputs.runId), automatic_review_attempt: String(inputs.runAttempt),
+        } } });
+        results.push({ title: spec.title, state: 'testing requested' });
+        continue;
+      }
+      if (latest.status !== 'completed' || latest.conclusion !== 'success') {
+        results.push({ title: spec.title, state: latest.status === 'completed' ? 'review failed' : 'testing' });
+        continue;
+      }
+      const verifyRun = async () => {
+        const run = await readLatest();
+        if (run?.id !== latest.id || run.run_attempt !== latest.run_attempt || run.status !== 'completed' || run.conclusion !== 'success') return false;
+        const result = await api.request('/actions/runs/' + run.id + '/attempts/' + run.run_attempt + '/jobs?per_page=100');
+        return workflow.jobs.every(name => result.jobs?.some(job => job.name === name && job.conclusion === 'success')) &&
+          result.jobs?.some(job => job.name === workflow.jobs[1] && job.steps?.some(step => step.name === workflow.testStep && step.conclusion === 'success')) &&
+          result.jobs?.some(job => job.name === workflow.jobs[2] && job.steps?.some(step => step.name === 'Record next owner review step' && step.conclusion === 'success'));
+      };
+      if (!await verifyRun()) { results.push({ title: spec.title, state: 'unverified' }); continue; }
+      // A baseline runtime test is evidence for preparation, not an approved
+      // deployment change. Only an exact current PR receives a readiness notice.
+      if (!spec.pr) { results.push({ title: spec.title, state: 'baseline tests passed' }); continue; }
+      const baseUrl = 'https://github.com/' + repository;
+      const notice = await notifyTechnologyOwner(api, { key: spec.kind + ':' + spec.pr.head.sha,
+        title: 'DALAYON ' + (spec.kind === 'node' ? 'Node.js runtime' : 'GitHub Actions') + ' update ready for owner review',
+        body: ['The exact scoped PR passed the dedicated trusted review and application QA.', '',
+          '[Review PR #' + spec.pr.number + '](' + baseUrl + '/pull/' + spec.pr.number + ')',
+          '[Exact test results](' + baseUrl + '/actions/runs/' + latest.id + '/attempts/' + latest.run_attempt + ')', '',
+          'Review the candidate changes and provider compatibility before separately approving its merge and private deployment. No release or publication was performed.'].join('\n'),
+      }, async () => await isCurrent() && await verifyRun());
+      results.push({ title: spec.title, state: notice === 'stale' ? 'stale' : 'review ready', notice });
+    } catch (error) {
+      results.push({ title: spec.title, state: 'review required', reason: String(error?.message ?? 'Platform review unavailable.').slice(0, 200).replace(/[\r\n]/g, ' ') });
+    }
+  }
+  return results;
+}
+
 export async function approveBatch(api, policy, inputs) {
+  requireCondition(!inputs.automatic, 'Private staging requires explicit owner approval.');
   await verifyAdmins(api, inputs);
   requireCondition(await readRef(api, batchBranch) === inputs.candidateSha, 'Combined candidate changed after review. Review the new batch.');
   const candidate = await readSnapshot(api, inputs.candidateSha);
@@ -470,6 +770,31 @@ export async function runUpdateAll(policy, env = process.env) {
       'No compatible updates passed review. No dependency QA or private staging was requested.',
     '', 'This workflow never changes main or publishes a website.']);
   return result;
+}
+
+export async function runAutomaticTechnologyReview(policy, env = process.env) {
+  requireCondition(['schedule', 'workflow_dispatch'].includes(env.GITHUB_EVENT_NAME) && env.GITHUB_REPOSITORY === repository &&
+    env.GITHUB_REF === 'refs/heads/main' && isSha(env.GITHUB_SHA), 'Run the technology review from trusted DALAYON main.');
+  const runId = Number(env.GITHUB_RUN_ID), runAttempt = Number(env.GITHUB_RUN_ATTEMPT);
+  requireCondition(validId(runId) && validId(runAttempt), 'Invalid technology review workflow identity.');
+  const inputs = { workflowSha: env.GITHUB_SHA, runId, runAttempt, actors: [...new Set([env.GITHUB_ACTOR, env.GITHUB_TRIGGERING_ACTOR])] };
+  const api = repositoryApi(env.GH_TOKEN);
+  if (env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
+    requireCondition(inputs.actors.every(actor => typeof actor === 'string' && /^[\w.-]+$/.test(actor)), 'Only the owner may manually trigger technology review.');
+    await verifyAdmins(api, inputs);
+  }
+  const platforms = await reviewAutomaticPlatforms(api, inputs, env.STACK_NODE_UPDATE_AVAILABLE === 'true' ? env.STACK_NODE_TARGET : undefined);
+  const result = await reviewAutomaticBatch(api, policy, inputs);
+  const majors = result.plan && await readRef(api, 'main') === inputs.workflowSha ?
+    await reviewAutomaticTechnologyMajors(api, policy, inputs, result.plan) : [];
+  writeSummary(env, ['## Technology stack automatic review', '', 'Status: ' + result.state + '.',
+    ...['included', 'blocked', 'excluded'].flatMap(field => ['### ' + field, '', ...(result.plan?.[field]?.length ? result.plan[field].map(item =>
+      '- PR #' + item.number + ' — ' + (item.reason ?? 'individual compatibility QA passed')) : ['None'])]),
+    ...(result.sha ? ['Candidate: `' + result.sha + '`'] : []), ...(result.notice ? ['Owner notification: ' + result.notice] : []),
+    '', '### Separate major reviews', '', ...(majors.length ? majors.map(item => '- PR #' + item.number + ': ' + item.state + ' — ' + (item.notice ?? item.reason)) : ['None']),
+    '', '### Runtime and Actions reviews', '', ...(platforms.length ? platforms.map(item => '- ' + item.title + ': ' + item.state + (item.notice ? ' — ' + item.notice : '') + (item.reason ? ' — ' + item.reason : '')) : ['No new platform review target.']),
+    '', 'Private staging and publication require separate owner approval.']);
+  return { ...result, majors, platforms };
 }
 
 export async function runApproveUpdateAll(policy, env = process.env) {

@@ -111,6 +111,45 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
     items.push({ key: `typescript7:${compiler.revision}`, label: 'TypeScript 7 migration', href: '#typescript-migration-title',
       state: compiler.state === 'review' ? 'review' : 'warning', detail: compiler.guidance });
   }
+  const stack = status?.technologyStack;
+  if (stack) {
+    const requests = (status?.openRequests ?? []).filter(request => request.state === 'open');
+    const represented = (name: string, path: string, latest?: string) => requests.some(request => {
+      const direct = /^Bump (.+?) from \d+\.\d+\.\d+ to (\d+\.\d+\.\d+)$/i.exec(request.title);
+      if (direct?.[1] === name && direct[2] === latest) return true;
+      if (path === 'major' && request.candidateType === 'technology-major') {
+        if (/\bfontsource-major group\b/i.test(request.title)) return name.startsWith('@fontsource/') || name.startsWith('@fontsource-variable/');
+        if (/\breact-major group\b/i.test(request.title)) return ['react', 'react-dom', '@types/react', '@types/react-dom'].includes(name);
+        if (/\bastro-major group\b/i.test(request.title)) return name === 'astro' || name.startsWith('@astrojs/');
+      }
+      if (path === 'batch' && /\b(?:group)\b/i.test(request.title)) {
+        if (/\bcompatible-dependencies\b/i.test(request.title)) return !request.candidateType;
+        if (/\bastro group\b/i.test(request.title)) return name === 'astro' || name.startsWith('@astrojs/');
+        if (/\btinacms group\b/i.test(request.title)) return name === 'tinacms' || name.startsWith('@tinacms/');
+      }
+      return false;
+    });
+    const uncovered = stack.dependencies.filter(dependency => dependency.state === 'available' && dependency.latest &&
+      !['typescript', 'tina'].includes(dependency.path) &&
+      !(status?.packages ?? []).some(pkg => pkg.name === dependency.name && pkg.latest === dependency.latest && pkg.state === 'available') &&
+      !represented(dependency.name, dependency.path, dependency.latest));
+    for (const path of ['batch', 'major'] as const) {
+      const updates = uncovered.filter(dependency => dependency.path === path);
+      if (!updates.length) continue;
+      const versions = updates.map(update => `${update.name}@${update.latest}`).sort();
+      items.push({ key: `stack:${path}:${versions.join(',')}`, label: `${updates.length} stable npm ${path === 'major' ? 'major upgrade' : 'update'}${updates.length === 1 ? '' : 's'} to review`,
+        href: '#technology-stack-title', state: 'review', detail: `${versions.slice(0, 5).join(', ')}${versions.length > 5 ? ` and ${versions.length - 5} more` : ''}. ${path === 'major' ? 'Each major requires individual migration and compatibility review.' : 'Scheduled dependency requests and Update All prepare compatible changes for testing.'}` });
+    }
+    if ((stack.node.state === 'available' || stack.node.supported === false) && !requests.some(request => request.reviewPath === 'node-runtime')) {
+      items.push({ key: `stack:node:${stack.node.latest ?? 'support-ended'}:${stack.node.configured.join(',')}`, label: 'Review Node.js runtime',
+        href: '#technology-stack-title', state: stack.node.supported === false ? 'warning' : 'review', detail: 'Use the separate runtime review workflow and confirm hosted provider support before approving a new runtime configuration.' });
+    }
+    const actions = stack.actions.filter(action => action.state === 'available' && action.latest);
+    if (actions.length && !requests.some(request => request.reviewPath === 'github-actions')) {
+      items.push({ key: `stack:actions:${actions.map(action => `${action.name}@${action.latest}`).sort().join(',')}`, label: `${actions.length} GitHub Actions update${actions.length === 1 ? '' : 's'} to review`,
+        href: '#technology-stack-title', state: 'review', detail: 'Verify the exact upstream release pins with the trusted workflow before reviewing the infrastructure pull request.' });
+    }
+  }
   if (batch && ['ready', 'failed', 'blocked', 'stale'].includes(batch.state)) {
     items.push({ key: `batch:${batch.state}:${batch.sha ?? batch.preparationUrl ?? 'current'}`, label: `Update All: ${batch.state}`, href: '#batch-title',
       state: batch.state === 'ready' && verifiedReport ? 'ready' : 'warning', detail: batch.reason ?? (batch.state === 'ready' && !verifiedReport ? 'Verify the exact current combined candidate and test result before staging.' : undefined) });
@@ -145,6 +184,7 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
     status.githubState !== 'available' || status.staging.state === 'unavailable' || batch?.state === 'unverified'
     || Boolean(batch && ['ready', 'staged'].includes(batch.state) && !verifiedReport)
     || Boolean(needsCompilerReview && (compiler?.incomplete || automaticCompiler?.state === 'unverified'))
+    || Boolean(stack?.incomplete)
     || !security || security.state === 'unverified';
   return { count: status || (security && security.state !== 'unverified') ? items.length : null, incomplete, items };
 }

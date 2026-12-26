@@ -10,6 +10,7 @@ const repository = 'dalayonwebsite-continuum/company-portfolio';
 const sha = value => createHash('sha1').update(JSON.stringify(value)).digest('hex');
 const file = value => ({ mode: '100644', type: 'blob', sha: sha(value) });
 const deployId = 'a'.repeat(24);
+const technologyMajors = [{ name: 'astro', from: '7.5.3', to: '8.0.0' }, { name: 'react', from: '19.3.1', to: '20.0.0' }];
 const steps = [
   'Verify checked-out revision', 'Install locked dependencies', 'Test the security policy', 'Test the staging policy',
   'Evaluate production and development advisories', 'Install Chromium for browser checks', 'Run isolated update compatibility tests',
@@ -54,9 +55,10 @@ function fixture(options = {}) {
   const candidate = commit(tree(updatedFiles).sha, [main.sha], 'Tested candidate');
   const stageApproval = { workflowSha: main.sha, runId: 20, runAttempt: 1,
     ...(options.typescriptMigration ? { migration: { version: '7.1.2' } } : {}) };
+  const kind = options.typescriptMigration ? 'typescript-7' : options.technologyMajor ? 'technology-major' : 'combined';
   const staged = commit(options.differentStageTree ? main.tree.sha : candidate.tree.sha, [candidate.sha],
     options.missingReceipt ? 'Unreviewed stage' : 'Staged\n' + policy.stageApprovalReceipt(
-      { ...stageApproval, ...(options.staleReceipt ? { workflowSha: sha('old main') } : {}) }, options.typescriptMigration ? 'typescript-7' : 'combined', candidate.sha));
+      { ...stageApproval, ...(options.staleReceipt ? { workflowSha: sha('old main') } : {}) }, kind, candidate.sha, technologyMajors));
   refs.set('main', main.sha);
   refs.set('cms-updates', staged.sha);
   const inputs = { actors: ['owner'], workflowSha: main.sha, runId: 50, runAttempt: 1, selectedSha: staged.sha, deployId };
@@ -66,7 +68,7 @@ function fixture(options = {}) {
       status: 'completed', conclusion: 'success', created_at: '2026-12-26T01:00:00Z', ...overrides };
   }
   const runs = new Map([
-    [20, run(20, workflows[options.typescriptMigration ? 'stage-system-update.yml' : 'approve-update-all.yml'], main.sha, 'main', options.approvalFailed ? { conclusion: 'failure' } : {})],
+    [20, run(20, workflows[kind === 'combined' ? 'approve-update-all.yml' : 'stage-system-update.yml'], main.sha, 'main', options.approvalFailed ? { conclusion: 'failure' } : {})],
     [50, run(50, workflows['prepare-system-release.yml'], main.sha, 'main')],
   ]);
   function compare(base, tip, params) {
@@ -194,6 +196,32 @@ test('reviewed TypeScript release and recovery retain the exact compiler receipt
   const protectedStage = fixture({ typescriptMigration: true, protectedChange: true });
   await assert.rejects(prepareRelease(protectedStage.api, policy, protectedStage.inputs), /protected files/);
   assert.deepEqual(protectedStage.writes(), []);
+});
+
+test('reviewed major technology release preserves the exact approved versions and recovers dependencies only', async () => {
+  const f = fixture({ technologyMajor: true });
+  const release = await prepareRelease(f.api, policy, f.inputs);
+  assert.equal(release.record.kind, 'technology-major');
+  assert.deepEqual(release.record.majorVersions, technologyMajors);
+  assert.deepEqual(release.paths, ['package-lock.json', 'package.json']);
+  const currentFiles = { ...f.updatedFiles, 'src/new-feature.ts': file('subsequent custom feature') };
+  const current = f.commit(f.tree(currentFiles).sha, [release.sha], 'Approved technology release and later custom work');
+  f.refs.set('main', current.sha);
+  const recovery = await prepareRecovery(f.api, policy, { ...f.inputs, selectedSha: release.sha, workflowSha: current.sha, runId: 51 });
+  assert.deepEqual(recovery.paths, ['package-lock.json', 'package.json']);
+  assert.equal(f.commits.get(recovery.sha).tree.sha, f.tree({ ...currentFiles, 'package.json': f.baseFiles['package.json'],
+    'package-lock.json': f.baseFiles['package-lock.json'] }).sha);
+  assert.equal(f.refs.get('main'), current.sha);
+  const changedApproval = fixture({ technologyMajor: true });
+  changedApproval.staged.message = changedApproval.staged.message.replace('"to":"8.0.0"', '"to":"7.6.0"');
+  await assert.rejects(prepareRelease(changedApproval.api, policy, changedApproval.inputs), /major approval versions/);
+  assert.deepEqual(changedApproval.writes(), []);
+  const protectedStage = fixture({ technologyMajor: true, protectedChange: true });
+  await assert.rejects(prepareRelease(protectedStage.api, policy, protectedStage.inputs), /manifest and resolved lockfile only/);
+  assert.deepEqual(protectedStage.writes(), []);
+  f.staged.message = f.staged.message.replace('"to":"8.0.0"', '"to":"9.0.0"');
+  await assert.rejects(prepareRecovery(f.api, policy, { ...f.inputs, selectedSha: release.sha, workflowSha: current.sha, runId: 52 }),
+    /differ from the original private staging approval/);
 });
 
 test('blocks stale, unapproved, unsafe, failed or mismatched staging without any candidate writes', async () => {

@@ -26,8 +26,9 @@ on:
           - tinacms-v4
           - typescript-7
           - typescript-7-auto
+          - technology-major
       reviewed_migration:
-        description: I reviewed the complete major migration changes and custom feature QA (required for both migrations)
+        description: I reviewed the complete major migration changes and custom feature QA (required for major technology migrations)
         required: false
         default: false
         type: boolean

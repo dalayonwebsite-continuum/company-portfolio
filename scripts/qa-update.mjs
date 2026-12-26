@@ -109,7 +109,7 @@ async function waitForGraphql(service, url) {
 
 try {
   // Include only project sources. No .env, repository credentials, existing builds or saved admin sessions.
-  for (const name of ['src', 'public', 'tina', 'infra', 'netlify', 'scripts', 'package.json', 'package-lock.json',
+  for (const name of ['src', 'public', 'tina', 'infra', 'netlify', 'scripts', '.github', 'package.json', 'package-lock.json',
     'tsconfig.json', 'astro.config.mjs', 'astro.editor.config.mjs', 'netlify.toml']) {
     const source = join(root, name);
     await cp(source, join(workspace, name), {
@@ -126,7 +126,7 @@ try {
   }, null, 2) + '\n');
   console.log('[QA] Created isolated checkout with no production credentials.');
   if (!editorOnly && !simulateFailure) {
-    run('System Updates release, staging and monitoring fixtures', '--test', ['scripts/system-updates.test.mjs', 'scripts/stage-system-update.test.mjs', 'scripts/prepare-tinacms-v4.test.mjs', 'scripts/prepare-typescript-7.test.mjs', 'scripts/auto-typescript-7-candidate.test.mjs', 'scripts/auto-typescript-7.test.mjs', 'scripts/typescript-diagnostics.test.mjs', 'scripts/update-all.test.mjs', 'scripts/system-release.test.mjs', 'scripts/system-update-actions.test.mjs', 'scripts/system-update-monitor.test.mjs']);
+    run('System Updates release, staging and monitoring fixtures', '--test', ['scripts/system-updates.test.mjs', 'scripts/stage-system-update.test.mjs', 'scripts/prepare-tinacms-v4.test.mjs', 'scripts/prepare-typescript-7.test.mjs', 'scripts/auto-typescript-7-candidate.test.mjs', 'scripts/auto-typescript-7.test.mjs', 'scripts/typescript-diagnostics.test.mjs', 'scripts/update-all.test.mjs', 'scripts/system-release.test.mjs', 'scripts/system-update-actions.test.mjs', 'scripts/system-update-monitor.test.mjs', 'scripts/technology-stack.test.mjs', 'scripts/technology-platform-review.test.mjs']);
     run('Policy approval and validation fixtures', '--test', ['scripts/policies.test.mjs']);
     run('Privacy retention, notification and request workflow fixtures', '--test', ['scripts/privacy-retention.test.mjs', 'scripts/privacy-records.test.mjs', 'scripts/privacy-retention-reminders.test.mjs', 'scripts/privacy-retention-automation.test.mjs', 'scripts/privacy-retention-sample.test.mjs', 'scripts/privacy-review-attention.test.mjs']);
     run('Branded app notifications and threaded replies', '--test', ['scripts/branded-inquiry.test.mjs', 'scripts/branded-booking.test.mjs', 'scripts/branded-newsletter.test.mjs', 'scripts/contact-reply-email.test.mjs', 'scripts/app-notification-sample.test.mjs']);

@@ -1,3 +1,5 @@
+import type { TechnologyDependency, TechnologyStackBuild } from './technology-stack';
+
 export const systemUpdateRepository = 'dalayonwebsite-continuum/company-portfolio';
 export const systemUpdateBranch = 'cms-updates';
 export const systemUpdateWorkflow = 'system-updates.yml';
@@ -55,6 +57,7 @@ export type SystemUpdateBuild = {
   zodVersions: string[];
   compiler?: { typescript: string; checkerVersion: string; checkerSpec: string; checkerPeer: string };
   typescriptToolchain?: TypeScriptToolchainLock;
+  technologyStack?: TechnologyStackBuild;
   branch?: string;
   commit?: string;
   context?: string;
@@ -75,6 +78,33 @@ export function compareStableVersions(a: string, b: string) {
 
 export function gitCommit(value: unknown): string | undefined {
   return typeof value === 'string' && /^[0-9a-f]{40}$/i.test(value) ? value.toLowerCase() : undefined;
+}
+
+function technologyStackBuildFromLock(lock: unknown): TechnologyStackBuild {
+  const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const validString = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 150 && !/[\r\n\0]/.test(value);
+  const namePattern = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+  const packages = record(record(lock).packages);
+  const root = record(packages['']);
+  const direct = new Map<string, TechnologyDependency>();
+  const fields = [['dependencies', 'Runtime'], ['optionalDependencies', 'Runtime'], ['devDependencies', 'Development']] as const;
+  let incomplete = !Object.hasOwn(packages, '');
+  for (const [field, kind] of fields) {
+    for (const [name, value] of Object.entries(record(root[field]))) {
+      if (!namePattern.test(name) || name.length > 214 || !validString(value) || direct.size >= 80 && !direct.has(name)) {
+        incomplete = true;
+        continue;
+      }
+      if (!direct.has(name)) direct.set(name, { name, kind, spec: value, installed: stableVersion(record(packages[`node_modules/${name}`]).version) });
+    }
+  }
+  // Count dependency entries, including nested copies. The complete npm advisory scan
+  // covers their resolved graph. Only manifest roots receive individual version rows.
+  const installedEntries = Object.keys(packages).filter(path => path.startsWith('node_modules/'));
+  const directEntries = [...direct.keys()].filter(name => Object.hasOwn(packages, `node_modules/${name}`)).length;
+  const engine = record(root.engines).node;
+  return { dependencies: [...direct.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    transitiveCount: Math.max(0, installedEntries.length - directEntries), nodeEngine: validString(engine) ? engine : undefined, incomplete };
 }
 
 export function systemUpdateBuildFromLock(lock: unknown, context: { branch?: string; commit?: string; context?: string } = {}): SystemUpdateBuild {
@@ -115,6 +145,7 @@ export function systemUpdateBuildFromLock(lock: unknown, context: { branch?: str
     ...(typescript && checkerVersion && typeof checkerSpec === 'string' && checkerSpec.length <= 150 &&
       typeof checkerPeer === 'string' && checkerPeer.length <= 150 ? { compiler: { typescript, checkerVersion, checkerSpec, checkerPeer } } : {}),
     ...(typescript ? { typescriptToolchain: { rootTypeScript: typescript, packages: toolchain } } : {}),
+    technologyStack: technologyStackBuildFromLock(lock),
     branch: context.branch && /^[\w./-]{1,150}$/.test(context.branch) ? context.branch : undefined,
     commit: gitCommit(context.commit),
     context: context.context && /^[\w-]{1,50}$/.test(context.context) ? context.context : undefined,

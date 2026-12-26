@@ -51,6 +51,26 @@ test('current review signals include v4 once, candidates, and urgent security wi
   assert.equal(getSystemUpdateAttention(status(), { state: 'unverified' }).incomplete, true);
 });
 
+test('full-stack release signals are grouped and avoid duplicate compiler and exact PR reviews', () => {
+  const dependencies = [
+    { name: 'astro', installed: '7.1.0', latest: '8.0.0', change: 'major', path: 'major', state: 'available' },
+    { name: 'react', installed: '19.0.0', latest: '19.1.0', change: 'minor', path: 'batch', state: 'available' },
+    { name: '@netlify/blobs', installed: '11.1.15', latest: '11.1.16', change: 'patch', path: 'batch', state: 'available' },
+    { name: 'typescript', installed: '6.0.3', latest: '7.1.2', change: 'major', path: 'typescript', state: 'available' },
+    { name: 'tinacms', installed: '3.15.4', latest: '4.0.0', change: 'major', path: 'tina', state: 'available' },
+  ];
+  const technologyStack = { dependencies, incomplete: false, node: { state: 'available', configured: ['Netlify build: 22'], latest: '24.10.0' },
+    actions: [{ name: 'actions/checkout', state: 'available', latest: '7.1.0' }] };
+  const openRequests = [{ title: 'Bump astro from 7.1.0 to 8.0.0', number: 12, sha, state: 'open', candidateType: 'technology-major', migrationEligible: true, qa: { state: 'passed' } }];
+  const queue = getSystemUpdateAttention(status({ technologyStack, openRequests }), security);
+  assert.equal(queue.items.filter(item => item.href === '#technology-stack-title').length, 3);
+  assert.equal(queue.items.find(item => item.key.startsWith('stack:batch:')).label, '2 stable npm updates to review');
+  assert.ok(!queue.items.some(item => item.key.startsWith('stack:major:')));
+  assert.equal(queue.items.find(item => item.href === '#request-12').state, 'ready');
+  assert.equal(queue.items.filter(item => item.key.startsWith('v4:')).length, 1);
+  assert.equal(getSystemUpdateAttention(status({ technologyStack: { ...technologyStack, incomplete: true } }), security).incomplete, true);
+});
+
 test('the pending TypeScript compatibility signal alerts again when a supported checker becomes available', () => {
   const request = { number: 8, sha, title: 'Major TypeScript update', state: 'open', stageEligible: false, qa: { state: 'failed' },
     reviewReason: 'Major dependency update requires separate review.' };

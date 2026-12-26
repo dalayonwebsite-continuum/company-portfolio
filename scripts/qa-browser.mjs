@@ -763,6 +763,17 @@ async function editorChecks() {
       assert.ok(await releaseSection.getByRole('button', { name: 'Prepare release candidate' }).isDisabled(), 'Unverified or stale stage must not enable release preparation.');
     }
     assert.match(await releaseSection.getByRole('link', { name: 'Prepare recovery candidate' }).getAttribute('href'), /\/actions\/workflows\/prepare-system-recovery\.yml$/);
+    const technologySection = frame.locator('section[data-technology-stack-state]');
+    await technologySection.getByRole('heading', { name: 'Technology stack', exact: true }).waitFor({ state: 'visible' });
+    assert.ok(['partial', 'verified', 'unavailable'].includes(await technologySection.getAttribute('data-technology-stack-state')));
+    assert.match(await technologySection.getByRole('link', { name: 'View automatic stack review' }).getAttribute('href'), /\/actions\/workflows\/auto-review-technology\.yml$/);
+    assert.match(await technologySection.getByRole('link', { name: 'Open Node runtime review' }).getAttribute('href'), /\/actions\/workflows\/review-node-runtime\.yml$/);
+    assert.match(await technologySection.getByRole('link', { name: 'Open GitHub Actions review' }).getAttribute('href'), /\/actions\/workflows\/review-github-actions\.yml$/);
+    if (await technologySection.getByRole('table', { name: 'Full-stack npm versions' }).count()) {
+      for (const name of ['astro', 'react', 'typescript', '@netlify/blobs', 'tinacms']) {
+        assert.equal(await technologySection.locator(`[data-stack-package="${name}"]`).count(), 1);
+      }
+    }
     const typescriptSection = frame.locator('section[data-typescript-migration-state]');
     await typescriptSection.getByRole('heading', { name: 'TypeScript 7 migration readiness', exact: true }).waitFor({ state: 'visible' });
     const typescriptState = await typescriptSection.getAttribute('data-typescript-migration-state');
@@ -833,6 +844,7 @@ async function editorChecks() {
     await mobileSystem.getByRole('heading', { name: 'TypeScript 7 migration readiness', exact: true }).waitFor();
     await mobileSystem.getByRole('heading', { name: 'TinaCMS v4 readiness', exact: true }).waitFor();
     await mobileSystem.getByRole('heading', { name: 'Update All', exact: true }).waitFor();
+    await mobileSystem.getByRole('heading', { name: 'Technology stack', exact: true }).waitFor();
     assert.ok(await mobileSystem.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), 'System Updates dashboard scrolls horizontally on mobile.');
     await assertControlContrast(mobileSystem.getByRole('link', { name: 'Refresh results', exact: true }), 'System Updates refresh', { boundary: true });
 
