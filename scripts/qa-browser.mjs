@@ -874,8 +874,15 @@ async function editorChecks() {
     }
     const previewDeadline = Date.now() + 20_000;
     for (;;) {
-      await visit(page, '/_cms/pages/qa-update-fixture?standalone');
-      if (await page.title() === `${title} | DALAYON`) break;
+      try {
+        await visit(page, '/_cms/pages/qa-update-fixture?standalone');
+        if (await page.title() === `${title} | DALAYON`) break;
+      } catch (error) {
+        // Vite may reload this same preview while Tina's saved document is indexed.
+        // Keep the bounded verification window, and surface unrelated navigation failures.
+        const target = origin + '/_cms/pages/qa-update-fixture?standalone';
+        if (!String(error).includes(`interrupted by another navigation to "${target}"`)) throw error;
+      }
       if (Date.now() >= previewDeadline) throw new Error('The saved fixture did not appear in the standalone preview after content indexing.');
       await new Promise((resolve) => setTimeout(resolve, 600));
     }
