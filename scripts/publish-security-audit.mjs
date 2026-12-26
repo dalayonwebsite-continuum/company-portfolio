@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 const repository = 'dalayonwebsite-continuum/company-portfolio';
@@ -61,18 +61,26 @@ async function run() {
     !['push', 'schedule', 'workflow_dispatch'].includes(process.env.GITHUB_EVENT_NAME) || !process.env.GITHUB_TOKEN) {
     throw new Error('Security reports can be published only by the trusted main-branch workflow.');
   }
-  const [path] = process.argv.slice(2);
+  const [path, artifactPath] = process.argv.slice(2);
   let report;
   try { report = JSON.parse(await readFile(path, 'utf8')); }
   catch { report = undefined; }
   const identity = { sha: process.env.GITHUB_SHA, runId: Number(process.env.GITHUB_RUN_ID), runAttempt: Number(process.env.GITHUB_RUN_ATTEMPT) };
   const audit = securityCheckReport(report, identity);
-  const response = await fetch(`https://api.github.com/repos/${repository}/check-runs`, {
-    method: 'POST',
-    headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, 'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
-    body: JSON.stringify(checkPayload(audit)), redirect: 'error', signal: AbortSignal.timeout(15_000),
-  });
-  if (!response.ok) throw new Error(`Could not record security audit check: HTTP ${response.status}.`);
+  if (artifactPath) await writeFile(artifactPath, JSON.stringify(audit), 'utf8');
+  try {
+    const response = await fetch(`https://api.github.com/repos/${repository}/check-runs`, {
+      method: 'POST',
+      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, 'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
+      body: JSON.stringify(checkPayload(audit)), redirect: 'error', signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error(`Could not record security audit check: HTTP ${response.status}.`);
+  } catch {
+    // The attempt-specific Actions artifact provides the same exact, sanitized
+    // report, even when the GitHub Checks API is restricted.
+    if (!artifactPath) throw new Error('Could not record the security audit check.');
+    console.warn('Security check publication was unavailable; the exact audit artifact is still available for upload.');
+  }
   console.log(`Recorded ${audit.state} audit for ${audit.sha}.`);
   if (audit.state !== 'passed') process.exitCode = 1;
 }

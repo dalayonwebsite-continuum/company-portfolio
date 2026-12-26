@@ -11,6 +11,8 @@ import {
 } from '../lib/system-update-monitor';
 import { publishedProduction, sendOwnerNotification, type OwnerNotificationOutcome } from '../../netlify/lib/owner-notification.mjs';
 import { contactReplySettings } from './contact-reply-settings';
+import { githubSystemUpdateReadFetcher } from './system-update-read';
+import { downloadSecurityArtifact, maximumSecurityArchiveBytes, securityArtifactName } from './system-security-artifact';
 import type { SystemUpdateStatus } from './system-updates';
 
 const github = `https://github.com/${systemUpdateRepository}`;
@@ -37,6 +39,7 @@ const count = z.number().int().nonnegative();
 const timestamp = z.iso.datetime();
 const statusSchema = z.strictObject({
   state: z.enum(['unverified', 'passed', 'blocked']),
+  reason: z.string().max(240).optional(),
   sha: z.string().regex(/^[a-f\d]{40}$/).optional(),
   checkedAt: timestamp.optional(),
   url: z.string().regex(/^https:\/\/github\.com\/dalayonwebsite-continuum\/company-portfolio\/actions\/runs\/\d+$/).optional(),
@@ -49,60 +52,133 @@ const reportSchema = z.strictObject({
   findings: z.array(findingSchema).max(250).optional(),
 });
 
-/** Read an exact trusted main-only GitHub Actions check without trusting unscoped artifacts or secrets. */
-async function readSecurityAudit(requestedSha?: string, fetcher: typeof fetch = fetch): Promise<SecurityAuditStatus> {
-  let sha = gitCommit(requestedSha);
-  if (!sha && requestedSha === undefined) {
-    const main = await readSystemUpdateJson(`${githubApi}/branches/main`, fetcher);
-    if (main.state === 'ok' && object(main.data).name === 'main') sha = gitCommit(object(object(main.data).commit).sha);
-  }
-  const unavailable: SecurityAuditStatus = { state: 'unverified', ...(sha ? { sha } : {}) };
-  if (!sha) return unavailable;
-  const checks = await readSystemUpdateJson(`${githubApi}/commits/${sha}/check-runs?check_name=${encodeURIComponent(systemSecurityCheckName)}&filter=latest&per_page=100`, fetcher);
-  if (checks.state !== 'ok' || !Array.isArray(object(checks.data).check_runs)) return unavailable;
-  const candidates = (object(checks.data).check_runs as unknown[]).map(object).filter(check => check.name === systemSecurityCheckName &&
-    object(check.app).slug === 'github-actions' && gitCommit(check.head_sha) === sha && check.status === 'completed');
-  candidates.sort((a, b) => (positive(b.id) ?? 0) - (positive(a.id) ?? 0));
-  const latest = candidates[0];
-  if (!latest || typeof latest.external_id !== 'string') return unavailable;
-  const identity = /^dalayon-security-audit-v1:(\d+):(\d+)$/.exec(latest.external_id);
-  if (!identity) return unavailable;
-  const id = positive(Number(identity[1]));
-  const attempt = positive(Number(identity[2]));
-  const raw = object(latest.output).text;
-  if (!id || !attempt || latest.details_url !== `${github}/actions/runs/${id}` || typeof raw !== 'string' || raw.length > 55_000) return unavailable;
-  let payload: unknown;
-  try { payload = JSON.parse(raw); } catch { return unavailable; }
-  const parsed = reportSchema.safeParse(payload);
-  if (!parsed.success) return unavailable;
-  const report = parsed.data;
-  if (report.runId !== id || report.runAttempt !== attempt || report.sha !== sha || Date.parse(report.checkedAt) > Date.now() + 300_000 ||
-    (report.state === 'passed' && latest.conclusion !== 'success') || (report.state === 'blocked' && latest.conclusion !== 'failure') ||
-    (report.state === 'unverified' && latest.conclusion !== 'neutral')) return unavailable;
-  const result = await readSystemUpdateJson(`${githubApi}/actions/runs/${id}/attempts/${attempt}`, fetcher);
-  if (result.state !== 'ok') return unavailable;
-  const run = object(result.data);
-  if (run.id !== id || run.run_attempt !== attempt || run.head_branch !== 'main' || gitCommit(run.head_sha) !== sha ||
-    run.name !== 'Security Advisory Monitor' || run.path !== workflowPath || run.status !== 'completed' ||
-    object(run.head_repository).full_name !== systemUpdateRepository || object(run.repository).full_name !== systemUpdateRepository ||
-    !['push', 'schedule', 'workflow_dispatch'].includes(String(run.event)) ||
-    (report.state === 'passed' && run.conclusion !== 'success') || (report.state !== 'passed' && run.conclusion !== 'failure')) return unavailable;
+type AuditReader = (url: string) => ReturnType<typeof readSystemUpdateJson>;
+
+function unverified(reason: string, sha?: string): SecurityAuditStatus {
+  return { state: 'unverified', reason, ...(sha ? { sha } : {}) };
+}
+
+function trustedRun(run: Record<string, unknown>, sha: string) {
+  return Boolean(positive(run.id) && positive(run.run_attempt) && run.head_branch === 'main' && gitCommit(run.head_sha) === sha &&
+    run.name === 'Security Advisory Monitor' && [workflowPath, workflowPath + '@refs/heads/main', workflowPath + '@main', `${workflowPath}@${sha}`].includes(String(run.path)) &&
+    object(run.head_repository).full_name === systemUpdateRepository && object(run.repository).full_name === systemUpdateRepository &&
+    ['push', 'schedule', 'workflow_dispatch'].includes(String(run.event)));
+}
+
+function parseAuditReport(raw: string | undefined) {
+  if (!raw || raw.length > 55_000) return undefined;
+  try {
+    const parsed = reportSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : undefined;
+  } catch { return undefined; }
+}
+
+function verifiedAuditReport(report: z.infer<typeof reportSchema> | undefined, run: Record<string, unknown>, sha: string): SecurityAuditStatus {
+  const id = positive(run.id);
+  const invalid = unverified('The exact security report did not match its trusted workflow run.', sha);
+  if (!id || !report || !trustedRun(run, sha) || run.status !== 'completed' || report.runId !== id ||
+    report.runAttempt !== run.run_attempt || report.sha !== sha || Date.parse(report.checkedAt) > Date.now() + 300_000 ||
+    (report.state === 'passed' && run.conclusion !== 'success') || (report.state !== 'passed' && run.conclusion !== 'failure')) return invalid;
+  const url = `${github}/actions/runs/${id}`;
+  const detail = { checkedAt: report.checkedAt, url, exception: 'unknown' as const };
   if (report.state === 'unverified' || !report.findings || report.exception === 'unknown' ||
     (report.state === 'passed') !== !report.findings.some(finding => ['production', 'blocking'].includes(finding.category))) {
-    return { ...unavailable, checkedAt: report.checkedAt, url: latest.details_url, exception: 'unknown' };
+    return { ...unverified('The exact dependency scan could not verify its advisory results.', sha), ...detail };
   }
-  // Daily monitoring can be delayed. Never present an outdated clean report as
-  // current security coverage; this is a freshness threshold, not risk expiry.
   if (Date.now() - Date.parse(report.checkedAt) > 3 * 24 * 60 * 60_000) {
-    return { ...unavailable, checkedAt: report.checkedAt, url: latest.details_url, exception: 'unknown' };
+    return { ...unverified('The verified report is older than the current monitoring window.', sha), ...detail };
   }
-  if (new Set(report.findings.map(finding => `${finding.category}:${finding.name}`)).size !== report.findings.length) return unavailable;
-  return { state: report.state, sha, checkedAt: report.checkedAt, url: latest.details_url,
+  if (new Set(report.findings.map(finding => `${finding.category}:${finding.name}`)).size !== report.findings.length) return invalid;
+  return { state: report.state, sha, checkedAt: report.checkedAt, url,
     production: report.findings.filter(finding => finding.category === 'production').length,
     accepted: report.findings.filter(finding => finding.category === 'accepted').length,
     blocking: report.findings.filter(finding => finding.category === 'blocking').length,
     other: report.findings.filter(finding => finding.category === 'other').length,
     findings: report.findings, exception: report.exception };
+}
+
+async function latestSecurityRun(sha: string, read: AuditReader) {
+  const result = await read(`${githubApi}/actions/workflows/${systemSecurityWorkflow}/runs?branch=main&head_sha=${sha}&per_page=100`);
+  if (result.state !== 'ok') return { reason: 'GitHub Actions reads are currently unavailable.' };
+  const data = object(result.data);
+  if (!Array.isArray(data.workflow_runs) || typeof data.total_count !== 'number' || !Number.isSafeInteger(data.total_count) ||
+    data.total_count < 0 || data.workflow_runs.length < Math.min(data.total_count, 100)) return { reason: 'The exact workflow run list could not be verified.' };
+  const runs = data.workflow_runs.map(object).filter(run => trustedRun(run, sha));
+  runs.sort((a, b) => (positive(b.id) ?? 0) - (positive(a.id) ?? 0) || (positive(b.run_attempt) ?? 0) - (positive(a.run_attempt) ?? 0));
+  return runs[0] ? { run: runs[0] } : { reason: 'No trusted security workflow run matched this exact commit.' };
+}
+
+async function readArtifactAudit(sha: string, run: Record<string, unknown>, read: AuditReader, fetcher: typeof fetch) {
+  const unavailable = (reason: string) => unverified(reason, sha);
+  const id = positive(run.id);
+  const attempt = positive(run.run_attempt);
+  if (!id || !attempt) return unavailable('The workflow attempt identity could not be verified.');
+  const name = securityArtifactName(attempt);
+  const result = await read(`${githubApi}/actions/runs/${id}/artifacts?name=${encodeURIComponent(name)}&per_page=100`);
+  if (result.state !== 'ok') return unavailable('GitHub could not provide the exact run artifacts.');
+  const data = object(result.data);
+  if (!Array.isArray(data.artifacts)) return unavailable('The exact artifact list could not be verified.');
+  const matches = data.artifacts.map(object).filter(artifact => artifact.name === name);
+  if (matches.length !== 1) return unavailable('The expected security audit artifact is unavailable for this workflow attempt.');
+  const artifact = matches[0];
+  const artifactId = positive(artifact.id);
+  const size = positive(artifact.size_in_bytes);
+  const associatedRun = object(artifact.workflow_run);
+  if (!artifactId || !size || size > maximumSecurityArchiveBytes || artifact.expired !== false ||
+    (artifact.workflow_run != null && (associatedRun.id !== id || gitCommit(associatedRun.head_sha) !== sha || associatedRun.head_branch !== 'main')) ||
+    (artifact.archive_download_url != null && artifact.archive_download_url !== `${githubApi}/actions/artifacts/${artifactId}/zip`)) {
+    return unavailable('The security audit artifact identity or size could not be verified.');
+  }
+  const raw = await downloadSecurityArtifact(artifactId, artifact.digest, fetcher);
+  if (!raw) return unavailable('The exact security report archive could not be downloaded or validated.');
+  return verifiedAuditReport(parseAuditReport(raw), run, sha);
+}
+
+async function readCheckAudit(sha: string, read: AuditReader, expectedRun?: Record<string, unknown>): Promise<SecurityAuditStatus> {
+  const invalid = unverified('The exact GitHub security check could not be verified.', sha);
+  const checks = await read(`${githubApi}/commits/${sha}/check-runs?check_name=${encodeURIComponent(systemSecurityCheckName)}&filter=latest&per_page=100`);
+  if (checks.state !== 'ok' || !Array.isArray(object(checks.data).check_runs)) return invalid;
+  const candidates = (object(checks.data).check_runs as unknown[]).map(object).filter(check => check.name === systemSecurityCheckName &&
+    object(check.app).slug === 'github-actions' && gitCommit(check.head_sha) === sha && check.status === 'completed');
+  candidates.sort((a, b) => (positive(b.id) ?? 0) - (positive(a.id) ?? 0));
+  const latest = candidates[0];
+  if (!latest || typeof latest.external_id !== 'string') return invalid;
+  const identity = /^dalayon-security-audit-v1:(\d+):(\d+)$/.exec(latest.external_id);
+  if (!identity) return invalid;
+  const id = positive(Number(identity[1]));
+  const attempt = positive(Number(identity[2]));
+  const raw = object(latest.output).text;
+  if (!id || !attempt || latest.details_url !== `${github}/actions/runs/${id}` || typeof raw !== 'string' ||
+    (expectedRun && (expectedRun.id !== id || expectedRun.run_attempt !== attempt))) return invalid;
+  const report = parseAuditReport(raw);
+  if (!report || (report.state === 'passed' && latest.conclusion !== 'success') ||
+    (report.state === 'blocked' && latest.conclusion !== 'failure') || (report.state === 'unverified' && latest.conclusion !== 'neutral')) return invalid;
+  const result = await read(`${githubApi}/actions/runs/${id}/attempts/${attempt}`);
+  if (result.state !== 'ok') return invalid;
+  const run = object(result.data);
+  if (run.id !== id || run.run_attempt !== attempt) return invalid;
+  return verifiedAuditReport(report, run, sha);
+}
+
+/** Prefer the exact current workflow attempt and its sanitized Actions artifact; Checks API remains a fallback. */
+async function readSecurityAudit(requestedSha?: string, fetcher: typeof fetch = fetch): Promise<SecurityAuditStatus> {
+  const authenticatedFetch = githubSystemUpdateReadFetcher(fetcher);
+  const read = (url: string) => readSystemUpdateJson(url, authenticatedFetch);
+  let sha = gitCommit(requestedSha);
+  if (!sha && requestedSha === undefined) {
+    const main = await read(`${githubApi}/branches/main`);
+    if (main.state === 'ok' && object(main.data).name === 'main') sha = gitCommit(object(object(main.data).commit).sha);
+  }
+  if (!sha) return unverified('Current main could not be identified for an exact security audit.');
+  const latest = await latestSecurityRun(sha, read);
+  if (latest.run && latest.run.status !== 'completed') return unverified('The latest exact security workflow is still in progress.', sha);
+  const artifact = latest.run ? await readArtifactAudit(sha, latest.run, read, fetcher) : undefined;
+  // A verified report (including an explicit scan failure with a run link)
+  // is authoritative. Never replace it with an older successful check.
+  if (artifact && (artifact.state !== 'unverified' || artifact.url)) return artifact;
+  const check = await readCheckAudit(sha, read, latest.run);
+  if (check.state !== 'unverified' || check.url) return check;
+  return artifact ?? unverified(latest.reason ?? check.reason ?? 'The exact security report is unavailable.', sha);
 }
 
 const securityCache = new Map<string, { expiresAt: number; value: Promise<SecurityAuditStatus> }>();
@@ -114,7 +190,11 @@ export function loadSystemUpdateSecurityAudit(requestedSha?: string, fetcher: ty
   if (cached && cached.expiresAt > Date.now()) return cached.value;
   if (securityCache.size >= 8) securityCache.delete(securityCache.keys().next().value!);
   const value = readSecurityAudit(requestedSha, fetcher);
-  securityCache.set(cacheKey, { expiresAt: Date.now() + 5 * 60_000, value });
+  const entry = { expiresAt: Date.now() + 5 * 60_000, value };
+  securityCache.set(cacheKey, entry);
+  void value.then(result => {
+    if (result.state === 'unverified' && securityCache.get(cacheKey) === entry) entry.expiresAt = Date.now() + 30_000;
+  }, () => { if (securityCache.get(cacheKey) === entry) securityCache.delete(cacheKey); });
   return value;
 }
 
