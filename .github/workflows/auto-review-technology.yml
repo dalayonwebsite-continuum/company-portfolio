@@ -3,6 +3,19 @@ name: Technology stack automatic review
 on:
   schedule:
     - cron: '5 1 * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'netlify.toml'
+      - 'infra/gmail-push/Dockerfile'
+      - '.github/workflows/**'
+      - '.github/dependabot.yml'
+      - 'scripts/update-all.mjs'
+      - 'scripts/technology-platform-review.mjs'
+      - 'scripts/monitor-technology-stack.mjs'
+      - 'src/lib/technology-stack.ts'
   workflow_dispatch:
 
 permissions: {}

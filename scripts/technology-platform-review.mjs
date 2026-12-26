@@ -309,7 +309,7 @@ export async function verifyAutomaticSource(api, input) {
   requireCondition(Number.isSafeInteger(workflow?.id) && workflow.name === 'Technology stack automatic review' && workflow.path === path &&
     run?.id === input.automatic.run && run.run_attempt === input.automatic.attempt && run.workflow_id === workflow.id &&
     run.head_sha === input.mainSha && run.head_branch === 'main' && run.head_repository?.full_name === repository &&
-    ['schedule', 'workflow_dispatch'].includes(run.event) && (run.status === 'in_progress' || run.status === 'completed' && run.conclusion === 'success'),
+    ['schedule', 'workflow_dispatch', 'push'].includes(run.event) && (run.status === 'in_progress' || run.status === 'completed' && run.conclusion === 'success'),
     'The automatic platform review source is not the exact trusted current-main scheduler attempt.');
 }
 

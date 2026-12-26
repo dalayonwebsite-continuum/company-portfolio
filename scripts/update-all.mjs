@@ -185,7 +185,7 @@ async function verifyAutomaticPreparation(api, inputs) {
   const source = inputs.automatic;
   const run = await api.request('/actions/runs/' + source.runId + '/attempts/' + source.runAttempt);
   requireCondition(run?.id === source.runId && run.run_attempt === source.runAttempt && run.workflow_id === workflowId &&
-    run.name === automaticWorkflowName && ['schedule', 'workflow_dispatch'].includes(run.event) &&
+    run.name === automaticWorkflowName && ['schedule', 'workflow_dispatch', 'push'].includes(run.event) &&
     run.head_branch === 'main' && run.head_sha === inputs.workflowSha && run.head_repository?.full_name === repository &&
     (run.status === 'in_progress' || run.status === 'completed' && run.conclusion === 'success'),
     'The exact current technology review run could not be verified.');
@@ -639,11 +639,12 @@ async function currentPlatformPr(api, pr, mainSha) {
   return comparison?.status === 'ahead' && comparison.behind_by === 0 && comparison.base_commit?.sha === mainSha && comparison.merge_base_commit?.sha === mainSha;
 }
 
-export async function reviewAutomaticPlatforms(api, inputs, nodeTarget) {
+export async function reviewAutomaticPlatforms(api, inputs, nodeTarget, reviewActionBaseline = false) {
   const requests = await readOpenRequests(api);
   const specs = [], results = [];
   if (nodeTarget && stableVersion.test(nodeTarget)) specs.push({ kind: 'node', title: 'Node runtime ' + nodeTarget + ' baseline',
     workflowInputs: { expected_node_version: nodeTarget } });
+  if (reviewActionBaseline) specs.push({ kind: 'actions', title: 'GitHub Actions review baseline baseline', workflowInputs: {} });
   for (const pr of requests) {
     const branch = pr.head?.ref ?? '';
     const actions = branch.startsWith('dependabot/github_actions/') && pr.user?.login === 'dependabot[bot]' ||
@@ -773,7 +774,7 @@ export async function runUpdateAll(policy, env = process.env) {
 }
 
 export async function runAutomaticTechnologyReview(policy, env = process.env) {
-  requireCondition(['schedule', 'workflow_dispatch'].includes(env.GITHUB_EVENT_NAME) && env.GITHUB_REPOSITORY === repository &&
+  requireCondition(['schedule', 'workflow_dispatch', 'push'].includes(env.GITHUB_EVENT_NAME) && env.GITHUB_REPOSITORY === repository &&
     env.GITHUB_REF === 'refs/heads/main' && isSha(env.GITHUB_SHA), 'Run the technology review from trusted DALAYON main.');
   const runId = Number(env.GITHUB_RUN_ID), runAttempt = Number(env.GITHUB_RUN_ATTEMPT);
   requireCondition(validId(runId) && validId(runAttempt), 'Invalid technology review workflow identity.');
@@ -783,7 +784,8 @@ export async function runAutomaticTechnologyReview(policy, env = process.env) {
     requireCondition(inputs.actors.every(actor => typeof actor === 'string' && /^[\w.-]+$/.test(actor)), 'Only the owner may manually trigger technology review.');
     await verifyAdmins(api, inputs);
   }
-  const platforms = await reviewAutomaticPlatforms(api, inputs, env.STACK_NODE_UPDATE_AVAILABLE === 'true' ? env.STACK_NODE_TARGET : undefined);
+  const platforms = await reviewAutomaticPlatforms(api, inputs, env.STACK_NODE_UPDATE_AVAILABLE === 'true' ? env.STACK_NODE_TARGET : undefined,
+    env.GITHUB_EVENT_NAME === 'push');
   const result = await reviewAutomaticBatch(api, policy, inputs);
   const majors = result.plan && await readRef(api, 'main') === inputs.workflowSha ?
     await reviewAutomaticTechnologyMajors(api, policy, inputs, result.plan) : [];

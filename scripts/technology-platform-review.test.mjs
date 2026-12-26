@@ -207,6 +207,7 @@ test('automation verifies the originating scheduler identity, exact current main
       event: 'schedule', status: 'in_progress', ...runChanges };
   } });
   await verifyAutomaticSource(make(), input);
+  await verifyAutomaticSource(make({ event: 'push' }), input);
   await verifyAutomaticSource(make({ status: 'completed', conclusion: 'success' }), input);
   for (const change of [{ head_sha: head }, { head_branch: 'other' }, { run_attempt: 1 }, { workflow_id: 3 }, { status: 'completed', conclusion: 'failure' }, { event: 'pull_request' }]) {
     await assert.rejects(verifyAutomaticSource(make(change), input), /exact trusted current-main/);

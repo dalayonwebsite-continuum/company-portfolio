@@ -196,7 +196,7 @@ test('automated preparation requires exact trusted source run and never accepts 
   await assert.rejects(prepareBatch(f.api, policy, inputs), /exact current technology review/);
   assert.equal(f.writes.length, 0);
   f.automation.set(42, { name: 'Technology stack automatic review', workflow_id: 102, id: 42, run_attempt: 1,
-    head_branch: 'main', head_sha: f.env.workflowSha, head_repository: { full_name: repository }, event: 'schedule', status: 'in_progress' });
+    head_branch: 'main', head_sha: f.env.workflowSha, head_repository: { full_name: repository }, event: 'push', status: 'in_progress' });
   const result = await prepareBatch(f.api, policy, inputs);
   assert.equal(result.report.included.length, 1);
   assert.equal(f.refs.has('cms-updates'), false);
@@ -309,6 +309,10 @@ test('new Node LTS baseline and exact Actions PR dispatch separately, with no au
   assert.equal((await reviewAutomaticPlatforms(f.api, f.env, '26.15.1'))[1].notice, 'already-notified');
   f.jobs.get(51)[1].steps[0].conclusion = 'failure';
   assert.equal((await reviewAutomaticPlatforms(f.api, f.env, '26.15.1'))[1].state, 'unverified');
+  const baseline = fixture();
+  assert.deepEqual((await reviewAutomaticPlatforms(baseline.api, baseline.env, undefined, true)).map(item => item.state), ['testing requested']);
+  assert.equal(dispatches(baseline).length, 1);
+  assert.equal(baseline.issues.length, 0);
 });
 
 test('combines disjoint version changes and rejects conflicting manifest or atomic package entries', () => {
