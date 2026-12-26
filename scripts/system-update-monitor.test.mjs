@@ -17,6 +17,7 @@ async function bundle(entry, mock = false) {
 }
 
 const { getSystemUpdateAttention } = await bundle('src/lib/system-update-monitor.ts');
+const { githubSystemUpdateReadFetcher } = await bundle('src/editor/system-update-read.ts');
 const { loadSystemUpdateSecurityAudit, runSystemUpdateMonitorWithDependencies, renderSystemUpdateEmail } = await bundle('src/editor/system-update-monitor.ts', true);
 const sha = 'a'.repeat(40);
 const runId = 42;
@@ -44,6 +45,93 @@ test('current review signals include v4 once, candidates, and urgent security wi
   assert.ok(queue.items.every(item => !item.label.includes('zod')));
   assert.equal(getSystemUpdateAttention(undefined, { state: 'unverified' }).count, null);
   assert.equal(getSystemUpdateAttention(status(), { state: 'unverified' }).incomplete, true);
+});
+
+test('an exact passing combined batch replaces only its included compatible requests in the review count', () => {
+  const main = 'b'.repeat(40);
+  const candidate = 'c'.repeat(40);
+  const staged = 'd'.repeat(40);
+  const second = 'e'.repeat(40);
+  const requests = [
+    { number: 6, sha, title: 'Compatible dependency update', state: 'open', stageEligible: true, qa: { state: 'passed' } },
+    { number: 7, sha: second, title: 'Compatible dependency update', state: 'open', stageEligible: true, qa: { state: 'passed' } },
+    { number: 8, sha, title: 'Major TypeScript update', state: 'open', stageEligible: false, reviewReason: 'Major dependency update requires separate review.', qa: { state: 'passed' } },
+  ];
+  const batch = { state: 'ready', sha: candidate, qa: { state: 'passed' }, report: {
+    mainSha: main, included: requests.slice(0, 2), excluded: [requests[2]], blocked: [],
+  } };
+  const acceptedOnly = { ...security, state: 'passed', production: 0, findings: security.findings.filter(finding => finding.category === 'accepted') };
+  const base = status({ currentMain: main, packages: [], v4: { state: 'not-released', releases: [] }, openRequests: requests,
+    staging: { state: 'available', sha: staged, mainSha: main, mainFreshness: 'behind', qa: { state: 'passed' } }, batch });
+  const queue = getSystemUpdateAttention(base, acceptedOnly);
+  assert.equal(queue.count, 2);
+  assert.deepEqual(queue.items.map(item => item.href), ['#request-8', '#batch-title']);
+  assert.equal(queue.items[0].state, 'review');
+  assert.equal(queue.items[1].state, 'ready');
+  for (const [qa, preview, state] of [[{ state: 'running' }, 'unverified', 'warning'], [{ state: 'passed' }, 'verified', 'ready']]) {
+    const promoted = getSystemUpdateAttention({ ...base, batch: { ...batch, state: 'staged' }, staging: { ...base.staging, mainFreshness: 'current', qa, preview } }, acceptedOnly);
+    assert.equal(promoted.count, 2);
+    assert.deepEqual(promoted.items.map(item => item.href), ['#request-8', '#staging-title']);
+    assert.equal(promoted.items[1].state, state);
+  }
+  const changed = getSystemUpdateAttention({ ...base, openRequests: [requests[0], { ...requests[1], sha: 'f'.repeat(40) }, requests[2]] }, acceptedOnly);
+  assert.equal(changed.count, 3);
+  assert.ok(changed.items.some(item => item.href === '#request-7'));
+  const older = getSystemUpdateAttention({ ...base, currentMain: '1'.repeat(40) }, acceptedOnly);
+  assert.equal(older.incomplete, true);
+  assert.deepEqual(older.items.slice(0, 3).map(item => item.href), ['#request-6', '#request-7', '#request-8']);
+});
+
+test('GitHub read credential is isolated to the exact HTTPS repository and only safe read methods', async () => {
+  const calls = [];
+  const fake = async (input, init) => {
+    calls.push({ url: String(input), headers: new Headers(init?.headers), method: init?.method ?? 'GET', redirect: init?.redirect });
+    return Response.json({ ok: true });
+  };
+  const token = 'fixture-repository-credential';
+  const reader = githubSystemUpdateReadFetcher(fake, { DALAYON_SYSTEM_UPDATE_ACTIONS_TOKEN: token });
+  const base = 'https://api.github.com/repos/dalayonwebsite-continuum/company-portfolio';
+  await reader(`${base}/branches/main`);
+  await reader(new URL(`${base}/actions/runs/42/attempts/1`), { method: 'HEAD' });
+  const destinations = [
+    `${base}-untrusted/branches/main`, 'https://api.github.com/repos/other/company-portfolio/actions/runs',
+    `http://api.github.com/repos/dalayonwebsite-continuum/company-portfolio/branches/main`,
+    `https://api.github.com.evil.invalid/repos/dalayonwebsite-continuum/company-portfolio/branches/main`,
+    'https://registry.npmjs.org/tinacms/latest', `${base}/%2e%2e%2fother/branches/main`,
+    'https://user@api.github.com/repos/dalayonwebsite-continuum/company-portfolio/branches/main',
+  ];
+  for (const destination of destinations) await reader(destination, { headers: { Authorization: `Bearer ${token}` } });
+  await reader(`${base}/actions/runs`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+  for (const call of calls.slice(0, 2)) {
+    assert.equal(call.headers.get('authorization'), `Bearer ${token}`);
+    assert.equal(call.headers.get('x-github-api-version'), '2022-11-28');
+    assert.equal(call.redirect, 'error');
+  }
+  for (const call of calls.slice(2)) assert.equal(call.headers.get('authorization'), null);
+  const credentialFree = githubSystemUpdateReadFetcher(fake, {});
+  await credentialFree(`${base}/branches/main`);
+  assert.equal(calls.at(-1).headers.get('authorization'), null);
+});
+
+test('restricted exact repo reads retry publicly without carrying credentials or permitting redirects', async () => {
+  const path = 'https://api.github.com/repos/dalayonwebsite-continuum/company-portfolio/commits/main/check-runs';
+  for (const restricted of [401, 403, 404, 429]) {
+    const calls = [];
+    const fake = async (input, init) => {
+      calls.push({ input, auth: new Headers(init?.headers).get('authorization'), redirect: init?.redirect });
+      return calls.length === 1 ? new Response(null, { status: restricted }) : Response.json({ ok: true });
+    };
+    const reader = githubSystemUpdateReadFetcher(fake, { DALAYON_SYSTEM_UPDATE_ACTIONS_TOKEN: 'test-token' });
+    const response = await reader(path);
+    assert.equal(calls[0].auth, 'Bearer test-token');
+    if (restricted === 429) {
+      assert.equal(response.status, 429);
+      assert.equal(calls.length, 1);
+    } else {
+      assert.equal(response.status, 200);
+      assert.deepEqual(calls[1], { input: path, auth: null, redirect: 'error' });
+    }
+  }
 });
 
 function rawAudit(passed = false) {
@@ -87,10 +175,49 @@ test('security data requires an exact trusted GitHub check and immutable matchin
   assert.equal(audit.findings[0].severity, 'critical');
   assert.equal(audit.sha, sha);
   assert.deepEqual(audit, await loadSystemUpdateSecurityAudit(undefined, auditFetcher()));
+  assert.deepEqual(audit, await loadSystemUpdateSecurityAudit(sha, auditFetcher({ path: '.github/workflows/security-advisory-monitor.yml@refs/heads/main' })));
   for (const options of [{ app: 'unknown-app' }, { checkSha: 'b'.repeat(40) }, { runSha: 'b'.repeat(40) }, { runEvent: 'pull_request' }, { path: '.github/workflows/other.yml' }, { stale: true }]) {
     assert.equal((await loadSystemUpdateSecurityAudit(sha, auditFetcher(options))).state, 'unverified');
   }
   assert.equal((await loadSystemUpdateSecurityAudit(sha, async () => new Response(null, { status: 404 }))).state, 'unverified');
+});
+
+test('the default audit loader attaches the configured server credential and retries unverified cache entries after thirty seconds', async () => {
+  const previousFetch = globalThis.fetch;
+  const previousToken = process.env.DALAYON_SYSTEM_UPDATE_ACTIONS_TOKEN;
+  const originalNow = Date.now;
+  const calls = [];
+  const transientSha = '9'.repeat(40);
+  let clock = originalNow();
+  try {
+    process.env.DALAYON_SYSTEM_UPDATE_ACTIONS_TOKEN = 'fixture-audit-token';
+    globalThis.fetch = async (input, init) => {
+      calls.push({ url: String(input), auth: new Headers(init?.headers).get('authorization') });
+      if (String(input).includes(transientSha)) return new Response(null, { status: 404 });
+      return auditFetcher()(input);
+    };
+    const actual = await loadSystemUpdateSecurityAudit(sha);
+    assert.equal(actual.state, 'blocked');
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every(call => call.auth === 'Bearer fixture-audit-token'));
+    Date.now = () => clock;
+    assert.equal((await loadSystemUpdateSecurityAudit(transientSha)).state, 'unverified');
+    const afterFirst = calls.length;
+    assert.equal(afterFirst, 4);
+    assert.deepEqual(calls.slice(2).map(call => call.auth), ['Bearer fixture-audit-token', null]);
+    clock += 10_000;
+    await loadSystemUpdateSecurityAudit(transientSha);
+    assert.equal(calls.length, afterFirst);
+    clock += 21_000;
+    await loadSystemUpdateSecurityAudit(transientSha);
+    assert.equal(calls.length, afterFirst + 2);
+    assert.ok(calls.every(call => call.url.startsWith('https://api.github.com/repos/dalayonwebsite-continuum/company-portfolio/')));
+  } finally {
+    globalThis.fetch = previousFetch;
+    Date.now = originalNow;
+    if (previousToken === undefined) delete process.env.DALAYON_SYSTEM_UPDATE_ACTIONS_TOKEN;
+    else process.env.DALAYON_SYSTEM_UPDATE_ACTIONS_TOKEN = previousToken;
+  }
 });
 
 function fixture() {

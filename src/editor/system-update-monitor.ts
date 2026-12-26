@@ -11,6 +11,7 @@ import {
 } from '../lib/system-update-monitor';
 import { publishedProduction, sendOwnerNotification, type OwnerNotificationOutcome } from '../../netlify/lib/owner-notification.mjs';
 import { contactReplySettings } from './contact-reply-settings';
+import { githubSystemUpdateReadFetcher } from './system-update-read';
 import type { SystemUpdateStatus } from './system-updates';
 
 const github = `https://github.com/${systemUpdateRepository}`;
@@ -51,14 +52,16 @@ const reportSchema = z.strictObject({
 
 /** Read an exact trusted main-only GitHub Actions check without trusting unscoped artifacts or secrets. */
 async function readSecurityAudit(requestedSha?: string, fetcher: typeof fetch = fetch): Promise<SecurityAuditStatus> {
+  const authenticatedFetch = githubSystemUpdateReadFetcher(fetcher);
+  const read = (url: string) => readSystemUpdateJson(url, authenticatedFetch);
   let sha = gitCommit(requestedSha);
   if (!sha && requestedSha === undefined) {
-    const main = await readSystemUpdateJson(`${githubApi}/branches/main`, fetcher);
+    const main = await read(`${githubApi}/branches/main`);
     if (main.state === 'ok' && object(main.data).name === 'main') sha = gitCommit(object(object(main.data).commit).sha);
   }
   const unavailable: SecurityAuditStatus = { state: 'unverified', ...(sha ? { sha } : {}) };
   if (!sha) return unavailable;
-  const checks = await readSystemUpdateJson(`${githubApi}/commits/${sha}/check-runs?check_name=${encodeURIComponent(systemSecurityCheckName)}&filter=latest&per_page=100`, fetcher);
+  const checks = await read(`${githubApi}/commits/${sha}/check-runs?check_name=${encodeURIComponent(systemSecurityCheckName)}&filter=latest&per_page=100`);
   if (checks.state !== 'ok' || !Array.isArray(object(checks.data).check_runs)) return unavailable;
   const candidates = (object(checks.data).check_runs as unknown[]).map(object).filter(check => check.name === systemSecurityCheckName &&
     object(check.app).slug === 'github-actions' && gitCommit(check.head_sha) === sha && check.status === 'completed');
@@ -79,11 +82,11 @@ async function readSecurityAudit(requestedSha?: string, fetcher: typeof fetch = 
   if (report.runId !== id || report.runAttempt !== attempt || report.sha !== sha || Date.parse(report.checkedAt) > Date.now() + 300_000 ||
     (report.state === 'passed' && latest.conclusion !== 'success') || (report.state === 'blocked' && latest.conclusion !== 'failure') ||
     (report.state === 'unverified' && latest.conclusion !== 'neutral')) return unavailable;
-  const result = await readSystemUpdateJson(`${githubApi}/actions/runs/${id}/attempts/${attempt}`, fetcher);
+  const result = await read(`${githubApi}/actions/runs/${id}/attempts/${attempt}`);
   if (result.state !== 'ok') return unavailable;
   const run = object(result.data);
   if (run.id !== id || run.run_attempt !== attempt || run.head_branch !== 'main' || gitCommit(run.head_sha) !== sha ||
-    run.name !== 'Security Advisory Monitor' || run.path !== workflowPath || run.status !== 'completed' ||
+    run.name !== 'Security Advisory Monitor' || ![workflowPath, workflowPath + '@refs/heads/main', workflowPath + '@main', `${workflowPath}@${sha}`].includes(String(run.path)) || run.status !== 'completed' ||
     object(run.head_repository).full_name !== systemUpdateRepository || object(run.repository).full_name !== systemUpdateRepository ||
     !['push', 'schedule', 'workflow_dispatch'].includes(String(run.event)) ||
     (report.state === 'passed' && run.conclusion !== 'success') || (report.state !== 'passed' && run.conclusion !== 'failure')) return unavailable;
@@ -114,7 +117,11 @@ export function loadSystemUpdateSecurityAudit(requestedSha?: string, fetcher: ty
   if (cached && cached.expiresAt > Date.now()) return cached.value;
   if (securityCache.size >= 8) securityCache.delete(securityCache.keys().next().value!);
   const value = readSecurityAudit(requestedSha, fetcher);
-  securityCache.set(cacheKey, { expiresAt: Date.now() + 5 * 60_000, value });
+  const entry = { expiresAt: Date.now() + 5 * 60_000, value };
+  securityCache.set(cacheKey, entry);
+  void value.then(result => {
+    if (result.state === 'unverified' && securityCache.get(cacheKey) === entry) entry.expiresAt = Date.now() + 30_000;
+  }, () => { if (securityCache.get(cacheKey) === entry) securityCache.delete(cacheKey); });
   return value;
 }
 
