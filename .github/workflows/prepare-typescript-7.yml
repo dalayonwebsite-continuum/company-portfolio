@@ -1,0 +1,46 @@
+name: Prepare TypeScript 7 migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_typescript_version:
+        description: Exact official stable 7.x.y version shown in System Updates
+        required: true
+        type: string
+      confirm_preparation:
+        description: I approve preparing a separate review branch if upstream evidence permits
+        required: true
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: prepare-typescript-7
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Verify toolchain evidence and prepare review branch if eligible
+    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: read
+    steps:
+      - name: Check out immutable trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Verify release and create only the guarded review branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_TYPESCRIPT_VERSION: ${{ inputs.expected_typescript_version }}
+          CONFIRM_PREPARATION: ${{ inputs.confirm_preparation }}
+        run: node --input-type=module -e "import { runPrepare } from './scripts/prepare-typescript-7.mjs'; await runPrepare();"

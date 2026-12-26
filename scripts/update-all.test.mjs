@@ -196,9 +196,11 @@ test('preparation builds the exact combined candidate, excludes majors and prote
   f.addPr(3, '2.0.0', '2.0.0');
   f.addPr(4, '1.0.0', '2.0.0', { branch: 'dependabot/github_actions/checkout' });
   f.addPr(5, '1.0.0', '2.0.0', { branch: 'cms-migration/v4-4.0.0', user: { login: 'human', type: 'User' } });
+  f.addPr(6, '1.0.0', '2.0.0', { branch: 'cms-migration/typescript-7-7.1.2-' + main, user: { login: 'human', type: 'User' } });
   const result = await prepareBatch(f.api, policy, f.env);
   assert.deepEqual(result.report.included.map(item => item.number), [1, 2]);
-  assert.deepEqual(result.report.excluded.map(item => item.number), [3, 4, 5]);
+  assert.deepEqual(result.report.excluded.map(item => item.number), [3, 4, 5, 6]);
+  assert.match(result.report.excluded.at(-1).reason, /TypeScript major migration/);
   assert.deepEqual(result.report.blocked, []);
   const report = readBatchReport(f.commits.get(result.sha));
   assert.deepEqual(report, result.report);

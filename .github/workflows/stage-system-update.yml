@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       pull_request_number:
-        description: Open Dependabot or reviewed TinaCMS v4 migration pull request number
+        description: Open Dependabot or reviewed TinaCMS v4 or TypeScript 7 migration pull request number
         required: true
         type: string
       expected_head_sha:
@@ -17,15 +17,16 @@ on:
         default: false
         type: boolean
       candidate_type:
-        description: Select the separate migration path for a reviewed TinaCMS v4 candidate
+        description: Select the separate migration path for a reviewed major candidate
         required: true
         default: dependabot
         type: choice
         options:
           - dependabot
           - tinacms-v4
+          - typescript-7
       reviewed_migration:
-        description: I reviewed the complete v4 migration changes and custom feature QA (required for v4)
+        description: I reviewed the complete major migration changes and custom feature QA (required for both migrations)
         required: false
         default: false
         type: boolean
@@ -39,6 +40,10 @@ on:
           - '@tinacms/tinacms'
       expected_v4_version:
         description: Exact official stable 4.x.y version pinned and tested in the v4 migration (required for v4)
+        required: false
+        type: string
+      expected_typescript_version:
+        description: Exact stable TypeScript 7.x.y version pinned in the reviewed migration (required for TypeScript 7)
         required: false
         type: string
 
@@ -58,7 +63,17 @@ jobs:
       contents: write
       pull-requests: read
       actions: write
+      issues: read
     steps:
+      - name: Check out immutable trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
       - name: Load and execute the trusted main-branch policy
         env:
           GH_TOKEN: ${{ github.token }}
@@ -69,27 +84,5 @@ jobs:
           REVIEWED_MIGRATION: ${{ inputs.reviewed_migration }}
           V4_CORE_PACKAGE: ${{ inputs.v4_core_package }}
           EXPECTED_V4_VERSION: ${{ inputs.expected_v4_version }}
-        run: |
-          node --input-type=module <<'NODE'
-          // Retrieve executable policy only from the immutable main commit
-          // that owns this workflow. Proposed code is never checked out.
-          const sha = process.env.GITHUB_SHA;
-          if (process.env.GITHUB_REF !== 'refs/heads/main' ||
-              process.env.GITHUB_REPOSITORY !== 'dalayonwebsite-continuum/company-portfolio' ||
-              !/^[a-f0-9]{40}$/.test(sha ?? '')) throw new Error('Dispatch from DALAYON main only.');
-          const url = 'https://api.github.com/repos/dalayonwebsite-continuum/company-portfolio/contents/scripts/stage-system-update.mjs?ref=' + sha;
-          const response = await fetch(url, {
-            headers: {
-              Authorization: 'Bearer ' + process.env.GH_TOKEN,
-              Accept: 'application/vnd.github.raw+json',
-              'X-GitHub-Api-Version': '2022-11-28',
-            },
-            redirect: 'error',
-            signal: AbortSignal.timeout(30000),
-          });
-          if (!response.ok) throw new Error('Unable to retrieve trusted staging policy: HTTP ' + response.status);
-          const policy = await response.text();
-          if (!policy.length || policy.length > 100000) throw new Error('Invalid trusted staging policy response.');
-          const { runStage } = await import('data:text/javascript;base64,' + Buffer.from(policy).toString('base64'));
-          await runStage();
-          NODE
+          EXPECTED_TYPESCRIPT_VERSION: ${{ inputs.expected_typescript_version }}
+        run: node --input-type=module -e "import { runStage } from './scripts/stage-system-update.mjs'; await runStage();"

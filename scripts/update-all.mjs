@@ -171,7 +171,8 @@ async function verifyAdmins(api, inputs) {
 }
 
 function isUpdateRequest(pr) {
-  return pr?.user?.login === 'dependabot[bot]' || pr?.head?.ref?.startsWith('cms-migration/v4');
+  return pr?.user?.login === 'dependabot[bot]' || pr?.head?.ref?.startsWith('cms-migration/v4') ||
+    pr?.head?.ref?.startsWith('cms-migration/typescript-7-');
 }
 
 async function readOpenRequests(api) {
@@ -200,6 +201,7 @@ function reportEntry(pr) {
 
 function priorExclusion(pr) {
   if (pr.head.ref.startsWith('cms-migration/v4')) return 'TinaCMS major migration uses its separately reviewed workflow.';
+  if (pr.head.ref.startsWith('cms-migration/typescript-7-')) return 'TypeScript major migration uses its separately reviewed workflow.';
   if (pr.head.ref.startsWith('dependabot/github_actions/')) return 'GitHub Actions workflow changes require individual review.';
   return undefined;
 }

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   readStageInputs, selectLatestQaRun, stageUpdate, verifyComparison, verifyManifest, verifyPullRequest, verifyQaJobs,
   verifyMigrationLock, verifyMigrationManifest, verifyOfficialV4Release, verifyRoutineCoreUpdate, stageApprovalReceipt,
+  verifyTypeScriptMigrationConfig, verifyTypeScriptMigrationLock, verifyTypeScriptMigrationManifest, verifyOfficialTypeScript7Release,
 } from './stage-system-update.mjs';
 
 const repository = 'dalayonwebsite-continuum/company-portfolio';
@@ -21,6 +22,13 @@ const migrationBranch = 'cms-migration/v4-4.0.0';
 const v4 = { reviewed: true, packageName: '@tinacms/tinacms', version: '4.0.0' };
 const migrationInputs = { ...inputs, migration: v4 };
 const integrity = 'sha512-' + 'A'.repeat(86) + '==';
+const typescriptVersion = '7.1.2';
+const typescriptMigration = { kind: 'typescript-7', reviewed: true, version: typescriptVersion };
+const typescriptBranch = 'cms-migration/typescript-7-' + typescriptVersion + '-' + main;
+const preparationSha = '3'.repeat(40);
+const preparationRun = 400;
+const baseConfig = { extends: 'astro/tsconfigs/strict', include: ['.astro/types.d.ts', '**/*'], exclude: ['dist'] };
+const mapperConfig = { ...baseConfig, contentMappers: [{ package: '@astrojs/ts-content-mapper', extensions: ['.astro'] }] };
 
 function pullRequest() {
   return {
@@ -108,6 +116,40 @@ function registryRelease(overrides = {}) {
   return { fetcher, queries };
 }
 
+function typeScriptManifest() {
+  return { ...manifest(), dependencies: { astro: '^7.5.3' }, devDependencies: { ...manifest().devDependencies,
+    typescript: '^6.0.3', '@astrojs/check': '^0.9.12', '@astrojs/netlify': '^8.3.0' } };
+}
+
+function typeScriptProposed(mapper = false) {
+  const previous = typeScriptManifest();
+  const proposed = { ...previous, devDependencies: { ...previous.devDependencies, typescript: typescriptVersion } };
+  if (mapper) {
+    delete proposed.devDependencies['@astrojs/check'];
+    proposed.devDependencies['@astrojs/ts-content-mapper'] = '0.2.1';
+  } else proposed.devDependencies['@astrojs/check'] = '^0.10.0';
+  return proposed;
+}
+
+function typeScriptRegistryRelease(overrides = {}) {
+  const release = { name: 'typescript', version: typescriptVersion, dist: { tarball: tarball('typescript', typescriptVersion), integrity }, ...overrides };
+  return async (url, options) => {
+    assert.equal(url, 'https://registry.npmjs.org/typescript/latest');
+    assert.equal(options.redirect, 'error');
+    return new Response(JSON.stringify(release), { status: 200 });
+  };
+}
+
+function typeScriptOptions(overrides = {}) {
+  const options = { ...overrides };
+  const mapper = options.mapper !== false;
+  const files = [...comparison().files, ...(mapper ? [{ filename: 'tsconfig.json', status: 'modified' }] : [])];
+  return { previousManifest: typeScriptManifest(), manifest: typeScriptProposed(mapper),
+    pr: { ...pullRequest(), changed_files: files.length, user: { type: 'User', login: 'owner' }, head: { ...pullRequest().head, ref: typescriptBranch } },
+    comparison: { ...comparison(), ahead_by: 2, total_commits: 2, commits: [{ sha: preparationSha }, { sha: candidate }], files },
+    config: mapper ? mapperConfig : baseConfig, typeScriptMigration: true, ...options };
+}
+
 function mockRepository(options = {}) {
   let stageBranch = Object.hasOwn(options, 'previousStage') ? options.previousStage : previousStage;
   let mainReads = 0;
@@ -135,6 +177,11 @@ function mockRepository(options = {}) {
     if (path.startsWith('/compare/')) return compare;
     if (path === '/git/commits/' + candidate) return { sha: candidate, tree: { sha: candidateTree } };
     if (path === '/git/commits/' + main) return { sha: main, tree: { sha: mainTree } };
+    if (path === '/git/commits/' + preparationSha) return { sha: preparationSha, tree: { sha: options.badPrepTree ? other : mainTree },
+      parents: [{ sha: options.badPrepParent ? other : main }], message: 'Prepare TypeScript 7 migration review\n\nDALAYON_TYPESCRIPT7_PREPARATION_V1: ' + JSON.stringify({
+        mainSha: main, version: typescriptVersion, tarball: tarball('typescript', typescriptVersion), integrity, observationRevision: 'f'.repeat(64), runId: preparationRun, runAttempt: 1,
+        ...options.preparationReceipt,
+      }) };
     if (path === '/git/commits/' + previousStage) return {
       sha: previousStage,
       tree: { sha: options.previousStageMatches ? candidateTree : other },
@@ -162,6 +209,12 @@ function mockRepository(options = {}) {
     if (path === '/contents/package.json?ref=' + candidate) return JSON.stringify(after);
     if (path === '/contents/package-lock.json?ref=' + main) return JSON.stringify(options.previousLock ?? lockfile(before));
     if (path === '/contents/package-lock.json?ref=' + candidate) return JSON.stringify(options.lock ?? lockfile(after));
+    if (path === '/contents/tsconfig.json?ref=' + main) return JSON.stringify(baseConfig);
+    if (path === '/contents/tsconfig.json?ref=' + candidate) return JSON.stringify(options.config ?? baseConfig);
+    if (path === '/actions/workflows/prepare-typescript-7.yml') return { id: 123, name: 'Prepare TypeScript 7 migration', path: '.github/workflows/prepare-typescript-7.yml' };
+    if (path === '/actions/runs/' + preparationRun + '/attempts/1') return { id: preparationRun, run_attempt: 1, workflow_id: 123,
+      name: 'Prepare TypeScript 7 migration', event: 'workflow_dispatch', head_branch: 'main', head_sha: main,
+      head_repository: { full_name: repository }, status: 'completed', conclusion: options.preparationFailed ? 'failure' : 'success' };
     if (path === '/actions/workflows/system-updates.yml') return {
       id: workflowId, name: 'System Updates QA', path: '.github/workflows/system-updates.yml',
     };
@@ -213,6 +266,66 @@ test('accepts only explicit main-branch dispatches with an exact candidate SHA',
   assert.throws(() => readStageInputs({ ...dispatchEnvironment(), GITHUB_EVENT_NAME: 'pull_request' }), /main only/);
   assert.throws(() => readStageInputs({ ...dispatchEnvironment(), EXPECTED_HEAD_SHA: 'abc' }), /40-character/);
   assert.throws(() => readStageInputs({ ...dispatchEnvironment(), UPDATE_PR: '17&force=true' }), /positive/);
+});
+
+test('TypeScript 7 staging requires separate owner review of the exact prepared branch and target', () => {
+  const env = { ...dispatchEnvironment(), CANDIDATE_TYPE: 'typescript-7', EXPECTED_TYPESCRIPT_VERSION: typescriptVersion, REVIEWED_MIGRATION: 'true' };
+  assert.deepEqual(readStageInputs(env).migration, typescriptMigration);
+  assert.throws(() => readStageInputs({ ...env, REVIEWED_MIGRATION: 'false' }), /Explicit review/);
+  assert.throws(() => readStageInputs({ ...env, EXPECTED_TYPESCRIPT_VERSION: '7.1.2-next' }), /exact stable/);
+  const candidateInputs = { ...inputs, migration: typescriptMigration };
+  verifyPullRequest(typeScriptOptions().pr, candidateInputs, main);
+  for (const ref of [migrationBranch, 'cms-migration/typescript-7-' + typescriptVersion + '-' + other]) {
+    const pr = typeScriptOptions().pr;
+    assert.throws(() => verifyPullRequest({ ...pr, head: { ...pr.head, ref } }, candidateInputs, main), /prepared branch/);
+  }
+  assert.throws(() => verifyPullRequest(pullRequest(), candidateInputs, main), /human-authored/);
+});
+
+test('coordinated TypeScript migration permits only official diagnostics and preserves protected files and scope', async () => {
+  const previous = typeScriptManifest();
+  const proposed = typeScriptProposed(true);
+  const official = await verifyOfficialTypeScript7Release(typescriptMigration, typeScriptRegistryRelease());
+  verifyTypeScriptMigrationManifest(previous, proposed, typescriptMigration);
+  verifyTypeScriptMigrationConfig(baseConfig, mapperConfig, proposed);
+  verifyTypeScriptMigrationLock(lockfile(previous), proposed, lockfile(proposed), typescriptMigration, official);
+  verifyTypeScriptMigrationConfig(baseConfig, baseConfig, typeScriptProposed(false));
+  assert.throws(() => verifyRoutineCoreUpdate(lockfile(previous), lockfile(proposed), previous, proposed), /TypeScript major migration/);
+  for (const modified of [{ ...proposed, scripts: { build: 'true' } }, { ...proposed, overrides: { 'ts-api-utils': '2.5.0' } },
+    { ...proposed, devDependencies: { ...proposed.devDependencies, typescript: '^7.1.2' } },
+    { ...proposed, devDependencies: { ...proposed.devDependencies, tinacms: '3.15.5' } },
+    { ...proposed, devDependencies: { ...proposed.devDependencies, '@astrojs/ts-content-mapper': '^0.2.1' } }]) {
+    assert.throws(() => verifyTypeScriptMigrationManifest(previous, modified, typescriptMigration));
+  }
+  assert.throws(() => verifyTypeScriptMigrationConfig(baseConfig, { ...mapperConfig, exclude: ['src'] }, proposed), /diagnostic coverage/);
+  const { pr, comparison: compared } = typeScriptOptions();
+  assert.equal(verifyComparison(compared, pr, main, false, 'typescript-7').length, 3);
+  for (const path of ['scripts/qa-update.mjs', '.github/workflows/system-updates.yml', 'src/editor/SystemUpdatesApp.astro']) {
+    const files = [...compared.files.slice(0, 2), { filename: path, status: 'modified' }];
+    assert.throws(() => verifyComparison({ ...compared, files }, pr, main, false, 'typescript-7'), /protected files/);
+  }
+});
+
+test('an exact prepared TypeScript migration passes protected staging and receives fresh QA only after all review guards', async () => {
+  const candidateInputs = { ...inputs, migration: typescriptMigration };
+  const api = mockRepository(typeScriptOptions());
+  const observe = async () => ({ target: typescriptVersion, state: 'review', prepareAllowed: true });
+  const result = await stageUpdate(api, candidateInputs, typeScriptRegistryRelease(), observe);
+  assert.equal(result.stagedSha, staged);
+  assert.match(writes(api)[0].body.message, /Stage TypeScript 7 Migration PR/);
+  assert.match(writes(api)[0].body.message, /"kind":"typescript-7"/);
+  assert.match(writes(api)[0].body.message, /"typescriptVersion":"7.1.2"/);
+  assert.deepEqual(writes(api).at(-1).body, { ref: 'cms-updates', inputs: { expected_head_sha: staged } });
+  for (const options of [{ permission: 'write' }, { preparationFailed: true }, { badPrepTree: true }, { badPrepParent: true },
+    { preparationReceipt: { version: '7.0.3' } }, { config: { ...mapperConfig, exclude: ['src'] } }, { mainAdvances: true },
+    { runs: [qaRun({ head_branch: typescriptBranch, conclusion: 'failure' })] }, { packageMode: '120000' }]) {
+    const bad = mockRepository(typeScriptOptions(options));
+    await assert.rejects(stageUpdate(bad, candidateInputs, typeScriptRegistryRelease(), observe), undefined, JSON.stringify(options));
+    assert.ok(writes(bad).every(call => call.path !== '/git/refs/heads/cms-updates' && call.path !== '/git/refs'), JSON.stringify(options));
+  }
+  const waiting = mockRepository(typeScriptOptions());
+  await assert.rejects(stageUpdate(waiting, candidateInputs, typeScriptRegistryRelease(), async () => ({ target: typescriptVersion, state: 'waiting', prepareAllowed: false })), /upstream TypeScript compatibility/);
+  assert.deepEqual(writes(waiting), []);
 });
 
 test('requires an open, same-repository Dependabot PR with the reviewed head', () => {

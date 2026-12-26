@@ -175,9 +175,12 @@ async function verifyStage(api, policy, inputs) {
   requireCondition(await readRef(api, stageBranch) === inputs.selectedSha, 'Private staging changed after review.');
   const staged = await readCommit(api, inputs.selectedSha);
   const approval = receipt(staged, policy.stageApprovalMarker);
-  requireCondition(['combined', 'routine', 'tinacms-v4'].includes(approval?.kind) && approval.mainSha === inputs.workflowSha &&
+  requireCondition(['combined', 'routine', 'tinacms-v4', 'typescript-7'].includes(approval?.kind) && approval.mainSha === inputs.workflowSha &&
     isSha(approval.candidateSha) && staged.parents.some(parent => parent.sha === approval.candidateSha),
   'This staging approval is stale or incomplete. Refresh and approve current main in private staging.');
+  if (approval.kind === 'typescript-7') requireCondition(typeof approval.typescriptVersion === 'string' &&
+    /^7\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/.test(approval.typescriptVersion),
+    'The exact reviewed TypeScript compiler version is missing from the staging approval.');
   const workflow = approval.kind === 'combined' ? ['approve-update-all.yml', 'Update All - Approve'] :
     ['stage-system-update.yml', 'Stage System Update'];
   await verifyWorkflowReceipt(api, approval, ...workflow);
@@ -195,7 +198,7 @@ async function verifyStage(api, policy, inputs) {
     [file.filename, ...(file.previous_filename ? [file.previous_filename] : [])]))].sort();
   requireCondition(isDeepStrictEqual(paths, comparedPaths), 'Candidate tree changes differ from the reviewed file list.');
   policy.verifyComparison(comparison, { changed_files: comparison.files.length }, inputs.workflowSha,
-    approval.reviewedTinaLock === true, approval.kind === 'tinacms-v4');
+    approval.reviewedTinaLock === true, approval.kind === 'typescript-7' ? 'typescript-7' : approval.kind === 'tinacms-v4');
   if (approval.kind === 'combined') requireCondition(paths.every(path => ['package.json', 'package-lock.json'].includes(path)),
     'Combined release changed files outside the approved dependencies.');
   const qa = await readExactQa(api, policy, stageBranch, staged.sha);
@@ -240,6 +243,7 @@ export async function prepareRelease(api, policy, inputs) {
   requireCondition(isDeepStrictEqual(planned, latest), 'Private staging or its approval/QA evidence changed during preparation.');
   const record = { mainSha: inputs.workflowSha, stagingSha: latest.staged.sha,
     candidateSha: latest.approval.candidateSha, kind: latest.approval.kind,
+    ...(latest.approval.kind === 'typescript-7' ? { typescriptVersion: latest.approval.typescriptVersion } : {}),
     stageApprovalRun: latest.approval.runId, stageApprovalAttempt: latest.approval.runAttempt,
     stageQaRun: latest.qa.id, stageQaAttempt: latest.qa.attempt, deployment: latest.deployment,
     runId: inputs.runId, runAttempt: inputs.runAttempt };

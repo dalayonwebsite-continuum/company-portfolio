@@ -23,11 +23,38 @@ export const systemUpdatePackages = [
   { name: '@tinacms/search', kind: 'Transitive' },
 ] as const;
 
+/** Stable release and lockfile evidence for the compiler migration. */
+export const typescriptMigrationPackages = [
+  { name: 'typescript', group: 'Compiler' },
+  { name: 'astro', group: 'Astro' },
+  { name: '@astrojs/check', group: 'Astro' },
+  { name: '@astrojs/ts-content-mapper', group: 'Astro', experimental: true },
+  { name: '@astrojs/language-server', group: 'Astro' },
+  { name: '@volar/typescript', group: 'Astro' },
+  { name: '@volar/language-core', group: 'Astro' },
+  { name: '@volar/language-service', group: 'Astro' },
+  { name: 'volar-service-typescript', group: 'Astro' },
+  { name: '@astrojs/netlify', group: 'Netlify' },
+  { name: '@netlify/vite-plugin', group: 'Netlify' },
+  { name: '@netlify/dev', group: 'Netlify' },
+  { name: '@netlify/functions-dev', group: 'Netlify' },
+  { name: '@netlify/zip-it-and-ship-it', group: 'Netlify' },
+  { name: 'precinct', group: 'Netlify' },
+  { name: '@typescript-eslint/typescript-estree', group: 'Netlify' },
+  { name: 'ts-api-utils', group: 'Netlify' },
+] as const;
+
+export type TypeScriptToolchainLock = {
+  rootTypeScript?: string;
+  packages: Record<string, { version: string; peer?: string }[]>;
+};
+
 export type SystemUpdateBuild = {
   versions: Record<string, string[]>;
   coreVersions?: Record<string, string[]>;
   zodVersions: string[];
   compiler?: { typescript: string; checkerVersion: string; checkerSpec: string; checkerPeer: string };
+  typescriptToolchain?: TypeScriptToolchainLock;
   branch?: string;
   commit?: string;
   context?: string;
@@ -58,6 +85,16 @@ export function systemUpdateBuildFromLock(lock: unknown, context: { branch?: str
   const checkerVersion = stableVersion(checker?.version);
   const checkerSpec = root?.devDependencies?.['@astrojs/check'];
   const checkerPeer = checker?.peerDependencies?.typescript;
+  const toolchain = Object.fromEntries(typescriptMigrationPackages.map(({ name }) => {
+    const installed = Object.entries(packages).flatMap(([path, data]) => {
+      if (path !== `node_modules/${name}` && !path.endsWith(`/node_modules/${name}`)) return [];
+      const version = data?.version;
+      if (typeof version !== 'string' || !/^[\w.+-]{1,80}$/.test(version)) return [];
+      const peer = data.peerDependencies?.typescript;
+      return [{ version, ...(typeof peer === 'string' && peer.length <= 150 ? { peer } : {}) }];
+    }).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    return [name, [...new Map(installed.map(entry => [JSON.stringify(entry), entry])).values()]];
+  }));
   function versionsOf(name: string) {
     const versions = Object.entries(packages).flatMap(([path, data]) => {
       if (path !== `node_modules/${name}` && !path.endsWith(`/node_modules/${name}`)) return [];
@@ -77,6 +114,7 @@ export function systemUpdateBuildFromLock(lock: unknown, context: { branch?: str
     zodVersions: versionsOf('zod'),
     ...(typescript && checkerVersion && typeof checkerSpec === 'string' && checkerSpec.length <= 150 &&
       typeof checkerPeer === 'string' && checkerPeer.length <= 150 ? { compiler: { typescript, checkerVersion, checkerSpec, checkerPeer } } : {}),
+    ...(typescript ? { typescriptToolchain: { rootTypeScript: typescript, packages: toolchain } } : {}),
     branch: context.branch && /^[\w./-]{1,150}$/.test(context.branch) ? context.branch : undefined,
     commit: gitCommit(context.commit),
     context: context.context && /^[\w-]{1,50}$/.test(context.context) ? context.context : undefined,

@@ -5,6 +5,7 @@ import {
 } from '../lib/system-updates';
 import { Buffer } from 'node:buffer';
 import { githubSystemUpdateReadFetcher } from './system-update-read';
+import { isTypeScript7Version, loadTypeScriptMigrationStatus, type TypeScriptMigrationStatus } from '../lib/typescript-migration';
 import {
   evaluateTinaV4ReleaseStatus, isTinaV4Stable, readSystemUpdateJson, tinaV4CorePackages, tinaV4RegistryUrl,
   type V4RegistryResult, type V4ReleaseStatus, type V4Release,
@@ -118,7 +119,7 @@ function qaStatus(runs: JsonResult, sha: string, branch: string, pull?: { number
 export type UpdateRequest = {
   number: number; title: string; state: 'open' | 'closed' | 'merged' | 'applied'; url: string;
   sha: string; branch: string; stageEligible: boolean; updatedAt?: string; qa?: QaStatus;
-  candidateType?: 'tinacms-v4';
+  candidateType?: 'tinacms-v4' | 'typescript-7';
   migrationEligible?: boolean;
   migrationRelease?: V4Release;
   migrationReason?: string;
@@ -149,14 +150,18 @@ function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string):
       ? stableVersion(/^Bump typescript from \d+\.\d+\.\d+ to (\d+\.\d+\.\d+)$/i.exec(title)?.[1]) : undefined;
     const stageEligible = npmUpdate && !majorUpdate;
     const reviewReason = actionsUpdate ? 'GitHub Actions workflow change requires separate review.' : majorUpdate ? 'Major dependency update requires separate review.' : undefined;
-    const migration = author.type === 'User' && typeof login === 'string' && /^[\w.-]{1,100}$/.test(login) &&
-      object(object(pull.base).repo).full_name === systemUpdateRepository && object(pull.base).ref === 'main' &&
-      /^cms-migration\/v4(?:[-/][A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*)?$/.test(branch);
-    if (!ownRepository || !(npmUpdate || actionsUpdate || migration || branch === systemUpdateBranch || /^(?:cms-release|cms-recovery)\//.test(branch))) return [];
+    const ownHumanPR = author.type === 'User' && typeof login === 'string' && /^[\w.-]{1,100}$/.test(login) &&
+      object(object(pull.base).repo).full_name === systemUpdateRepository && object(pull.base).ref === 'main';
+    const migration = ownHumanPR && /^cms-migration\/v4(?:[-/][A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*)?$/.test(branch);
+    const compilerBranch = /^cms-migration\/typescript-7-(7\.\d{1,9}\.\d{1,9})-([\da-f]{40})$/.exec(branch);
+    const compilerMigration = ownHumanPR && isTypeScript7Version(compilerBranch?.[1]);
+    if (!ownRepository || !(npmUpdate || actionsUpdate || migration || compilerMigration || branch === systemUpdateBranch || /^(?:cms-release|cms-recovery)\//.test(branch))) return [];
     const state: UpdateRequest['state'] = pull.state === 'open' ? 'open' : date(pull.merged_at) ? 'merged' : 'closed';
     return [{ number, title, state, url: `${github}/pull/${number}`, sha, branch, stageEligible, updatedAt: date(pull.updated_at), reviewReason,
       ...(typescriptTarget ? { typescriptTarget } : {}),
       ...(migration ? { candidateType: 'tinacms-v4' as const, migrationEligible: false,
+        migrationReason: pull.draft !== false ? 'The migration PR must be open and ready for owner review.' : undefined } : {}),
+      ...(compilerMigration ? { candidateType: 'typescript-7' as const, typescriptTarget: compilerBranch![1], migrationEligible: false,
         migrationReason: pull.draft !== false ? 'The migration PR must be open and ready for owner review.' : undefined } : {}),
       qa: state === 'open' ? qaStatus(runs, sha, branch, { number, base: object(pull.base), mainSha }) : undefined }];
   });
@@ -167,10 +172,10 @@ async function verifyCandidateAncestry(requests: UpdateRequest[], mainSha: strin
   if (!mainSha) return requests;
   // Dependabot is limited to ten open requests. Cap extra public API requests,
   // and verify migration PRs using the same current-main ancestry check.
-  const candidates = requests.filter(request => (request.stageEligible || request.candidateType === 'tinacms-v4') && request.qa?.state === 'passed');
+  const candidates = requests.filter(request => (request.stageEligible || request.candidateType) && request.qa?.state === 'passed');
   const checked = new Set(candidates.slice(0, 12).map(request => request.number));
   return Promise.all(requests.map(async request => {
-    if (!(request.stageEligible || request.candidateType === 'tinacms-v4') || request.qa?.state !== 'passed') return request;
+    if (!(request.stageEligible || request.candidateType) || request.qa?.state !== 'passed') return request;
     const result = checked.has(request.number) ? await read(`${githubApi}/compare/${mainSha}...${request.sha}?per_page=1`) : { state: 'unavailable' };
     const comparison = result.state === 'ok' && 'data' in result ? object(result.data) : {};
     const base = gitCommit(object(comparison.base_commit).sha);
@@ -214,30 +219,17 @@ async function readCandidateManifest(request: UpdateRequest, read: Reader) {
   }
 }
 
-// Recognize the stable caret unions declared by the current Astro checker. An
-// unfamiliar npm range is unknown and requires a fresh review, never approval.
-function checkerSupportsTypeScript(range: unknown, target: string): boolean | undefined {
-  if (typeof range !== 'string' || range.length > 150) return undefined;
-  const minimums = range.split('||').map(term => stableVersion(/^\^([1-9]\d{0,8}\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8}))$/.exec(term.trim())?.[1]));
-  if (minimums.some(minimum => !minimum)) return undefined;
-  return minimums.some(minimum => minimum && minimum.split('.')[0] === target.split('.')[0] && compareStableVersions(target, minimum) >= 0);
-}
-
-async function verifyTypeScriptCompatibility(requests: UpdateRequest[], build: SystemUpdateBuild, read: Reader): Promise<UpdateRequest[]> {
-  if (!requests.some(request => request.typescriptTarget)) return requests;
+async function verifyTypeScriptCompatibility(requests: UpdateRequest[], build: SystemUpdateBuild, read: Reader,
+  ecosystem: TypeScriptMigrationStatus | undefined): Promise<UpdateRequest[]> {
   const compiler = build.compiler;
-  const registry = await read(`https://registry.npmjs.org/${encodeURIComponent('@astrojs/check')}/latest`);
-  const latest = registry.state === 'ok' ? object(registry.data) : {};
-  const latestVersion = latest.name === '@astrojs/check' ? stableVersion(latest.version) : undefined;
-  const latestPeer = latestVersion ? object(latest.peerDependencies).typescript : undefined;
   return Promise.all(requests.map(async request => {
     const target = request.typescriptTarget;
-    if (!target) return request;
+    if (!isTypeScript7Version(target) || request.candidateType === 'typescript-7') return request;
     const recheck = 'Review the exact dependency versions and rerun System Updates QA before preparing private staging.';
     const installed = compiler ? `Installed TypeScript ${compiler.typescript}. @astrojs/check ${compiler.checkerVersion} declares TypeScript peer ${compiler.checkerPeer}. ` : '';
     const unknown = (reason: string): UpdateRequest => ({ ...request, stageEligible: false,
       compatibility: { state: 'unknown', reason: installed + reason + ' ' + recheck } });
-    if (!compiler || compareStableVersions(target, compiler.typescript) <= 0) return unknown('The current TypeScript and checker baseline could not be confirmed for this upgrade.');
+    if (!compiler || !ecosystem || compareStableVersions(target, compiler.typescript) <= 0) return unknown('The current TypeScript and checker baseline could not be confirmed for this upgrade.');
 
     const manifest = await readCandidateManifest(request, read);
     if (!manifest) return unknown('The exact candidate manifest could not be verified.');
@@ -249,15 +241,58 @@ async function verifyTypeScriptCompatibility(requests: UpdateRequest[], build: S
       return unknown('The exact candidate compiler or checker declaration differs from the verified baseline.');
     }
 
-    const currentSupport = checkerSupportsTypeScript(compiler.checkerPeer, target);
-    const latestSupport = checkerSupportsTypeScript(latestPeer, target);
-    const latestDescription = latestVersion ? `The latest stable @astrojs/check ${latestVersion}${typeof latestPeer === 'string' && latestPeer.length <= 150 ? ` (TypeScript peer: ${latestPeer})` : ''}` : 'The latest stable Astro checker';
-    const sameChecker = latestVersion === compiler.checkerVersion && latestPeer === compiler.checkerPeer;
-    if (currentSupport === false && latestSupport === false) return { ...request, stageEligible: false,
-      compatibility: { state: 'waiting', reason: `${installed}${sameChecker ? 'This is the latest stable checker.' : `${latestDescription} also excludes TypeScript ${target}.`} TypeScript ${target} awaits a compatible checker release. Full website, TinaCMS and Netlify QA is required before staging.` } };
-    if (currentSupport === true || latestSupport === true) return { ...request, stageEligible: false,
-      compatibility: { state: 'review', reason: `${installed}${currentSupport ? 'The installed Astro checker' : latestDescription} now declares support for TypeScript ${target}. Review the compatible toolchain changes together and rerun the full website, TinaCMS and Netlify checks.` } };
-    return unknown(`${latestDescription} could not be confirmed compatible with TypeScript ${target}.`);
+    const compatibilityState = ecosystem.state === 'installed' ? 'unknown' : ecosystem.state;
+    if (ecosystem.target && ecosystem.target !== target) return { ...request, stageEligible: false,
+      compatibility: { state: compatibilityState, reason: `${installed}This proposal targets ${target}. The current migration monitor checks ${ecosystem.target}. Refresh or prepare a separate latest-version migration candidate. ${ecosystem.guidance}` } };
+    const checker = ecosystem.packages.find(pkg => pkg.name === '@astrojs/check');
+    const sameChecker = checker?.latest === compiler.checkerVersion && checker.peer === compiler.checkerPeer;
+    const latestDescription = checker?.latest ? `Latest stable @astrojs/check ${checker.latest}. ` : '';
+    const reason = ecosystem.state === 'waiting'
+      ? `${installed}${sameChecker ? 'This is the latest stable checker. ' : latestDescription}TypeScript ${target} awaits coordinated toolchain compatibility. ${ecosystem.guidance}`
+      : `${installed}${latestDescription}${ecosystem.guidance}`;
+    return { ...request, stageEligible: false, compatibility: { state: compatibilityState, reason } };
+  }));
+}
+
+async function verifyTypeScriptMigrationCandidates(requests: UpdateRequest[], ecosystem: TypeScriptMigrationStatus | undefined,
+  mainSha: string | undefined, read: Reader): Promise<UpdateRequest[]> {
+  const candidates = requests.filter(request => request.candidateType === 'typescript-7').slice(0, 4);
+  return Promise.all(requests.map(async request => {
+    if (request.candidateType !== 'typescript-7') return request;
+    if (request.migrationReason) return request;
+    const blocked = (migrationReason: string) => ({ ...request, migrationEligible: false, migrationReason });
+    if (!candidates.includes(request) || !mainSha || !request.branch.endsWith(`-${mainSha}`)) return blocked('Prepare the TypeScript 7 migration from the verified current main commit.');
+    if (!ecosystem?.prepareAllowed || ecosystem.target !== request.typescriptTarget) return blocked('Current compatibility evidence does not yet permit this exact TypeScript migration target to proceed.');
+    if (request.qa?.state !== 'passed') return blocked(request.qa?.reason ?? 'The exact migration candidate and current main must pass System Updates QA.');
+    const [manifest, qa, comparisonResult, baseCommit] = await Promise.all([
+      readCandidateManifest(request, read), loadQaSteps(request.qa, read),
+      read(`${githubApi}/compare/${mainSha}...${request.sha}?per_page=100`), readCommit(mainSha, read),
+    ]);
+    if (!qa.steps || !requiredQaSteps.every(name => qa.steps?.some(step => step.name === name && step.state === 'success')) || qa.state !== 'passed') {
+      return blocked('Every required test must pass for the exact migration candidate.');
+    }
+    if (object(manifest?.devDependencies).typescript !== request.typescriptTarget || Object.hasOwn(object(manifest?.dependencies), 'typescript')) {
+      return blocked('The direct TypeScript compiler must be pinned to the exact stable migration version.');
+    }
+    const comparison = comparisonResult.state === 'ok' ? object(comparisonResult.data) : {};
+    const commits = list(comparison.commits).map(object);
+    const prep = commits[0];
+    const prepTree = gitCommit(object(object(prep?.commit).tree).sha);
+    const baseTree = commitTree(baseCommit);
+    const receipt = readReceipt(object(prep?.commit).message, 'DALAYON_TYPESCRIPT7_PREPARATION_V1: ');
+    if (comparison.status !== 'ahead' || comparison.behind_by !== 0 || gitCommit(object(comparison.base_commit).sha) !== mainSha ||
+      gitCommit(object(comparison.merge_base_commit).sha) !== mainSha || comparison.total_commits !== commits.length || commits.length < 2 || commits.length > 100 ||
+      !gitCommit(prep?.sha) || !prepTree || prepTree !== baseTree || list(prep?.parents).length !== 1 || gitCommit(object(list(prep?.parents)[0]).sha) !== mainSha ||
+      receipt.mainSha !== mainSha || receipt.version !== request.typescriptTarget || typeof receipt.observationRevision !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.observationRevision) ||
+      !integer(receipt.runId) || !integer(receipt.runAttempt)) return blocked('The isolated preparation receipt is missing, stale or does not preserve the current main baseline.');
+    const result = await read(`${githubApi}/actions/runs/${receipt.runId}/attempts/${receipt.runAttempt}`);
+    const run = result.state === 'ok' ? object(result.data) : {};
+    if (integer(run.id) !== receipt.runId || integer(run.run_attempt) !== receipt.runAttempt || run.name !== 'Prepare TypeScript 7 migration' ||
+      run.event !== 'workflow_dispatch' || run.head_branch !== 'main' || gitCommit(run.head_sha) !== mainSha ||
+      object(run.head_repository).full_name !== systemUpdateRepository || run.status !== 'completed' || run.conclusion !== 'success') {
+      return blocked('The exact trusted TypeScript 7 preparation workflow run could not be verified.');
+    }
+    return { ...request, qa, migrationEligible: true };
   }));
 }
 
@@ -319,6 +354,8 @@ export type StagingStatus = {
   url?: string;
   appliedRelease?: { sha: string; candidateSha: string; treeSha: string; report: BatchReport; dependenciesMatch: boolean;
     deployment: 'github-netlify-deployment' | 'owner-verified-private-deploy' };
+  appliedMigration?: { sha: string; candidateSha: string; treeSha: string; typescriptVersion: string; pullRequest: number; dependenciesMatch: boolean;
+    deployment: 'github-netlify-deployment' | 'owner-verified-private-deploy' };
 };
 
 function netlifyBranchLabel(value: unknown) {
@@ -366,9 +403,9 @@ async function stagingStatus(branch: JsonResult, build: SystemUpdateBuild, read:
     ? behind === 0 ? 'current' : 'behind' : 'unknown';
   const isThisDeploy = build.branch === systemUpdateBranch && build.commit === sha && build.context === 'branch-deploy';
   const verified = mainFreshness === 'current' && qa.state === 'passed' && (isThisDeploy || await netlifyDeploySucceeded(sha, read));
-  const appliedRelease = mainFreshness === 'behind' && currentMain && qa.state === 'passed'
+  const applied = mainFreshness === 'behind' && currentMain && qa.state === 'passed'
     ? await findAppliedStage(sha, currentMain, read) : undefined;
-  return { state: 'available', sha, qa, mainFreshness, mainSha, appliedRelease, preview: verified ? 'verified' : 'unverified', url: systemUpdatePreview };
+  return { state: 'available', sha, qa, mainFreshness, mainSha, ...applied, preview: verified ? 'verified' : 'unverified', url: systemUpdatePreview };
 }
 
 type BatchRequest = { number: number; sha: string; title: string; qaRunId: number; qaAttempt: number; ancestorSha: string; reapplied: boolean };
@@ -464,13 +501,15 @@ async function dependencyBlobs(tree: string, read: Reader) {
 // A prepared combined release has a single current-main parent and the exact
 // approved staging tree. Retain staging history after applying that release.
 // Only verified immutable workflow evidence can mark a stage as already used.
-async function findAppliedStage(stagingSha: string, currentMain: string, read: Reader): Promise<StagingStatus['appliedRelease']> {
+async function findAppliedStage(stagingSha: string, currentMain: string, read: Reader): Promise<Pick<StagingStatus, 'appliedRelease' | 'appliedMigration'> | undefined> {
   const staged = await readCommit(stagingSha, read);
   const stageTree = commitTree(staged);
   const approval = readReceipt(object(staged.commit).message, 'DALAYON_STAGE_APPROVAL_V1: ');
   const base = gitCommit(approval.mainSha);
   const candidateSha = gitCommit(approval.candidateSha);
-  if (approval.kind !== 'combined' || !base || !candidateSha || !stageTree || !integer(approval.runId) || !integer(approval.runAttempt) ||
+  const compilerVersion = approval.kind === 'typescript-7' && isTypeScript7Version(approval.typescriptVersion) ? approval.typescriptVersion : undefined;
+  const migrationPR = compilerVersion && integer(approval.pullRequest);
+  if ((approval.kind !== 'combined' && (!compilerVersion || !migrationPR)) || !base || !candidateSha || !stageTree || !integer(approval.runId) || !integer(approval.runAttempt) ||
     !list(staged.parents).map(object).some(parent => gitCommit(parent.sha) === candidateSha)) return undefined;
 
   const [candidate, releases] = await Promise.all([
@@ -478,8 +517,19 @@ async function findAppliedStage(stagingSha: string, currentMain: string, read: R
     read(`${githubApi}/actions/workflows/prepare-system-release.yml/runs?branch=main&event=workflow_dispatch&head_sha=${base}&per_page=100`),
   ]);
   const report = readBatchReport(object(candidate.commit).message);
-  if (!report || report.mainSha !== base || !report.included.length || report.blocked.length || commitTree(candidate) !== stageTree ||
-    !list(candidate.parents).map(object).some(parent => gitCommit(parent.sha) === base)) return undefined;
+  if (commitTree(candidate) !== stageTree) return undefined;
+  if (approval.kind === 'combined' && (!report || report.mainSha !== base || !report.included.length || report.blocked.length ||
+    !list(candidate.parents).map(object).some(parent => gitCommit(parent.sha) === base))) return undefined;
+  if (compilerVersion) {
+    // Unlike a combined batch, the compiler PR descends from a preparation
+    // receipt and can have multiple commits. Require the exact trusted owner
+    // staging run before accepting any historical release proof.
+    const approved = await read(`${githubApi}/actions/runs/${approval.runId}/attempts/${approval.runAttempt}`);
+    const stageRun = approved.state === 'ok' ? object(approved.data) : {};
+    if (stageRun.id !== approval.runId || stageRun.run_attempt !== approval.runAttempt || stageRun.name !== 'Stage System Update' ||
+      stageRun.event !== 'workflow_dispatch' || stageRun.head_branch !== 'main' || gitCommit(stageRun.head_sha) !== base ||
+      object(stageRun.head_repository).full_name !== systemUpdateRepository || stageRun.status !== 'completed' || stageRun.conclusion !== 'success') return undefined;
+  }
   const runs = workflowRuns(releases, 'Prepare System Release', 'main')?.filter(run => gitCommit(run.head_sha) === base &&
     run.status === 'completed' && run.conclusion === 'success' && integer(run.run_attempt)) ?? [];
 
@@ -493,26 +543,30 @@ async function findAppliedStage(stagingSha: string, currentMain: string, read: R
     const receipt = readReceipt(object(release.commit).message, 'DALAYON_SYSTEM_RELEASE_V1: ');
     const deployment = object(receipt.deployment);
     const parents = list(release.parents).map(object);
-    if (receipt.kind !== 'combined' || receipt.mainSha !== base || receipt.stagingSha !== stagingSha || receipt.candidateSha !== candidateSha ||
+    if (receipt.kind !== approval.kind || (compilerVersion && receipt.typescriptVersion !== compilerVersion) || receipt.mainSha !== base || receipt.stagingSha !== stagingSha || receipt.candidateSha !== candidateSha ||
       receipt.runId !== run.id || receipt.runAttempt !== run.run_attempt || receipt.stageApprovalRun !== approval.runId ||
       receipt.stageApprovalAttempt !== approval.runAttempt || !integer(receipt.stageQaRun) || !integer(receipt.stageQaAttempt) ||
       (deployment.kind !== 'github-netlify-deployment' && deployment.kind !== 'owner-verified-private-deploy') ||
       typeof deployment.deployId !== 'string' || !/^[a-f0-9]{24}$/.test(deployment.deployId) ||
       parents.length !== 1 || gitCommit(parents[0].sha) !== base || commitTree(release) !== stageTree) continue;
-    if (releaseSha === currentMain) return { sha: releaseSha, candidateSha, treeSha: stageTree, report, dependenciesMatch: true, deployment: deployment.kind };
-    const comparisonResult = await read(`${githubApi}/compare/${releaseSha}...${currentMain}?per_page=1`);
-    const comparison = comparisonResult.state === 'ok' ? object(comparisonResult.data) : {};
-    if (comparison.status !== 'ahead' || comparison.behind_by !== 0 || gitCommit(object(comparison.base_commit).sha) !== releaseSha ||
-      gitCommit(object(comparison.merge_base_commit).sha) !== releaseSha) continue;
+    let dependenciesMatch = releaseSha === currentMain;
+    if (!dependenciesMatch) {
+      const comparisonResult = await read(`${githubApi}/compare/${releaseSha}...${currentMain}?per_page=1`);
+      const comparison = comparisonResult.state === 'ok' ? object(comparisonResult.data) : {};
+      if (comparison.status !== 'ahead' || comparison.behind_by !== 0 || gitCommit(object(comparison.base_commit).sha) !== releaseSha ||
+        gitCommit(object(comparison.merge_base_commit).sha) !== releaseSha) continue;
 
-    // Later content changes preserve release history. A dependency rollback or
-    // changed lockfile must make unresolved exact PRs visible again.
-    const mainTree = commitTree(await readCommit(currentMain, read));
-    const [releasedBlobs, mainBlobs] = mainTree && mainTree !== stageTree ? await Promise.all([
-      dependencyBlobs(stageTree, read), dependencyBlobs(mainTree, read),
-    ]) : [];
-    const dependenciesMatch = mainTree === stageTree || Boolean(releasedBlobs && mainBlobs && releasedBlobs.every((blob, index) => blob === mainBlobs[index]));
-    return { sha: releaseSha, candidateSha, treeSha: stageTree, report, dependenciesMatch, deployment: deployment.kind };
+      // Later content changes preserve release history. A dependency rollback or
+      // changed lockfile must make unresolved exact PRs visible again.
+      const mainTree = commitTree(await readCommit(currentMain, read));
+      const [releasedBlobs, mainBlobs] = mainTree && mainTree !== stageTree ? await Promise.all([
+        dependencyBlobs(stageTree, read), dependencyBlobs(mainTree, read),
+      ]) : [];
+      dependenciesMatch = mainTree === stageTree || Boolean(releasedBlobs && mainBlobs && releasedBlobs.every((blob, index) => blob === mainBlobs[index]));
+    }
+    const proof: Omit<NonNullable<StagingStatus['appliedRelease']>, 'report'> = { sha: releaseSha, candidateSha, treeSha: stageTree, dependenciesMatch, deployment: deployment.kind };
+    if (compilerVersion && migrationPR) return { appliedMigration: { ...proof, typescriptVersion: compilerVersion, pullRequest: migrationPR } };
+    if (report) return { appliedRelease: { ...proof, report } };
   }
   return undefined;
 }
@@ -528,7 +582,8 @@ function batchSnapshotMatches(report: BatchReport, pulls: JsonResult) {
   })) return false;
   const tracked = new Set(listed.map(entry => entry.number));
   return requests.filter(request => object(object(request.base).repo).full_name === systemUpdateRepository && object(request.base).ref === 'main' &&
-    (object(request.user).login === 'dependabot[bot]' || String(object(request.head).ref ?? '').startsWith('cms-migration/v4')))
+    (object(request.user).login === 'dependabot[bot]' || String(object(request.head).ref ?? '').startsWith('cms-migration/v4') ||
+      String(object(request.head).ref ?? '').startsWith('cms-migration/typescript-7-')))
     .every(request => tracked.has(Number(request.number)));
 }
 
@@ -565,7 +620,19 @@ export async function loadSystemUpdateBatchStatus(currentMain: string | undefine
     if (alreadyApplied) return { state: 'released', sha: released.candidateSha, report: released.report,
       preparationUrl: `${github}/actions/runs/${released.report.runId}`, reason: 'The tested batch was applied to main. Website publication is a separate step.' };
   }
-  if (!currentMain || gitCommit(run.head_sha) !== currentMain) return { state: 'stale', preparationUrl, reason: 'Main has changed or could not be verified. Prepare a new batch against current main.' };
+  if (!currentMain || gitCommit(run.head_sha) !== currentMain) {
+    if (currentMain && staging.appliedMigration?.dependenciesMatch && pulls.state === 'ok' && Array.isArray(pulls.data) && pulls.data.length < 50 &&
+      pulls.data.every(value => {
+        const pull = object(value), head = object(pull.head), base = object(pull.base);
+        return pull.state === 'open' && integer(pull.number) && typeof pull.title === 'string' && pull.title.trim() &&
+          gitCommit(head.sha) && typeof head.ref === 'string' && typeof object(head.repo).full_name === 'string' &&
+          typeof base.ref === 'string' && object(base.repo).full_name === systemUpdateRepository && typeof object(pull.user).login === 'string';
+      }) &&
+      !updateRequests(pulls, { state: 'missing' }, currentMain).requests.some(request => request.state === 'open' && request.stageEligible)) {
+      return { state: 'no-updates', preparationUrl, reason: 'After the verified TypeScript migration, no compatible dependency requests remain open. Previous batch results are historical.' };
+    }
+    return { state: 'stale', preparationUrl, reason: 'Main has changed or could not be verified. Prepare a new batch against current main.' };
+  }
   if (run.status !== 'completed') return { state: 'preparing', preparationUrl };
   const sha = branch.state === 'ok' && object(branch.data).name === systemUpdateBatchBranch ? gitCommit(object(object(branch.data).commit).sha) : undefined;
   if (!sha) return { state: run.conclusion === 'success' ? 'unverified' : 'failed', preparationUrl, reason: 'No report from the latest preparation could be verified.' };
@@ -610,6 +677,7 @@ export type SystemUpdateStatus = {
   checkedAt: string;
   packages: PackageStatus[];
   v4: V4ReleaseStatus;
+  typescriptMigration?: TypeScriptMigrationStatus;
   openRequests: UpdateRequest[];
   history: UpdateRequest[];
   githubState: 'available' | 'unavailable';
@@ -630,6 +698,7 @@ function updateActivity(result: JsonResult): NonNullable<SystemUpdateStatus['act
     'stage-system-update.yml': 'Individual staging approval', 'system-updates.yml': 'Compatibility and security tests',
     'prepare-system-release.yml': 'Private release preparation', 'prepare-system-recovery.yml': 'Recovery preparation',
     'prepare-tinacms-v4.yml': 'TinaCMS v4 migration preparation',
+    'prepare-typescript-7.yml': 'TypeScript 7 migration preparation', 'monitor-typescript-7.yml': 'TypeScript 7 compatibility monitor',
   };
   return list(object(result.data).workflow_runs).map(object).flatMap(run => {
     const file = typeof run.path === 'string' ? /^\.github\/workflows\/([\w-]+\.yml)(?:@.*)?$/.exec(run.path)?.[1] : undefined;
@@ -666,26 +735,33 @@ export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: 
   const currentMain = main.state === 'ok' && object(main.data).name === 'main' ? gitCommit(object(object(main.data).commit).sha) : undefined;
   const updates = updateRequests(pulls, runs, currentMain);
   const history = updateRequests(closed, runs);
-  const [staging, openRequests] = await Promise.all([
+  const requestedTypeScript = updates.requests.filter(request => request.state === 'open' && isTypeScript7Version(request.typescriptTarget))
+    .map(request => request.typescriptTarget!).sort(compareStableVersions).at(-1);
+  const [staging, ancestryVerified, typescriptMigration] = await Promise.all([
     stagingStatus(branch, build, read, currentMain),
     verifyCandidateAncestry(updates.requests.filter(pr => pr.state === 'open'), currentMain, read)
-      .then(requests => verifyMigrationCandidates(requests, v4, build, read))
-      .then(requests => verifyTypeScriptCompatibility(requests, build, read)),
+      .then(requests => verifyMigrationCandidates(requests, v4, build, read)),
+    build.typescriptToolchain || build.compiler || requestedTypeScript
+      ? loadTypeScriptMigrationStatus(build, read, undefined, checkedAt, requestedTypeScript) : Promise.resolve(undefined),
   ]);
+  const openRequests = await verifyTypeScriptCompatibility(ancestryVerified, build, read, typescriptMigration)
+    .then(requests => verifyTypeScriptMigrationCandidates(requests, typescriptMigration, currentMain, read));
   const affectedZodVersions = build.zodVersions.filter(version => {
     const stable = stableVersion(version);
     return !stable || compareStableVersions(stable, '4.6.6') < 0;
   });
   const batch = await loadSystemUpdateBatchStatus(currentMain, pulls, staging, read);
   const appliedEntries = staging.appliedRelease?.dependenciesMatch ? staging.appliedRelease.report.included : [];
-  const wasApplied = (request: UpdateRequest) => appliedEntries.some(entry => entry.number === request.number && entry.sha === request.sha);
+  const migration = staging.appliedMigration;
+  const wasApplied = (request: UpdateRequest) => appliedEntries.some(entry => entry.number === request.number && entry.sha === request.sha) ||
+    Boolean(migration?.dependenciesMatch && request.number === migration.pullRequest && request.sha === migration.candidateSha);
   const appliedRequests = openRequests.filter(wasApplied)
     .map(request => ({ ...request, state: 'applied' as const, stageEligible: false, qa: undefined }));
   const reviewedRequests = openRequests.filter(request => !appliedRequests.some(applied => applied.number === request.number)).map(request => {
     const exclusion = batch.report?.excluded.find(entry => entry.number === request.number && entry.sha === request.sha);
     return exclusion ? { ...request, stageEligible: false, reviewReason: exclusion.reason } : request;
   });
-  return { checkedAt, packages, v4, openRequests: reviewedRequests, currentMain, activity: updateActivity(activityRuns),
+  return { checkedAt, packages, v4, typescriptMigration, openRequests: reviewedRequests, currentMain, activity: updateActivity(activityRuns),
     history: [...appliedRequests, ...history.requests.filter(pr => pr.state !== 'open').map(pr =>
       pr.state === 'closed' && wasApplied(pr) ? { ...pr, state: 'applied' as const } : pr)].slice(0, 8),
     githubState: updates.state, githubHistoryState: history.state, staging, batch, affectedZodVersions };

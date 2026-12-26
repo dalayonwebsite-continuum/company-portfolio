@@ -67,6 +67,27 @@ test('the pending TypeScript compatibility signal alerts again when a supported 
   assert.equal(after.items[0].state, 'warning');
 });
 
+test('ecosystem revision changes keep TypeScript review grouped and also monitor when Dependabot has no request', () => {
+  const request = { number: 8, sha, title: 'TypeScript 7', state: 'open', stageEligible: false, typescriptTarget: '7.1.2', qa: { state: 'failed' },
+    compatibility: { state: 'waiting', reason: 'Dependency toolchain waiting.' } };
+  const compiler = { installed: '6.0.3', target: '7.1.2', state: 'waiting', revision: 'before', guidance: 'Review coordinated dependency support.', incomplete: false };
+  const base = status({ packages: [], v4: { state: 'not-released' }, typescriptMigration: compiler, openRequests: [request] });
+  const first = getSystemUpdateAttention(base);
+  const changed = getSystemUpdateAttention({ ...base, typescriptMigration: { ...compiler, revision: 'after' } });
+  assert.equal(first.count, 1);
+  assert.equal(changed.count, 1);
+  assert.notEqual(first.items[0].key, changed.items[0].key);
+  const migration = { ...request, number: 12, sha: '4'.repeat(40), candidateType: 'typescript-7', migrationEligible: true, qa: { state: 'passed' } };
+  const grouped = getSystemUpdateAttention({ ...base, openRequests: [request, migration] });
+  assert.equal(grouped.count, 1);
+  assert.equal(grouped.items[0].href, '#request-12');
+  assert.equal(grouped.items[0].state, 'ready');
+  const without = getSystemUpdateAttention({ ...base, openRequests: [] });
+  assert.equal(without.count, 1);
+  assert.equal(without.items[0].href, '#typescript-migration-title');
+  assert.equal(getSystemUpdateAttention({ ...base, typescriptMigration: { ...compiler, installed: '7.1.2' }, openRequests: [] }).count, 0);
+});
+
 test('an exact passing combined batch replaces only its included compatible requests in the review count', () => {
   const main = 'b'.repeat(40);
   const candidate = 'c'.repeat(40);

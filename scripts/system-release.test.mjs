@@ -45,15 +45,18 @@ function fixture(options = {}) {
     return result;
   }
   const baseFiles = { 'package.json': file('manifest-old'), 'package-lock.json': file('lock-old'),
+    ...(options.typescriptMigration ? { 'tsconfig.json': file('strict-old') } : {}),
     'content/main.json': file('content-current'), 'src/new-feature.ts': file('custom-feature') };
   const updatedFiles = { ...baseFiles, 'package.json': file('manifest-new'), 'package-lock.json': file('lock-new'),
+    ...(options.typescriptMigration ? { 'tsconfig.json': file('strict-mapper') } : {}),
     ...(options.protectedChange ? { 'content/main.json': file('changed') } : {}) };
   const main = commit(tree(baseFiles).sha);
   const candidate = commit(tree(updatedFiles).sha, [main.sha], 'Tested candidate');
-  const stageApproval = { workflowSha: main.sha, runId: 20, runAttempt: 1 };
+  const stageApproval = { workflowSha: main.sha, runId: 20, runAttempt: 1,
+    ...(options.typescriptMigration ? { migration: { version: '7.1.2' } } : {}) };
   const staged = commit(options.differentStageTree ? main.tree.sha : candidate.tree.sha, [candidate.sha],
     options.missingReceipt ? 'Unreviewed stage' : 'Staged\n' + policy.stageApprovalReceipt(
-      { ...stageApproval, ...(options.staleReceipt ? { workflowSha: sha('old main') } : {}) }, 'combined', candidate.sha));
+      { ...stageApproval, ...(options.staleReceipt ? { workflowSha: sha('old main') } : {}) }, options.typescriptMigration ? 'typescript-7' : 'combined', candidate.sha));
   refs.set('main', main.sha);
   refs.set('cms-updates', staged.sha);
   const inputs = { actors: ['owner'], workflowSha: main.sha, runId: 50, runAttempt: 1, selectedSha: staged.sha, deployId };
@@ -63,7 +66,7 @@ function fixture(options = {}) {
       status: 'completed', conclusion: 'success', created_at: '2026-12-26T01:00:00Z', ...overrides };
   }
   const runs = new Map([
-    [20, run(20, workflows['approve-update-all.yml'], main.sha, 'main', options.approvalFailed ? { conclusion: 'failure' } : {})],
+    [20, run(20, workflows[options.typescriptMigration ? 'stage-system-update.yml' : 'approve-update-all.yml'], main.sha, 'main', options.approvalFailed ? { conclusion: 'failure' } : {})],
     [50, run(50, workflows['prepare-system-release.yml'], main.sha, 'main')],
   ]);
   function compare(base, tip, params) {
@@ -72,6 +75,7 @@ function fixture(options = {}) {
       base_commit: { sha: base }, merge_base_commit: { sha: base },
       files: [
         { filename: 'package.json', status: 'modified' }, { filename: 'package-lock.json', status: 'modified' },
+        ...(options.typescriptMigration ? [{ filename: 'tsconfig.json', status: 'modified' }] : []),
         ...(options.protectedChange ? [{ filename: 'content/main.json', status: 'modified' }] : []),
       ],
     };
@@ -172,6 +176,24 @@ test('records explicit owner verification when the private Netlify project expos
   const f = fixture();
   const ready = await prepareRelease(f.api, policy, f.inputs);
   assert.deepEqual(ready.record.deployment, { kind: 'owner-verified-private-deploy', deployId });
+});
+
+test('reviewed TypeScript release and recovery retain the exact compiler receipt and restore its configuration only', async () => {
+  const f = fixture({ typescriptMigration: true });
+  const release = await prepareRelease(f.api, policy, f.inputs);
+  assert.equal(release.record.kind, 'typescript-7');
+  assert.equal(release.record.typescriptVersion, '7.1.2');
+  assert.deepEqual(release.paths, ['package-lock.json', 'package.json', 'tsconfig.json']);
+  const currentFiles = { ...f.updatedFiles, 'src/new-feature.ts': file('subsequent custom feature') };
+  const current = f.commit(f.tree(currentFiles).sha, [release.sha], 'Approved release then later work');
+  f.refs.set('main', current.sha);
+  const recovery = await prepareRecovery(f.api, policy, { ...f.inputs, selectedSha: release.sha, workflowSha: current.sha, runId: 51 });
+  assert.equal(f.commits.get(recovery.sha).tree.sha, f.tree({ ...currentFiles, 'package.json': f.baseFiles['package.json'],
+    'package-lock.json': f.baseFiles['package-lock.json'], 'tsconfig.json': f.baseFiles['tsconfig.json'] }).sha);
+  assert.equal(f.refs.get('main'), current.sha);
+  const protectedStage = fixture({ typescriptMigration: true, protectedChange: true });
+  await assert.rejects(prepareRelease(protectedStage.api, policy, protectedStage.inputs), /protected files/);
+  assert.deepEqual(protectedStage.writes(), []);
 });
 
 test('blocks stale, unapproved, unsafe, failed or mismatched staging without any candidate writes', async () => {
