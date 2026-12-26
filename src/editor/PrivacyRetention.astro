@@ -1,6 +1,7 @@
 ---
 import { bookingsEditorRoute, klaviyoEditorRoute, netlifyFormsEditorRoute, policiesEditorRoute, privacyRetentionEditorRoute, websiteActivityEditorRoute } from '../lib/editor-pages';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
+import { enabledForHostedRun } from './privacy-retention-automation';
 
 export const prerender = false;
 
@@ -9,6 +10,8 @@ const qa = Astro.url.searchParams.get('qa') === '1';
 const session = Astro.cookies.get(previewCookie)?.value;
 const user = hosted && session ? await getPreviewUser('Bearer ' + session) : undefined;
 const authorized = !hosted || isEditorProjectAdmin(user);
+const ownerId = process.env.TINA_FOLDER_OWNER_ID?.trim();
+const showSampleNotification = Boolean(hosted && qa && enabledForHostedRun() && ownerId && user?.id === ownerId);
 Astro.response.headers.set('Cache-Control', 'private, no-store, no-transform');
 Astro.response.headers.set('X-Robots-Tag', 'noindex,nofollow');
 Astro.response.headers.set('Referrer-Policy', 'no-referrer');
@@ -102,6 +105,25 @@ const kinds = [
               <p id="automation-register-notice" class="muted" hidden>The privacy register scan is incomplete. Review the register directly.</p>
             </div>
             <p class="contact">Refresh data updates the manual review queue without sending an alert. An owner or authorized administrator must approve any action after checking activity, consent and legal holds. Carry out approved changes in the connected provider and record the outcome here. Automatic checks never delete or alter customer records.</p>
+            {showSampleNotification && (
+              <div class="sample-notification">
+                <div class="section-heading">
+                  <div>
+                    <h3>Sample retention notification</h3>
+                    <p>Use fictional newsletter signup <strong>QA-newsletter-sample-01</strong> with a review date one day overdue under the 90-day schedule. The test email goes only to <strong>dalayonwebsite@gmail.com</strong>.</p>
+                  </div>
+                  <button type="button" class="button secondary" id="send-sample-notification" aria-expanded="false" aria-controls="sample-confirmation" disabled>Send sample notification</button>
+                </div>
+                <p class="muted">Sample delivery is recorded separately from the daily retention checks. The sample does not approve or change any records.</p>
+                <div id="sample-confirmation" class="completion-confirmation" role="group" aria-labelledby="sample-confirmation-title" hidden>
+                  <strong id="sample-confirmation-title">Send the fictional sample reminder?</strong>
+                  <p>One email labeled [TEST] will be sent to the DALAYON mailbox using the configured Gmail sender.</p>
+                  <button type="button" class="button primary" id="confirm-sample-notification">Confirm sample send</button>
+                  <button type="button" class="button secondary" id="cancel-sample-notification">Cancel</button>
+                </div>
+                <p class="status-line" id="sample-notification-status" role="status" tabindex="-1">Checking sample delivery status…</p>
+              </div>
+            )}
           </section>
           <section class="card" aria-labelledby="privacy-workflow-title">
             <div class="section-heading">
@@ -195,7 +217,7 @@ const kinds = [
 <script>
   import type { PrivacyCase } from '../lib/privacy-records';
   import { retentionSourceLabels, type RetentionCandidate, type RetentionInventory } from '../lib/privacy-retention';
-  import type { RetentionAutomationStatus } from '../lib/privacy-retention-automation-types';
+  import type { RetentionAutomationStatus, RetentionSampleStatus } from '../lib/privacy-retention-automation-types';
   import { bookingsEditorRoute, klaviyoEditorRoute, privacyRetentionEditorRoute, websiteActivityEditorRoute } from '../lib/editor-pages';
 
   const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -225,6 +247,9 @@ const kinds = [
   let busy = false;
   let dirty = false;
   let automationRequest = 0;
+  let sampleRequest = 0;
+  let sampleBusy = false;
+  let sampleAvailable = false;
 
   function dateToday() {
     const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
@@ -511,6 +536,71 @@ const kinds = [
     }
   }
 
+  function resetSampleConfirmation() {
+    get('sample-confirmation').hidden = true;
+    button('send-sample-notification').setAttribute('aria-expanded', 'false');
+  }
+
+  function renderSampleNotification(status: RetentionSampleStatus) {
+    sampleAvailable = status.available && status.state !== 'sending';
+    button('send-sample-notification').disabled = sampleBusy || !sampleAvailable;
+    const states = {
+      available: [sampleAvailable ? 'Ready to send a fictional sample notification.' : 'Sample sending is unavailable.', !sampleAvailable],
+      sending: ['A sample send has been claimed. Refresh to check its status.', true],
+      sent: ['Gmail accepted the sample notification. Check the DALAYON mailbox for the [TEST] message.', false],
+      failed: ['Sample notification failed. Check the configured Gmail sender.', true],
+      unknown: ['Sample delivery could not be confirmed. Check the DALAYON mailbox before trying again.', true],
+    } as const;
+    const [description, problem] = states[status.state];
+    const attempted = status.attemptedAt ? ' Last attempted ' + timeLabel(status.attemptedAt) + '.' : '';
+    const timing = status.nextAvailableAt ? ' Next available ' + timeLabel(status.nextAvailableAt) + '.' : '';
+    const available = sampleAvailable && status.state !== 'available' ? ' You may send another sample.' : '';
+    message('sample-notification-status', (status.message || description) + attempted + timing + available, problem || Boolean(status.message));
+    if (!sampleAvailable) resetSampleConfirmation();
+  }
+
+  async function refreshSampleNotification() {
+    const send = button('send-sample-notification');
+    if (!send || sampleBusy) return;
+    const attempt = ++sampleRequest;
+    sampleAvailable = false;
+    send.disabled = true;
+    resetSampleConfirmation();
+    message('sample-notification-status', 'Checking sample delivery status…');
+    try {
+      const status = await request<RetentionSampleStatus>('/automation/sample');
+      if (attempt === sampleRequest) renderSampleNotification(status);
+    } catch {
+      if (attempt === sampleRequest) message('sample-notification-status', 'Sample status is unavailable. Refresh data after confirming owner access.', true);
+    }
+  }
+
+  async function sendSampleNotification() {
+    if (sampleBusy || !sampleAvailable || get('sample-confirmation').hidden) return;
+    ++sampleRequest;
+    sampleBusy = true;
+    sampleAvailable = false;
+    const send = button('send-sample-notification');
+    send.disabled = true;
+    send.textContent = 'Sending sample…';
+    resetSampleConfirmation();
+    message('sample-notification-status', 'Sending the fictional sample reminder…');
+    try {
+      const result = await request<RetentionSampleStatus>('/automation/sample', {});
+      renderSampleNotification(result);
+    } catch {
+      // An interrupted request may still have been accepted by the Gmail sender.
+      // Refresh the isolated status before another attempt; sending never retries from this page.
+      message('sample-notification-status', 'Sample delivery could not be confirmed. Check the DALAYON mailbox and refresh data to check the recorded status.', true);
+    } finally {
+      sampleBusy = false;
+      send.textContent = 'Send sample notification';
+      send.disabled = !sampleAvailable;
+      if (sampleAvailable) send.focus();
+      else get('sample-notification-status').focus();
+    }
+  }
+
   function openCreate(candidate?: RetentionCandidate) {
     if (!canWrite() || !safeToNavigate()) return;
     resetCompletion();
@@ -588,6 +678,7 @@ const kinds = [
     dirty = false;
     setBusy(true);
     void refreshAutomation();
+    void refreshSampleNotification();
     message('inventory-status', 'Checking retention sources…');
     message('register-status', 'Loading requests…');
     const [inventoryResult, registerResult] = await Promise.allSettled([
@@ -717,6 +808,20 @@ const kinds = [
       resetCompletion();
       button('complete-privacy-case').focus();
     });
+    const sampleButton = button('send-sample-notification');
+    if (sampleButton) {
+      sampleButton.addEventListener('click', () => {
+        if (sampleBusy || !sampleAvailable) return;
+        get('sample-confirmation').hidden = false;
+        sampleButton.setAttribute('aria-expanded', 'true');
+        button('confirm-sample-notification').focus();
+      });
+      button('confirm-sample-notification').addEventListener('click', () => void sendSampleNotification());
+      button('cancel-sample-notification').addEventListener('click', () => {
+        resetSampleConfirmation();
+        sampleButton.focus();
+      });
+    }
     void refresh();
   }
 </script>
@@ -776,6 +881,11 @@ const kinds = [
   .automation-counts .automation-new { margin-top: 3px; font-size: 12px; color: #4c5b70; font-weight: 600; }
   .automation-coverage { padding: 0; list-style: none; }
   .automation-coverage li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto; gap: 10px; align-items: center; border-top: 1px solid #e9edf2; padding: 9px 0; font-size: 13px; color: #4c5b70; }
+  .sample-notification { margin-top: 16px; padding: 13px; border: 1px solid #cad8ea; border-radius: 8px; background: #f9fbfe; }
+  .sample-notification .section-heading { margin-bottom: 8px; }
+  .sample-notification .section-heading > div { min-width: 0; }
+  .sample-notification .completion-confirmation { margin-top: 12px; }
+  .sample-notification .status-line { margin-bottom: 0; }
   .rules > div { display: grid; grid-template-columns: minmax(180px, .7fr) minmax(0, 1.5fr); gap: 10px; padding: 10px 0; border-top: 1px solid #e9edf2; }
   .rules dt { font-weight: 600; }
   .rules dd { display: grid; grid-template-columns: minmax(90px, .4fr) minmax(0, 1fr); gap: 12px; color: #4c5b70; font-size: 13px; }

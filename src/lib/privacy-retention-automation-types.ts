@@ -31,3 +31,11 @@ export type RetentionAutomationStatus = {
   lastNotificationAt?: string;
   summary?: RetentionReminderSummary;
 };
+
+export type RetentionSampleStatus = {
+  available: boolean;
+  state: 'available' | 'sending' | 'sent' | 'failed' | 'unknown';
+  attemptedAt?: string;
+  nextAvailableAt?: string;
+  message?: string;
+};

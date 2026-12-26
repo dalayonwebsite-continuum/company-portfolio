@@ -869,6 +869,10 @@ async function privacyChecks() {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(String(error)));
+  let sampleRequests = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === route + '/automation/sample') sampleRequests++;
+  });
   try {
     await visit(page, route + '?qa=1');
     await page.getByRole('heading', { name: 'Privacy & retention', exact: true }).waitFor();
@@ -901,6 +905,12 @@ async function privacyChecks() {
     assert.equal(automation.state, 'not-run');
     assert.equal(automation.notification, 'not-run');
     assert.equal(automation.summary, undefined);
+    assert.equal(await automationPanel.getByRole('button', { name: 'Send sample notification', exact: true }).count(), 0);
+    const sampleEndpoint = origin + route + '/automation/sample?qa=1';
+    const sampleStatus = await context.request.get(sampleEndpoint);
+    assert.equal(sampleStatus.status(), 403, 'Local synthetic mode must not expose the owner sample sender.');
+    const sampleSend = await context.request.post(sampleEndpoint, { data: {}, headers: { Origin: origin } });
+    assert.equal(sampleSend.status(), 403, 'Local synthetic mode must reject a sample send.');
     const blockedAutomation = await context.request.get(automationEndpoint, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
     assert.equal(blockedAutomation.status(), 403);
     const automationRoute = '**/_cms/privacy-retention/automation?qa=1';
@@ -920,6 +930,8 @@ async function privacyChecks() {
     } }));
     await page.locator('#privacy-refresh').click();
     await automationPanel.getByText('Partial check', { exact: true }).waitFor();
+    assert.equal(await automationPanel.getByRole('button', { name: 'Send sample notification', exact: true }).count(), 0,
+      'A mocked hosted automation status cannot expose the hosted owner sample controls in local mode.');
     assert.equal(await page.locator('#automation-candidates').innerText(), '2');
     assert.equal(await page.locator('#automation-verification').innerText(), '1');
     assert.equal(await page.locator('#automation-due-cases').innerText(), '3');
@@ -936,6 +948,7 @@ async function privacyChecks() {
     await page.unroute(automationRoute);
     await page.locator('#privacy-refresh').click();
     await automationPanel.getByText('Isolated test mode', { exact: true }).waitFor();
+    assert.equal(sampleRequests, 0, 'Local browser must never request sample delivery status or make a send.');
     const endpoint = origin + route + '/records?qa=1';
     const post = async (data, status = 200, requestOrigin = origin) => {
       const response = await context.request.post(endpoint, { data, headers: { Origin: requestOrigin } });

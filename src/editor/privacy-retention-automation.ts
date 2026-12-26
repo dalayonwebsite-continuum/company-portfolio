@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getStore } from '@netlify/blobs';
 import { z } from 'astro/zod';
-import { retentionSourceLabels, type RetentionInventory, type RetentionSourceId } from '../lib/privacy-retention';
+import { makeRetentionCandidate, retentionSourceLabels, type RetentionInventory, type RetentionSourceId } from '../lib/privacy-retention';
 import type { PrivacyCase } from '../lib/privacy-records';
 import type { RetentionAutomationStatus, RetentionReminderSummary } from '../lib/privacy-retention-automation-types';
 import { planRetentionReminders } from '../lib/privacy-retention-reminders';
@@ -61,7 +61,7 @@ type StoredStatus = z.infer<typeof statusSchema>;
 type PendingDelivery = z.infer<typeof deliverySchema>;
 export type RetentionAutomationLedger = Ledger;
 export type RetentionAutomationOutcome = 'disabled' | 'busy' | 'sent' | 'no-alerts' | 'failed' | 'delivery-unknown';
-type MailDelivery = 'sent' | 'rejected' | 'unknown';
+export type MailDelivery = 'sent' | 'rejected' | 'unknown';
 
 export interface RetentionAutomationStore {
   read(): Promise<{ ledger: Ledger; etag: string } | undefined>;
@@ -97,14 +97,14 @@ function hostedAutomationStore(): RetentionAutomationStore {
   };
 }
 
-function enabledForHostedRun() {
+export function enabledForHostedRun() {
   const context = process.env.CONTEXT;
   return process.env.DALAYON_RETENTION_AUTOMATION_ENABLED === '1'
     && !import.meta.env?.DEV && !isUpdatePreview && process.env.PUBLIC_DALAYON_UPDATE_PREVIEW !== '1'
     && process.env.NETLIFY_DEV !== 'true' && (!context || context === 'production');
 }
 
-async function bounded<T>(operation: () => Promise<T>, ms: number): Promise<T> {
+export async function bounded<T>(operation: () => Promise<T>, ms: number): Promise<T> {
   if (ms <= 0) throw new Error('Automation operation deadline exceeded.');
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -154,16 +154,16 @@ export function formatRetentionDigest(summary: RetentionReminderSummary) {
   return lines.join('\r\n');
 }
 
-async function sendDigest(deliveryId: string, summary: RetentionReminderSummary, signal: AbortSignal): Promise<MailDelivery> {
+async function sendRetentionMail(deliveryId: string, subject: string, body: string, signal: AbortSignal): Promise<MailDelivery> {
   const settings = contactReplySettings();
   if (!settings || signal.aborted) return 'rejected';
   const token = await gmailAccessToken(settings, AbortSignal.any([signal, AbortSignal.timeout(3_000)])).catch(() => undefined);
   if (!token || signal.aborted) return 'rejected';
-  const encodedText = Buffer.from(formatRetentionDigest(summary), 'utf8').toString('base64').replace(/.{76}(?=.)/g, '$&\r\n');
+  const encodedText = Buffer.from(body, 'utf8').toString('base64').replace(/.{76}(?=.)/g, '$&\r\n');
   const raw = Buffer.from([
     `From: DALAYON <${contactReplyMailbox}>`,
     `To: ${contactReplyMailbox}`,
-    'Subject: DALAYON retention records need review',
+    `Subject: ${subject}`,
     `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: <${messageId(deliveryId)}>`,
     'MIME-Version: 1.0',
@@ -179,6 +179,51 @@ async function sendDigest(deliveryId: string, summary: RetentionReminderSummary,
   }).catch(() => undefined);
   if (response?.ok) return 'sent';
   return response && [400, 401, 403, 404, 422, 429].includes(response.status) ? 'rejected' : 'unknown';
+}
+
+function sendDigest(deliveryId: string, summary: RetentionReminderSummary, signal: AbortSignal) {
+  return sendRetentionMail(deliveryId, 'DALAYON retention records need review', formatRetentionDigest(summary), signal);
+}
+
+/** Exactly one fictional due record. Never use a live provider or the real privacy register. */
+export function sampleRetentionReminder(now: Date) {
+  const activity = new Date(now);
+  activity.setUTCHours(0, 0, 0, 0);
+  activity.setUTCDate(activity.getUTCDate() - 91);
+  const candidate = makeRetentionCandidate('newsletter', 'QA-newsletter-sample-01', activity.toISOString(), now,
+    'Fictional unconfirmed signup with a 90-day review period.', 'review');
+  if (!candidate?.lastActivity || !candidate.reviewAt) throw new Error('Synthetic retention review date unavailable.');
+  const inventory: RetentionInventory = {
+    generatedAt: now.toISOString(),
+    mode: 'qa',
+    sources: (Object.keys(retentionSourceLabels) as RetentionSourceId[]).map(id => ({
+      id, label: retentionSourceLabels[id], status: 'available', scanned: id === candidate.source ? 1 : 0,
+      message: 'Fictional sample coverage only.', candidates: id === candidate.source ? [candidate] : [],
+    })),
+  };
+  const plan = planRetentionReminders({ inventory, records: [], alertedKeys: [], now });
+  return { candidate, summary: plan.summary };
+}
+
+export function formatRetentionSampleDigest(now: Date) {
+  const { candidate, summary } = sampleRetentionReminder(now);
+  return [
+    '[TEST] Fictional retention example. No live DALAYON customer or privacy record was scanned.',
+    'This is a one-time sample reminder sent to the DALAYON mailbox from the private test workspace.',
+    '',
+    `Sample reference: ${candidate.reference}`,
+    `Sample record: Unconfirmed newsletter signup (90-day review period).`,
+    `Last activity: ${candidate.lastActivity!.slice(0, 10)}`,
+    `Review date: ${candidate.reviewAt!.slice(0, 10)}`,
+    'Use the private editor test workspace to review the fictional example. The production link below shows the standard reminder format for launch.',
+    '',
+    formatRetentionDigest(summary),
+  ].join('\r\n');
+}
+
+export function sendRetentionSampleDigest(deliveryId: string, now: Date, signal: AbortSignal) {
+  if (!enabledForHostedRun()) return Promise.resolve('rejected' as const);
+  return sendRetentionMail(deliveryId, '[TEST] DALAYON retention records need review', formatRetentionSampleDigest(now), signal);
 }
 
 // Gmail send has no idempotency key. A durable Message-ID claim is made before every send.
