@@ -38,6 +38,15 @@ jobs:
         continue-on-error: true
         run: npm run qa:audit -- --report "$RUNNER_TEMP/security-advisory-monitor.json"
       - name: Record the exact security audit
+        id: record
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/publish-security-audit.mjs "$RUNNER_TEMP/security-advisory-monitor.json"
+        run: node scripts/publish-security-audit.mjs "$RUNNER_TEMP/security-advisory-monitor.json" "$RUNNER_TEMP/security-audit-v1.json"
+      - name: Upload the exact sanitized report
+        if: always() && steps.record.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dalayon-security-audit-v1-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/security-audit-v1.json
+          if-no-files-found: error
+          retention-days: 30

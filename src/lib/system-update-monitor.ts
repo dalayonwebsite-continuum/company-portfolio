@@ -11,6 +11,7 @@ export type SecurityFinding = {
 };
 export type SecurityAuditStatus = {
   state: 'unverified' | 'passed' | 'blocked';
+  reason?: string;
   sha?: string;
   checkedAt?: string;
   url?: string;
