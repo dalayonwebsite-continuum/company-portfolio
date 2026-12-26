@@ -193,6 +193,40 @@ div:has(> .dalayon-outline-slot) { opacity: 1 !important; transition: none !impo
 .dalayon-settings-header button:hover { background: #eef3fa; }
 .dalayon-settings-header button:focus-visible { outline: 2px solid #244f8f; outline-offset: -2px; }
 
+#root [data-dalayon-global-settings-breadcrumbs] {
+  color: var(--dalayon-admin-text);
+  font-family: inherit;
+  font-size: var(--dalayon-admin-text-size);
+  line-height: var(--dalayon-admin-line-height);
+}
+#root [data-dalayon-global-settings-breadcrumbs] .dalayon-breadcrumb-current { font-size: inherit; }
+#root .dalayon-editor-form:has([data-dalayon-global-settings-header]) {
+  --settings-text: var(--dalayon-admin-text);
+  --settings-muted: var(--dalayon-admin-muted);
+  --settings-header-height: 40px;
+}
+#root .dalayon-editor-form [data-dalayon-global-settings-header] {
+  color: var(--dalayon-admin-text);
+  font-size: var(--dalayon-admin-text-size);
+  line-height: var(--dalayon-admin-line-height);
+}
+#root .dalayon-editor-form [data-dalayon-global-settings-header] h2 { font-weight: 650; }
+#root .dalayon-editor-form:has([data-dalayon-global-settings-header]) :is(.dalayon-setting-label, label[for], .dalayon-settings-accordion--panel > .dalayon-settings-accordion-toggle) {
+  color: var(--dalayon-admin-text);
+  font-size: var(--dalayon-admin-text-size);
+  font-weight: 500;
+  line-height: var(--dalayon-admin-line-height);
+}
+#root .dalayon-editor-form:has([data-dalayon-global-settings-header]) :is(input[type="text"], input[type="number"], input[type="url"], input[type="email"], select, textarea) {
+  font-size: var(--dalayon-admin-text-size);
+  line-height: var(--dalayon-admin-line-height);
+}
+#root .dalayon-editor-form:has([data-dalayon-global-settings-header]) :is(.dalayon-setting-help, label[for] > span, .dalayon-setting-row--stacked p) {
+  color: var(--dalayon-admin-muted);
+  font-size: 12px;
+  line-height: 17px;
+}
+
 .dalayon-outline-page {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -435,8 +469,6 @@ div:has(> .dalayon-outline-slot) { opacity: 1 !important; transition: none !impo
 .dalayon-outline-body {
   padding: 1px 10px 8px;
 }
-.dalayon-global-settings-list { padding-block-start: 8px; }
-.dalayon-global-settings-list .dalayon-outline-edit { padding-inline-start: 7px; }
 .dalayon-settings-description { padding-block: 10px 6px; }
 .dalayon-outline-empty { margin: 0 0 5px 6px; color: var(--outline-muted); font-size: .75rem; }
 .dalayon-outline-list { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }

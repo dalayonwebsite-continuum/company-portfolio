@@ -241,6 +241,36 @@ async function verifyToolMenuPanels(page) {
   }
 }
 
+async function verifyGlobalSettingsCategories(page, rowHeight) {
+  const nav = page.getByRole('navigation', { name: 'Settings categories' });
+  const expected = ['Brand', 'SEO', 'Legal information', 'Article categories', 'Theme', 'Breadcrumbs',
+    'Colors', 'Typography', 'Page layout', 'Buttons', 'Contact', 'Policies'];
+  await nav.getByRole('button', { name: 'Policies', exact: true }).waitFor({ state: 'visible' });
+  const rows = nav.getByRole('button');
+  assert.deepEqual(await rows.evaluateAll(buttons => buttons.map(button => button.innerText.trim())), expected,
+    'Global Settings categories are missing or in the wrong order.');
+
+  const icons = [];
+  for (const row of await rows.all()) {
+    icons.push(await assertCompactMenuRow(row));
+    const style = await row.evaluate(element => {
+      const rowStyle = getComputedStyle(element);
+      const labelStyle = getComputedStyle(element.querySelector('span') ?? element);
+      return { label: element.innerText.trim(), height: element.getBoundingClientRect().height,
+        fontSize: labelStyle.fontSize, lineHeight: labelStyle.lineHeight, fontWeight: labelStyle.fontWeight,
+        gap: rowStyle.columnGap, radius: rowStyle.borderRadius };
+    });
+    assert.ok(Math.abs(style.height - rowHeight) <= 0.5, `${style.label} category row is ${style.height}px tall.`);
+    assert.deepEqual([style.fontSize, style.lineHeight, style.fontWeight, style.gap, style.radius],
+      ['14px', '20px', '500', '9px', '6px'], `${style.label} category typography and layout differ from the compact sidebar.`);
+    await assertControlContrast(row, `Global Settings ${style.label}`);
+  }
+  assert.equal(new Set(icons).size, expected.length, 'Global Settings categories must have distinct icons.');
+  assert.ok(await nav.evaluate(element => element.scrollWidth <= element.clientWidth + 1 &&
+    document.documentElement.scrollWidth <= innerWidth + 2), 'Global Settings navigation scrolls horizontally.');
+  return nav;
+}
+
 async function publicChecks() {
   const dist = resolve('dist');
   const routes = await outputRoutes(dist);
@@ -581,10 +611,59 @@ async function editorChecks() {
     const initialLink = page.locator(`a[href="${systemHash}"]:visible`).first();
     // Return to an editable page to verify the main navigation placement of System Updates.
     await page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Global Settings', exact: true }).click();
-    await page.getByRole('button', { name: 'Policies', exact: true }).waitFor({ state: 'visible' });
-    const categories = page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button');
-    assert.ok(await categories.count() > 4, 'Global Settings categories failed to render.');
-    for (const category of await categories.all()) await assertControlContrast(category, `Global Settings ${await category.innerText()}`);
+    const categoryNav = await verifyGlobalSettingsCategories(page, 34);
+    const brandCategory = categoryNav.getByRole('button', { name: 'Brand', exact: true });
+    const seoCategory = categoryNav.getByRole('button', { name: 'SEO', exact: true });
+    await brandCategory.focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await seoCategory.evaluate(element => document.activeElement === element && element.matches(':focus-visible') &&
+      getComputedStyle(element).outlineStyle !== 'none' && parseFloat(getComputedStyle(element).outlineWidth) >= 2),
+    'Global Settings category keyboard navigation needs a visible focus indicator.');
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { name: 'SEO', exact: true }).waitFor({ state: 'visible' });
+    const description = page.getByLabel('Default meta description', { exact: true });
+    await description.waitFor({ state: 'visible' });
+    assert.equal(await description.evaluate(element => getComputedStyle(element).fontSize), '14px');
+    assert.equal(await page.locator('[data-dalayon-global-settings-header] [data-dalayon-menu-icon]').getAttribute('data-dalayon-menu-icon'), 'seo');
+    await categoryNav.locator('button[aria-current="true"]').filter({ hasText: /^SEO$/ }).waitFor({ state: 'visible' });
+    // The existing outline buttons animate their hover and active colors.
+    await page.waitForFunction(() => {
+      const active = document.querySelector('nav[aria-label="Settings categories"] button[aria-current="true"]');
+      return active && getComputedStyle(active).backgroundColor === 'rgb(228, 239, 254)';
+    });
+    assert.deepEqual(await seoCategory.evaluate(element => {
+      const row = getComputedStyle(element);
+      return [row.backgroundColor, row.color, getComputedStyle(element.querySelector('span') ?? element).fontWeight];
+    }), ['rgb(228, 239, 254)', 'rgb(36, 79, 143)', '650'], 'The selected Global Settings category needs the shared active style.');
+    await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+    await page.getByRole('heading', { name: 'SEO', exact: true }).waitFor({ state: 'hidden' });
+    await categoryNav.locator('button[aria-current="true"]').waitFor({ state: 'hidden' });
+    assert.ok(await seoCategory.evaluate(element => document.activeElement === element),
+      'Closing Global Settings should return focus to the selected category.');
+    await page.locator('[data-dalayon-settings-panel]').waitFor({ state: 'detached' });
+
+    // Start on a mobile viewport before Tina mounts its native responsive editor.
+    const mobileSettingsContext = await isolatedContext({ width: 390, height: 844 });
+    try {
+      const mobileSettings = await mobileSettingsContext.newPage();
+      await visit(mobileSettings, '/admin/index.html#/~/_cms/home');
+      await mobileSettings.getByRole('button', { name: 'Enter Edit Mode', exact: true }).click();
+      await mobileSettings.locator('#tina-iframe').waitFor({ state: 'attached' });
+      await mobileSettings.locator('[data-dalayon-mobile-view]').waitFor({ state: 'attached' });
+      await mobileSettings.getByRole('button', { name: 'Open navigation menu' }).click();
+      await mobileSettings.getByRole('link', { name: 'Global Settings', exact: true }).click();
+      const mobileViews = mobileSettings.getByRole('navigation', { name: 'Mobile editor views' });
+      await mobileViews.getByRole('button', { name: 'Sections', exact: true }).click();
+      await mobileSettings.locator('[data-dalayon-mobile-view="outline"]').waitFor({ state: 'attached' });
+      const mobileCategoryNav = await verifyGlobalSettingsCategories(mobileSettings, 38);
+      await mobileCategoryNav.getByRole('button', { name: 'Typography', exact: true }).click();
+      await mobileSettings.locator('[data-dalayon-mobile-view="edit"]').waitFor({ state: 'attached' });
+      await mobileSettings.getByLabel('Body font', { exact: true }).waitFor({ state: 'visible' });
+      await mobileSettings.getByRole('button', { name: 'Close settings', exact: true }).click();
+      await mobileSettings.locator('[data-dalayon-mobile-view="outline"]').waitFor({ state: 'attached' });
+      await mobileCategoryNav.getByRole('button', { name: 'Typography', exact: true }).waitFor({ state: 'visible' });
+    } finally { await mobileSettingsContext.close(); }
+    console.log('[QA] All 12 Global Settings categories, compact desktop/mobile typography and icons, keyboard selection, and settings panel close verified.');
     if (!(await initialLink.isVisible())) await page.getByRole('button', { name: 'Open navigation menu' }).click();
     await initialLink.waitFor({ state: 'visible' });
     assert.equal(await initialLink.evaluate(link => link.closest('li')?.previousElementSibling?.getAttribute('data-dalayon-menu-group')), 'system',

@@ -11,7 +11,8 @@ import { sameEditorValue } from './preview-history';
 import { VisibilityBadge } from './publishing-status';
 import { PublishPanel } from './publish-panel';
 import { Chevron, Disclosure, outlineItem, outlineItemLabel, SectionOutline, showSectionField, toggleSelectedOutlineActions, useDisclosureState } from './section-outline';
-import { OutlineIcon, type OutlineIconName } from './outline-icons';
+import { OutlineIcon } from './outline-icons';
+import { MenuIcon, type MenuIconName } from './admin-menu-icons';
 import { captureSettingsPanel, hasRetainedSettings, holdEditorOutline, revealEditorOutline, revealEditorSettings } from './outline-transition';
 import { attachPreviewHover, attachPreviewSelection } from './preview-selection';
 
@@ -21,9 +22,10 @@ const pageGroupIslands = {
   Template: ['home', 'site-page', 'project', 'blog'],
   Footer: ['footer-group'],
 };
-const globalSettingsIcons: Partial<Record<string, OutlineIconName>> = {
-  brand: 'image', seo: 'document', legal: 'document', removedArticleCategories: 'article', breadcrumbs: 'link', colors: 'icon',
-  typography: 'text', layout: 'rows', buttons: 'button', navigation: 'mail',
+const globalSettingsIcons: Partial<Record<string, MenuIconName>> = {
+  brand: 'media', seo: 'seo', legal: 'legal', removedArticleCategories: 'categories', theme: 'theme',
+  breadcrumbs: 'breadcrumbs', colors: 'colors', typography: 'typography', layout: 'pageLayout',
+  buttons: 'buttons', navigation: 'inquiries',
 };
 
 export function pageGroupLabel(formId: unknown) {
@@ -351,7 +353,7 @@ export function withGlobalSettingsControls(form: Form) {
     if (!category) return { ...form, fields: [globalSettingsControlsField, settingsPanelField] };
 
     const group = getActiveField(category.name);
-    const header = { ...settingsHeaderField, label: category.label, panelPath: null, icon: globalSettingsIcons[category.name] };
+    const header = { ...settingsHeaderField, label: category.label, panelPath: null, menuIcon: globalSettingsIcons[category.name] ?? 'generic' };
     const fields = inlineSettingsFields(group.fields, { panelPath: category.name, activePath: fieldName, visualPanel: true });
     if (category.description) fields.unshift({ ...settingsDescriptionField, description: category.description });
     const panel: SettingsPanel = { path: category.name, header, fields, activeFieldName: fieldName };
@@ -393,19 +395,19 @@ function GlobalSettingsControls({ tinaForm }: { tinaForm: Form }) {
       <div ref={content} className="dalayon-page-controls w-full">
         <nav className="dalayon-outline" aria-label="Settings categories">
           <div className="dalayon-outline-body dalayon-global-settings-list">
-            <ul className="dalayon-outline-list">
+            <ul className="dalayon-outline-list" data-dalayon-menu-list="">
               {tinaForm.fields.map(({ name, label }) => (
-                <li key={name} className="dalayon-outline-row" data-selected={selected === name}>
-                  <button type="button" className="dalayon-outline-edit" aria-current={selected === name || undefined}
+                <li key={name}>
+                  <button type="button" className="dalayon-outline-edit" data-dalayon-menu-action="" aria-current={selected === name || undefined}
                     onClick={() => select(tinaForm, name)}>
-                    <OutlineIcon name={globalSettingsIcons[name] ?? 'section'} />
+                    <MenuIcon name={globalSettingsIcons[name] ?? 'generic'} />
                     <span>{label || name}</span>
                   </button>
                 </li>
               ))}
-              <li className="dalayon-outline-row">
-                <button type="button" className="dalayon-outline-edit" onClick={() => navigateEditorPage({ url: policiesEditorRoute })}>
-                  <OutlineIcon name="document" />
+              <li>
+                <button type="button" className="dalayon-outline-edit" data-dalayon-menu-action="" onClick={() => navigateEditorPage({ url: policiesEditorRoute })}>
+                  <MenuIcon name="policies" />
                   <span>Policies</span>
                 </button>
               </li>
@@ -499,7 +501,7 @@ function EditorBreadcrumbs({ form, fieldName, pageName, select }: {
   }, [current.path]);
 
   return (
-    <nav className="dalayon-breadcrumbs" aria-label="Breadcrumb">
+    <nav className="dalayon-breadcrumbs" data-dalayon-global-settings-breadcrumbs={isGlobal ? '' : undefined} aria-label="Breadcrumb">
       <ol>
         {trail.slice(0, -1).map(({ path, label }, index) => (
           <li key={path}>
@@ -1196,8 +1198,8 @@ function SettingsHeader({ tinaForm, field }: { tinaForm: Form; field: AnyField }
   }, [carousel, group, panelActive, panelPath, slideSelection, tinaForm.id]);
 
   return (
-    <div ref={header} data-section-settings-header="" className="dalayon-settings-header">
-      <OutlineIcon name={icon} />
+    <div ref={header} data-section-settings-header="" data-dalayon-global-settings-header={field.menuIcon ? '' : undefined} className="dalayon-settings-header">
+      {field.menuIcon ? <MenuIcon name={field.menuIcon} /> : <OutlineIcon name={icon} />}
       <h2 id={titleId} title={name}>{name}</h2>
       {visualEditor && panelPath && !panelPath.includes('.reviewContent.columns.') &&
         <button type="button" data-dalayon-settings-actions="" aria-label="Settings actions" title="Settings actions"
