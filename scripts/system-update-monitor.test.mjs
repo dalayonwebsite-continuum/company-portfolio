@@ -18,6 +18,7 @@ async function bundle(entry, mock = false) {
   return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString('base64')}`);
 }
 
+const { loadAutomaticTypeScriptCandidate } = await bundle('src/editor/system-updates.ts');
 const { getSystemUpdateAttention } = await bundle('src/lib/system-update-monitor.ts');
 const { githubSystemUpdateReadFetcher } = await bundle('src/editor/system-update-read.ts');
 const { readSecurityArtifactZip } = await bundle('src/editor/system-security-artifact.ts');
@@ -48,6 +49,64 @@ test('current review signals include v4 once, candidates, and urgent security wi
   assert.ok(queue.items.every(item => !item.label.includes('zod')));
   assert.equal(getSystemUpdateAttention(undefined, { state: 'unverified' }).count, null);
   assert.equal(getSystemUpdateAttention(status(), { state: 'unverified' }).incomplete, true);
+});
+
+test('full-stack release signals are grouped and avoid duplicate compiler and exact PR reviews', () => {
+  const dependencies = [
+    { name: 'astro', installed: '7.1.0', latest: '8.0.0', change: 'major', path: 'major', state: 'available' },
+    { name: 'react', installed: '19.0.0', latest: '19.1.0', change: 'minor', path: 'batch', state: 'available' },
+    { name: '@netlify/blobs', installed: '11.1.15', latest: '11.1.16', change: 'patch', path: 'batch', state: 'available' },
+    { name: 'typescript', installed: '6.0.3', latest: '7.1.2', change: 'major', path: 'typescript', state: 'available' },
+    { name: 'tinacms', installed: '3.15.4', latest: '4.0.0', change: 'major', path: 'tina', state: 'available' },
+  ];
+  const technologyStack = { dependencies, incomplete: false, node: { state: 'available', configured: ['Netlify build: 22'], latest: '24.10.0' },
+    actions: [{ name: 'actions/checkout', state: 'available', latest: '7.1.0' }] };
+  const openRequests = [{ title: 'Bump astro from 7.1.0 to 8.0.0', number: 12, sha, state: 'open', candidateType: 'technology-major', migrationEligible: true, qa: { state: 'passed' } }];
+  const queue = getSystemUpdateAttention(status({ technologyStack, openRequests }), security);
+  assert.equal(queue.items.filter(item => item.href === '#technology-stack-title').length, 3);
+  assert.equal(queue.items.find(item => item.key.startsWith('stack:batch:')).label, '2 stable npm updates to review');
+  assert.ok(!queue.items.some(item => item.key.startsWith('stack:major:')));
+  assert.equal(queue.items.find(item => item.href === '#request-12').state, 'ready');
+  assert.equal(queue.items.filter(item => item.key.startsWith('v4:')).length, 1);
+  assert.equal(getSystemUpdateAttention(status({ technologyStack: { ...technologyStack, incomplete: true } }), security).incomplete, true);
+});
+
+test('the pending TypeScript compatibility signal alerts again when a supported checker becomes available', () => {
+  const request = { number: 8, sha, title: 'Major TypeScript update', state: 'open', stageEligible: false, qa: { state: 'failed' },
+    reviewReason: 'Major dependency update requires separate review.' };
+  const current = status({ packages: [], v4: { state: 'not-released' }, openRequests: [{ ...request,
+    compatibility: { state: 'waiting', reason: 'Astro checker excludes TypeScript 7.' } }] });
+  const supported = { ...current, openRequests: [{ ...request, compatibility: { state: 'review', reason: 'A checker declares support. Rerun full QA.' } }] };
+  const before = getSystemUpdateAttention(current);
+  const after = getSystemUpdateAttention(supported);
+  assert.equal(before.count, 1);
+  assert.equal(after.count, 1);
+  assert.equal(before.items[0].href, after.items[0].href);
+  assert.notEqual(before.items[0].key, after.items[0].key);
+  assert.match(before.items[0].detail, /excludes/);
+  assert.match(after.items[0].detail, /Rerun full QA/);
+  assert.equal(after.items[0].state, 'warning');
+});
+
+test('ecosystem revision changes keep TypeScript review grouped and also monitor when Dependabot has no request', () => {
+  const request = { number: 8, sha, title: 'TypeScript 7', state: 'open', stageEligible: false, typescriptTarget: '7.1.2', qa: { state: 'failed' },
+    compatibility: { state: 'waiting', reason: 'Dependency toolchain waiting.' } };
+  const compiler = { installed: '6.0.3', target: '7.1.2', state: 'waiting', revision: 'before', guidance: 'Review coordinated dependency support.', incomplete: false };
+  const base = status({ packages: [], v4: { state: 'not-released' }, typescriptMigration: compiler, openRequests: [request] });
+  const first = getSystemUpdateAttention(base);
+  const changed = getSystemUpdateAttention({ ...base, typescriptMigration: { ...compiler, revision: 'after' } });
+  assert.equal(first.count, 1);
+  assert.equal(changed.count, 1);
+  assert.notEqual(first.items[0].key, changed.items[0].key);
+  const migration = { ...request, number: 12, sha: '4'.repeat(40), candidateType: 'typescript-7', migrationEligible: true, qa: { state: 'passed' } };
+  const grouped = getSystemUpdateAttention({ ...base, openRequests: [request, migration] });
+  assert.equal(grouped.count, 1);
+  assert.equal(grouped.items[0].href, '#request-12');
+  assert.equal(grouped.items[0].state, 'ready');
+  const without = getSystemUpdateAttention({ ...base, openRequests: [] });
+  assert.equal(without.count, 1);
+  assert.equal(without.items[0].href, '#typescript-migration-title');
+  assert.equal(getSystemUpdateAttention({ ...base, typescriptMigration: { ...compiler, installed: '7.1.2' }, openRequests: [] }).count, 0);
 });
 
 test('an exact passing combined batch replaces only its included compatible requests in the review count', () => {
@@ -83,6 +142,16 @@ test('an exact passing combined batch replaces only its included compatible requ
   const older = getSystemUpdateAttention({ ...base, currentMain: '1'.repeat(40) }, acceptedOnly);
   assert.equal(older.incomplete, true);
   assert.deepEqual(older.items.slice(0, 3).map(item => item.href), ['#request-6', '#request-7', '#request-8']);
+});
+
+test('applied private staging does not prompt another review but genuine new requests and stale batches remain visible', () => {
+  const request = { number: 8, sha, title: 'Major TypeScript update', state: 'open', stageEligible: false, reviewReason: 'Major dependency update requires separate review.' };
+  const acceptedOnly = { ...security, state: 'passed', production: 0, findings: security.findings.filter(finding => finding.category === 'accepted') };
+  const staged = { state: 'available', sha, mainFreshness: 'behind', qa: { state: 'passed' }, appliedRelease: { sha: 'b'.repeat(40) } };
+  const current = status({ packages: [], v4: { state: 'not-released' }, openRequests: [request], staging: staged, batch: { state: 'released' } });
+  assert.deepEqual(getSystemUpdateAttention(current, acceptedOnly).items.map(item => item.href), ['#request-8']);
+  const fresh = { ...current, batch: { state: 'stale' }, openRequests: [...current.openRequests, { ...request, number: 9, title: 'New update' }] };
+  assert.deepEqual(getSystemUpdateAttention(fresh, acceptedOnly).items.map(item => item.href), ['#request-8', '#request-9', '#batch-title']);
 });
 
 test('GitHub read credential is isolated to the exact HTTPS repository and only safe read methods', async () => {
@@ -405,4 +474,105 @@ test('confirmed rejection can retry; ambiguous delivery preserves individual cla
   assert.equal(uncertain.sends.length, 2);
   assert.match(uncertain.sends[1].body.text, /example-new/);
   assert.doesNotMatch(uncertain.sends[1].body.text, /tinacms 4\.0\.0 migration/);
+});
+
+test('automatic ready migration replaces the historical compiler request with one notification keyed to the exact candidate', () => {
+  const compiler = { installed: '6.0.3', target: '7.1.2', state: 'review', revision: 'observed', guidance: 'Review.' };
+  const candidate = { state: 'ready', sha, reason: 'Full QA passed.', qa: { state: 'passed' } };
+  const request = { number: 8, sha, title: 'TypeScript 7', state: 'open', stageEligible: false, typescriptTarget: '7.1.2', qa: { state: 'failed' } };
+  const base = status({ packages: [], v4: { state: 'not-released' }, typescriptMigration: compiler,
+    automaticTypeScript: candidate, openRequests: [request] });
+  const queue = getSystemUpdateAttention(base);
+  assert.equal(queue.count, 1);
+  assert.equal(queue.items[0].state, 'ready');
+  assert.equal(queue.items[0].href, '#typescript-migration-title');
+  assert.match(queue.items[0].key, new RegExp(sha));
+  assert.equal(getSystemUpdateAttention({ ...base, openRequests: [] }).items[0].key, queue.items[0].key);
+  assert.notEqual(getSystemUpdateAttention({ ...base, automaticTypeScript: { ...candidate, sha: 'c'.repeat(40) } }).items[0].key, queue.items[0].key);
+  const stageSha = 'd'.repeat(40);
+  const currentMain = 'e'.repeat(40);
+  const staged = { ...base, currentMain, automaticTypeScript: { ...candidate, state: 'staged', stageSha },
+    staging: { state: 'available', sha: stageSha, mainSha: currentMain, mainFreshness: 'current', preview: 'verified', qa: { state: 'passed' } } };
+  const stageQueue = getSystemUpdateAttention(staged);
+  assert.equal(stageQueue.count, 1);
+  assert.equal(stageQueue.items[0].state, 'ready');
+  assert.equal(getSystemUpdateAttention({ ...staged, staging: { ...staged.staging, sha: 'f'.repeat(40) } }).count, 2);
+});
+
+test('automatic migration dashboard requires the exact current candidate, artifact and every matching QA check', async () => {
+  const main = 'b'.repeat(40);
+  const prep = 'c'.repeat(40);
+  const mainTree = 'd'.repeat(40);
+  const candidateTree = 'e'.repeat(40);
+  const revision = 'f'.repeat(64);
+  const version = '7.1.2';
+  const branch = 'cms-migration/typescript-7-' + version + '-' + main + '-auto-' + revision.slice(0, 16);
+  const ecosystem = { state: 'review', target: version, revision, prepareAllowed: true, incomplete: true };
+  const repository = { full_name: 'dalayonwebsite-continuum/company-portfolio' };
+  const publication = { mainSha: main, version, branch, preparationSha: prep, runId: 700, runAttempt: 1, artifactDigest: '9'.repeat(64), observationRevision: revision };
+  const preparation = { mode: 'automatic', mainSha: main, version, observationRevision: revision, runId: 700, runAttempt: 1 };
+  const origin = { name: 'Automatic TypeScript 7 migration candidate', head_sha: main, head_branch: 'main', id: 700, run_attempt: 1,
+    workflow_id: 701, event: 'workflow_run', head_repository: repository, status: 'completed', conclusion: 'success' };
+  const tests = { id: 702, run_attempt: 1, workflow_id: 703, name: 'System Updates QA', event: 'workflow_dispatch',
+    head_sha: sha, head_branch: branch, head_repository: repository, status: 'completed', conclusion: 'success' };
+  const steps = ['Verify checked-out revision', 'Install locked dependencies', 'Test the security policy', 'Test the staging policy',
+    'Evaluate production and development advisories', 'Install Chromium for browser checks', 'Run isolated update compatibility tests'];
+  const signed = 'https://productionresultssa15.blob.core.windows.net/actions-results/test/artifact.zip?sig=fixture';
+  const result = data => ({ state: 'ok', data });
+  const find = async (options = {}) => {
+    const proof = { ...publication, headSha: options.artifactMismatch ? prep : sha };
+    const archive = zipFixture(JSON.stringify(proof), { name: 'publication.json' });
+    const digest = 'sha256:' + createHash('sha256').update(archive).digest('hex');
+    const read = async input => {
+      const path = new URL(input).pathname;
+      if (path.endsWith('/branches/' + branch)) return options.noBranch ? { state: 'missing' } : result({ name: branch, commit: { sha } });
+      if (path.endsWith('/actions/workflows/auto-typescript-7.yml')) return result({ id: 701, name: origin.name, path: '.github/workflows/auto-typescript-7.yml' });
+      if (path.endsWith('/actions/workflows/auto-typescript-7.yml/runs')) return result({ total_count: 1, workflow_runs: [{ ...origin, ...options.origin }] });
+      if (path.endsWith('/commits/' + sha)) return result({ sha, parents: [{ sha: prep }], commit: { tree: { sha: candidateTree },
+        message: 'DALAYON_TYPESCRIPT7_AUTOMATIC_CANDIDATE_V1: ' + JSON.stringify(publication) } });
+      if (path.endsWith('/commits/' + main)) return result({ sha: main, commit: { tree: { sha: mainTree } } });
+      if (path.includes('/compare/')) return result({ status: 'ahead', behind_by: 0, total_commits: 2,
+        base_commit: { sha: main }, merge_base_commit: { sha: main }, commits: [
+          { sha: prep, parents: [{ sha: main }], commit: { tree: { sha: mainTree },
+            message: 'DALAYON_TYPESCRIPT7_PREPARATION_V1: ' + JSON.stringify(preparation) } }, { sha }
+        ], files: ['package.json', 'package-lock.json', ...(options.protectedPath ? ['src/editor/SystemUpdatesApp.astro'] : [])].map(filename => ({ filename, status: 'modified' })) });
+      if (path.endsWith('/contents/package.json')) {
+        const file = Buffer.from(JSON.stringify({ devDependencies: { typescript: version } }));
+        return result({ type: 'file', path: 'package.json', encoding: 'base64', size: file.length, content: file.toString('base64') });
+      }
+      if (path.endsWith('/actions/runs/700/attempts/1')) return result({ ...origin, ...options.origin });
+      if (path.endsWith('/actions/runs/700/attempts/1/jobs')) return result({ jobs: [{ name: 'Publish guarded review branch',
+        steps: ['Validate candidate artifact and publish guarded branch', 'Upload publication receipt'].map(name => ({ name, conclusion: options.failedPublication ? 'failure' : 'success' })) }] });
+      if (path.endsWith('/actions/runs/700/artifacts')) return result({ total_count: 1, artifacts: [{ id: 704, name: 'typescript7-publication-700-1',
+        digest, size_in_bytes: archive.length, expired: Boolean(options.expired),
+        archive_download_url: 'https://api.github.com/repos/dalayonwebsite-continuum/company-portfolio/actions/artifacts/704/zip',
+        workflow_run: { id: 700, head_sha: main, head_branch: 'main' } }] });
+      if (path.endsWith('/actions/workflows/system-updates.yml')) return result({ id: 703, name: 'System Updates QA', path: '.github/workflows/system-updates.yml' });
+      if (path.endsWith('/actions/workflows/system-updates.yml/runs')) return result({ total_count: 1, workflow_runs: [{ ...tests, ...options.qa }] });
+      if (path.endsWith('/actions/runs/702/attempts/1/jobs')) return result({ jobs: [{ name: 'Compatibility and security', conclusion: 'success',
+        steps: steps.map((name, index) => ({name, conclusion: options.missingStep && index === 6 ? 'skipped' : 'success'})) }] });
+      throw Error('Unexpected fixture URL ' + input);
+    };
+    const fetcher = async (input, init) => {
+      assert.equal(new Headers(init?.headers).has('Authorization'), false);
+      if (String(input).endsWith('/actions/artifacts/704/zip')) return new Response(null, { status: 302, headers: { Location: signed } });
+      assert.equal(input, signed);
+      return new Response(archive);
+    };
+    return loadAutomaticTypeScriptCandidate(ecosystem, main, { state: 'missing' }, read, fetcher);
+  };
+  const ready = await find();
+  assert.equal(ready.state, 'ready');
+  assert.equal(ready.sha, sha);
+  assert.match(ready.compareUrl, new RegExp(main + '\.\.\.' + sha));
+  assert.equal((await find({ noBranch: true, origin: { status: 'in_progress' } })).state, 'preparing');
+  assert.equal((await find({ noBranch: true, origin: { conclusion: 'failure' } })).state, 'failed');
+  assert.equal((await find({ qa: { status: 'in_progress', conclusion: null } })).state, 'testing');
+  assert.equal((await find({ qa: { conclusion: 'failure' } })).state, 'failed');
+  assert.equal((await find({ failedPublication: true })).state, 'failed');
+  for (const check of [{ expired: true }, { artifactMismatch: true }, { protectedPath: true }, { missingStep: true }]) {
+    assert.equal((await find(check)).state, 'unverified');
+  }
+  const waiting = await loadAutomaticTypeScriptCandidate({ ...ecosystem, state: 'waiting', prepareAllowed: false }, main, { state: 'missing' }, async () => { throw Error('No candidate read while waiting'); });
+  assert.equal(waiting.state, 'waiting');
 });

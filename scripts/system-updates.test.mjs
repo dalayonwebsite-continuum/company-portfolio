@@ -7,8 +7,9 @@ const bundle = async entry => {
   return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString('base64')}`);
 };
 const { loadSystemUpdateStatus, loadSystemUpdateBatchStatus } = await bundle('src/editor/system-updates.ts');
-const { systemUpdateBuildFromLock, systemUpdatePackages } = await bundle('src/lib/system-updates.ts');
+const { systemUpdateBuildFromLock, systemUpdatePackages, typescriptMigrationPackages } = await bundle('src/lib/system-updates.ts');
 const { evaluateTinaV4ReleaseStatus, checkTinaV4Release } = await bundle('src/lib/tinacms-v4.ts');
+const { loadTypeScriptMigrationStatus, typescriptMigrationIssues, typeScriptPeerSupport } = await bundle('src/lib/typescript-migration.ts');
 
 const candidateSha = 'a'.repeat(40);
 const previousSha = 'b'.repeat(40);
@@ -31,7 +32,7 @@ function run(id, sha, branch, event, conclusion = 'success', baseSha = previousS
 const ok = data => new Response(JSON.stringify(data), { status: 200 });
 const absent = () => new Response('Not found', { status: 404 });
 
-function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls = [], failedRegistry = false, failedGithub = false, latest = '1.0.0', scopedLatest = null, scopedUnavailable = false, behindBy = 0, candidateBehind = 0, mainAvailable = true, manifests = {} } = {}) {
+function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls = [], failedRegistry = false, failedGithub = false, latest = '1.0.0', scopedLatest = null, scopedUnavailable = false, checkerLatest, toolchainLatest = {}, issueStates = {}, behindBy = 0, candidateBehind = 0, mainAvailable = true, manifests = {}, candidateFiles = [], qaSteps = [] } = {}) {
   return async raw => {
     const url = new URL(raw);
     const path = url.pathname;
@@ -42,16 +43,26 @@ function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls
         if (scopedUnavailable) return new Response('', { status: 503 });
         return scopedLatest ? ok({ name, version: scopedLatest }) : absent();
       }
+      if (name === '@astrojs/check') return checkerLatest ? ok(checkerLatest) : new Response('', { status: 503 });
+      if (Object.hasOwn(toolchainLatest, name)) return toolchainLatest[name] ? ok(toolchainLatest[name]) : absent();
+      if (name === 'typescript') return ok({ name, version: '7.1.2' });
       return ok({ name, version: name === 'tinacms' ? latest : '1.0.0' });
     }
     assert.equal(url.host, 'api.github.com');
     if (failedGithub) return new Response('', { status: 403 });
+    const issue = typescriptMigrationIssues.find(issue => issue.apiUrl === url.href);
+    if (issue) {
+      const state = issueStates[issue.number] ?? 'closed';
+      return state === 'unknown' ? absent() : ok({ number: issue.number, html_url: issue.url,
+        repository_url: `https://api.github.com/repos/${issue.repository}`, state, ...(state === 'closed' ? { state_reason: 'completed' } : {}) });
+    }
     if (path.endsWith('/pulls')) return ok(pulls);
     if (path.endsWith('/actions/runs')) return ok({ workflow_runs: [] });
     if (path.endsWith('/branches/cms-updates')) return branch ? ok({ name: 'cms-updates', commit: { sha: stagingSha } }) : absent();
     if (path.endsWith('/branches/main')) return mainAvailable ? ok({ name: 'main', commit: { sha: previousSha } }) : absent();
     if (path.endsWith('/branches/cms-update-all')) return absent();
     if (path.endsWith('/update-all.yml/runs')) return ok({ total_count: 0, workflow_runs: [] });
+    if (path.endsWith(`/commits/${stagingSha}`)) return absent();
     if (path.endsWith('/contents/package.json')) {
       const manifest = manifests[url.searchParams.get('ref')];
       if (!manifest) return absent();
@@ -59,7 +70,8 @@ function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls
       return ok({ type: 'file', path: 'package.json', encoding: 'base64', size: data.length, content: data.toString('base64') });
     }
     if (path.includes('/compare/main...')) return behindBy === null ? absent() : ok({ base_commit: { sha: previousSha }, behind_by: behindBy });
-    if (path.includes(`/compare/${previousSha}...`)) return candidateBehind === null ? absent() : ok({ status: candidateBehind ? 'diverged' : 'ahead', base_commit: { sha: previousSha }, merge_base_commit: { sha: candidateBehind ? stagingSha : previousSha }, behind_by: candidateBehind, ahead_by: 1 });
+    if (path.includes(`/compare/${previousSha}...`)) return candidateBehind === null ? absent() : ok({ status: candidateBehind ? 'diverged' : 'ahead', base_commit: { sha: previousSha }, merge_base_commit: { sha: candidateBehind ? stagingSha : previousSha }, behind_by: candidateBehind, ahead_by: 1, files: candidateFiles });
+    if (/\/actions\/runs\/\d+\/attempts\/\d+\/jobs$/.test(path)) return ok({ jobs: [{ name: 'Compatibility and security', conclusion: 'success', steps: qaSteps }] });
     if (path.endsWith('/system-updates.yml/runs')) return ok({ workflow_runs: url.searchParams.has('branch') ? (stagingRun ? [stagingRun] : []) : pullRuns });
     if (path.endsWith('/check-runs')) return ok({ check_runs: netlifySha ? [{ head_sha: netlifySha, app: { slug: 'netlify' }, name: 'netlify/dalayon-website-continuum/branch-deploy', status: 'completed', conclusion: 'success' }] : [] });
     if (path.endsWith('/status')) return ok({ sha: stagingSha, statuses: [] });
@@ -67,6 +79,36 @@ function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls
     assert.fail(`Unexpected request: ${url.pathname}`);
   };
 }
+
+test('generic dependency major review requires current-main ancestry, protected scope and complete exact tests', async () => {
+  const proposal = pull(1, { title: 'Bump astro from 7.1.0 to 8.0.0', branch: 'dependabot/npm_and_yarn/astro-8.0.0' });
+  const pullRun = { ...run(39, candidateSha, proposal.head.ref, 'pull_request'), run_attempt: 1 };
+  const qaSteps = ['Verify checked-out revision', 'Install locked dependencies', 'Test the security policy', 'Test the staging policy',
+    'Evaluate production and development advisories', 'Install Chromium for browser checks', 'Run isolated update compatibility tests']
+    .map(name => ({ name, conclusion: 'success' }));
+  const candidateFiles = ['package.json', 'package-lock.json'].map(filename => ({ filename, status: 'modified' }));
+  const baseManifest = { dependencies: { astro: '^7.1.0' }, devDependencies: { typescript: '^6.0.3' } };
+  const candidateManifest = { dependencies: { astro: '^8.0.0' }, devDependencies: { typescript: '^6.0.3' } };
+  const options = { pulls: [proposal], pullRuns: [pullRun], qaSteps, candidateFiles, manifests: { [previousSha]: baseManifest, [candidateSha]: candidateManifest } };
+  const requested = (await loadSystemUpdateStatus(snapshot, fakeFetch(options))).openRequests[0];
+  assert.equal(requested.candidateType, 'technology-major');
+  assert.equal(requested.migrationEligible, true);
+  assert.equal(requested.stageEligible, false, 'Major upgrades may never use the routine approval path.');
+  const grouped = pull(1, { title: 'Bump the astro-major group across 1 directory with 2 updates', branch: 'dependabot/npm_and_yarn/astro-major-1234' });
+  const groupedRequest = (await loadSystemUpdateStatus(snapshot, fakeFetch({ ...options, pulls: [grouped],
+    pullRuns: [{ ...run(40, candidateSha, grouped.head.ref, 'pull_request'), run_attempt: 1 }] }))).openRequests[0];
+  assert.equal(groupedRequest.candidateType, 'technology-major');
+  assert.equal(groupedRequest.migrationEligible, true);
+  assert.equal(groupedRequest.stageEligible, false);
+  for (const invalid of [
+    { candidateFiles: [...candidateFiles, { filename: 'src/editor/SystemUpdatesApp.astro', status: 'modified' }] },
+    { qaSteps: qaSteps.slice(0, -1) }, { candidateBehind: 1 },
+    { manifests: { [previousSha]: baseManifest, [candidateSha]: { ...candidateManifest, devDependencies: { typescript: '^7.1.2' } } } },
+  ]) {
+    const blocked = (await loadSystemUpdateStatus(snapshot, fakeFetch({ ...options, ...invalid }))).openRequests[0];
+    assert.equal(blocked.migrationEligible, false);
+  }
+});
 
 const batchSha = 'd'.repeat(40);
 const batchTree = 'e'.repeat(40);
@@ -145,6 +187,137 @@ test('Update All recognizes approval on exact-tree staging history and rejects u
   assert.equal((await batchFixture({ stage, stageCommit: wrongTree })).state, 'ready');
 });
 
+const releaseSha = 'f'.repeat(40);
+const laterMainSha = '9'.repeat(40);
+const laterTree = '8'.repeat(40);
+const duplicateSha = '2'.repeat(40);
+const releaseRunId = 703;
+const stageReceipt = { kind: 'combined', mainSha: previousSha, candidateSha: batchSha, runId: 704, runAttempt: 1 };
+const releaseReceipt = { kind: 'combined', mainSha: previousSha, stagingSha, candidateSha: batchSha, runId: releaseRunId, runAttempt: 1,
+  stageApprovalRun: 704, stageApprovalAttempt: 1, stageQaRun: 705, stageQaAttempt: 1,
+  deployment: { kind: 'owner-verified-private-deploy', deployId: 'a'.repeat(24) } };
+const releaseBranch = `cms-release/${stagingSha}-${releaseRunId}-1`;
+
+function releasedFetch({ current = releaseSha, receipt = releaseReceipt, approval = stageReceipt, stageRunConclusion = 'success', releaseTree = batchTree, releasedAncestor = true,
+  changedDependencies = false, requests = [proposed, excludedProposal], preparation = [preparationRun], releaseRunConclusion = 'success',
+  duplicateReport, duplicateTree = batchTree, mainTree = laterTree } = {}) {
+  const fallback = fakeFetch({ pulls: requests, stagingRun: run(705, stagingSha, 'cms-updates', 'push') });
+  return async raw => {
+    const url = new URL(raw);
+    const path = url.pathname;
+    if (path.endsWith('/branches/main')) return ok({ name: 'main', commit: { sha: current } });
+    if (path.includes('/compare/main...')) return ok({ base_commit: { sha: current }, behind_by: 1 });
+    if (path.endsWith(`/commits/${stagingSha}`)) return ok({ sha: stagingSha, parents: [{ sha: batchSha }],
+      commit: { message: `DALAYON_STAGE_APPROVAL_V1: ${JSON.stringify(approval)}`, tree: { sha: batchTree } } });
+    if (path.endsWith('/actions/runs/704/attempts/1')) return ok({ ...run(704, previousSha, 'main', 'workflow_dispatch', stageRunConclusion),
+      name: 'Stage System Update', run_attempt: 1 });
+    if (path.endsWith(`/commits/${batchSha}`)) return ok({ sha: batchSha, parents: [{ sha: previousSha }],
+      commit: { message: `Prepare Update All candidate\n\nUpdate-All: ${JSON.stringify(preparedReport)}`, tree: { sha: batchTree } } });
+    if (path.endsWith(`/commits/${duplicateSha}`)) return ok({ sha: duplicateSha, parents: [{ sha: batchSha }, { sha: previousSha }],
+      commit: { message: `Prepare Update All candidate\n\nUpdate-All: ${JSON.stringify(duplicateReport)}`, tree: { sha: duplicateTree } } });
+    if (path.endsWith('/prepare-system-release.yml/runs')) {
+      assert.equal(url.searchParams.get('head_sha'), previousSha);
+      return ok({ total_count: 1, workflow_runs: [{ ...run(releaseRunId, previousSha, 'main', 'workflow_dispatch', releaseRunConclusion),
+        name: 'Prepare System Release', run_attempt: 1 }] });
+    }
+    if (path.endsWith(`/branches/${releaseBranch}`)) return ok({ name: releaseBranch, commit: { sha: releaseSha } });
+    if (path.endsWith(`/commits/${releaseSha}`)) return ok({ sha: releaseSha, parents: [{ sha: previousSha }],
+      commit: { message: `DALAYON_SYSTEM_RELEASE_V1: ${JSON.stringify(receipt)}`, tree: { sha: releaseTree } } });
+    if (path.includes(`/compare/${releaseSha}...${current}`)) return ok({ status: releasedAncestor ? 'ahead' : 'diverged', behind_by: releasedAncestor ? 0 : 1,
+      base_commit: { sha: releaseSha }, merge_base_commit: { sha: releasedAncestor ? releaseSha : previousSha } });
+    if (path.endsWith(`/commits/${laterMainSha}`)) return ok({ sha: laterMainSha, commit: { tree: { sha: mainTree } } });
+    if (path.endsWith(`/git/trees/${batchTree}`) || path.endsWith(`/git/trees/${laterTree}`)) {
+      const tree = path.split('/').at(-1);
+      const lock = changedDependencies && tree === laterTree ? '7'.repeat(40) : '6'.repeat(40);
+      return ok({ sha: tree, truncated: false, tree: [{ path: 'package.json', type: 'blob', mode: '100644', sha: '5'.repeat(40) },
+        { path: 'package-lock.json', type: 'blob', mode: '100644', sha: lock }] });
+    }
+    if (path.endsWith('/update-all.yml/runs')) return ok({ total_count: preparation.length, workflow_runs: preparation });
+    if (path.endsWith('/branches/cms-update-all')) return ok({ name: 'cms-update-all', commit: { sha: duplicateReport ? duplicateSha : batchSha } });
+    return fallback(raw);
+  };
+}
+
+test('verified combined releases acknowledge the consumed stage and only the exact included request without changing GitHub PR state', async () => {
+  for (const options of [{ current: releaseSha }, { current: laterMainSha, mainTree: batchTree }, { current: laterMainSha }]) {
+    const status = await loadSystemUpdateStatus(snapshot, releasedFetch(options));
+    assert.equal(status.batch.state, 'released');
+    assert.equal(status.staging.appliedRelease.sha, releaseSha);
+    assert.equal(status.staging.appliedRelease.deployment, 'owner-verified-private-deploy');
+    assert.equal(status.staging.mainFreshness, 'behind');
+    assert.equal(status.staging.preview, 'unverified');
+    assert.deepEqual(status.openRequests.map(request => request.number), [2]);
+    assert.equal(status.history[0].number, 1);
+    assert.equal(status.history[0].state, 'applied');
+  }
+});
+
+test('future TypeScript release recognizes only the verified historical migration receipt and exact migrated request', async () => {
+  const request = pull(15, { sha: batchSha, branch: `cms-migration/typescript-7-7.1.2-${previousSha}`, login: 'owner' });
+  const approval = { ...stageReceipt, kind: 'typescript-7', typescriptVersion: '7.1.2', pullRequest: 15 };
+  const receipt = { ...releaseReceipt, kind: 'typescript-7', typescriptVersion: '7.1.2' };
+  const fixture = { approval, receipt, requests: [request] };
+  const status = await loadSystemUpdateStatus(snapshot, releasedFetch(fixture));
+  assert.equal(status.staging.appliedRelease, undefined);
+  assert.equal(status.staging.appliedMigration.sha, releaseSha);
+  assert.equal(status.staging.appliedMigration.typescriptVersion, '7.1.2');
+  assert.equal(status.staging.appliedMigration.dependenciesMatch, true);
+  assert.equal(status.openRequests.length, 0);
+  assert.equal(status.history[0].state, 'applied');
+  assert.equal(status.batch.state, 'no-updates');
+  const newCompatible = await loadSystemUpdateStatus(snapshot, releasedFetch({ ...fixture, requests: [request, pull(16)] }));
+  assert.equal(newCompatible.batch.state, 'stale');
+  for (const invalid of [{ receipt: { ...receipt, typescriptVersion: '7.2.0' } }, { stageRunConclusion: 'failure' },
+    { current: laterMainSha, releasedAncestor: false }]) {
+    const blocked = await loadSystemUpdateStatus(snapshot, releasedFetch({ ...fixture, ...invalid }));
+    assert.equal(blocked.staging.appliedMigration, undefined);
+    assert.equal(blocked.openRequests.length, 1);
+  }
+});
+
+test('an applied automatic TypeScript migration is recognized without a pull request number', async () => {
+  const approval = { ...stageReceipt, kind: 'typescript-7', typescriptVersion: '7.1.2', automatic: true };
+  const receipt = { ...releaseReceipt, kind: 'typescript-7', typescriptVersion: '7.1.2' };
+  const verified = await loadSystemUpdateStatus(snapshot, releasedFetch({ approval, receipt, requests: [] }));
+  assert.equal(verified.staging.appliedMigration.sha, releaseSha);
+  assert.equal(verified.staging.appliedMigration.typescriptVersion, '7.1.2');
+  assert.equal(verified.staging.appliedMigration.pullRequest, undefined);
+  assert.equal(verified.staging.appliedMigration.dependenciesMatch, true);
+  assert.equal(verified.batch.state, 'no-updates');
+});
+
+test('unmerged, unauthorized, mismatched and superseded receipts never conceal pending updates', async () => {
+  for (const overrides of [{ receipt: { ...releaseReceipt, candidateSha: stagingSha } }, { releaseTree: stagingSha },
+    { current: laterMainSha, releasedAncestor: false }, { releaseRunConclusion: 'failure' }, { receipt: { ...releaseReceipt, deployment: undefined } }]) {
+    const status = await loadSystemUpdateStatus(snapshot, releasedFetch(overrides));
+    assert.equal(status.staging.appliedRelease, undefined);
+    assert.equal(status.batch.state, 'stale');
+    assert.deepEqual(status.openRequests.map(request => request.number), [1, 2]);
+  }
+  const changed = await loadSystemUpdateStatus(snapshot, releasedFetch({ current: laterMainSha, changedDependencies: true }));
+  assert.equal(changed.staging.appliedRelease.dependenciesMatch, false);
+  assert.deepEqual(changed.openRequests.map(request => request.number), [1, 2]);
+  const refreshed = await loadSystemUpdateStatus(snapshot, releasedFetch({ requests: [pull(1, { sha: stagingSha }), excludedProposal, pull(3)] }));
+  assert.deepEqual(refreshed.openRequests.map(request => request.number), [1, 2, 3]);
+  const freshBatch = await loadSystemUpdateStatus(snapshot, releasedFetch({ preparation: [{ ...preparationRun, id: batchRunId + 1,
+    head_sha: releaseSha, status: 'in_progress' }, preparationRun] }));
+  assert.equal(freshBatch.batch.state, 'preparing');
+});
+
+test('a repeated preparation against the former main is historical only when its exact tree and request scope were applied', async () => {
+  const duplicateReport = { ...preparedReport, runId: batchRunId + 1 };
+  const preparation = [{ ...preparationRun, id: duplicateReport.runId }, preparationRun];
+  const duplicate = { duplicateReport, preparation, current: laterMainSha };
+  const released = await loadSystemUpdateStatus(snapshot, releasedFetch(duplicate));
+  assert.equal(released.batch.state, 'released');
+  assert.equal(released.batch.sha, batchSha);
+  for (const options of [{ duplicateTree: laterTree }, { changedDependencies: true },
+    { duplicateReport: { ...duplicateReport, included: [{ ...duplicateReport.included[0], sha: stagingSha }] } }]) {
+    const status = await loadSystemUpdateStatus(snapshot, releasedFetch({ ...duplicate, ...options }));
+    assert.equal(status.batch.state, 'stale');
+  }
+});
+
 test('build snapshot uses locked package copies and excludes unrelated lock entries', () => {
   const build = systemUpdateBuildFromLock({ packages: {
     '': { devDependencies: { tinacms: '^3.15.4' } },
@@ -199,6 +372,167 @@ test('all same-repository Dependabot requests are visible with Actions separatel
   assert.equal(status.openRequests[3].stageEligible, false);
   assert.match(status.openRequests[3].reviewReason, /GitHub Actions/);
   assert.deepEqual(status.history.map(pr => pr.number), [10, 11]);
+});
+
+test('TypeScript major waits for the installed and latest Astro checker compatibility while keeping the failed historical QA', async () => {
+  const build = { ...snapshot, ...systemUpdateBuildFromLock({ packages: {
+    '': { devDependencies: { typescript: '^6.0.3', '@astrojs/check': '^0.9.12' } },
+    'node_modules/typescript': { version: '6.0.3' },
+    'node_modules/@astrojs/check': { version: '0.9.12', peerDependencies: { typescript: '^5.0.0 || ^6.0.0' } },
+    'node_modules/@tinacms/cli/node_modules/typescript': { version: '5.9.3' },
+  } }) };
+  assert.deepEqual(build.compiler, { typescript: '6.0.3', checkerVersion: '0.9.12', checkerSpec: '^0.9.12', checkerPeer: '^5.0.0 || ^6.0.0' });
+  const branch = 'dependabot/npm_and_yarn/typescript-7.1.2';
+  const candidate = pull(8, { branch, title: 'Bump typescript from 6.0.3 to 7.1.2' });
+  const manifest = { devDependencies: { typescript: '^7.1.2', '@astrojs/check': '^0.9.12' } };
+  const checker = { name: '@astrojs/check', version: '0.9.12', peerDependencies: { typescript: '^5.0.0 || ^6.0.0' } };
+  const fixtures = { pulls: [candidate, pull(9, { title: 'Bump other from 1.0.0 to 2.0.0', sha: stagingSha })],
+    pullRuns: [run(108, candidateSha, branch, 'pull_request', 'failure')], manifests: { [candidateSha]: manifest } };
+
+  const waiting = (await loadSystemUpdateStatus(build, fakeFetch({ ...fixtures, checkerLatest: checker, issueStates: { 13505: 'open' } }))).openRequests;
+  assert.equal(waiting.length, 2);
+  assert.equal(waiting[0].compatibility.state, 'waiting');
+  assert.match(waiting[0].compatibility.reason, /Installed TypeScript 6\.0\.3\. @astrojs\/check 0\.9\.12.*latest stable checker.*TypeScript 7\.1\.2 awaits/);
+  assert.equal(waiting[0].qa.state, 'failed');
+  assert.match(waiting[0].qa.url, /\/actions\/runs\/108$/);
+  assert.equal(waiting[0].stageEligible, false);
+  assert.equal(waiting[1].compatibility, undefined);
+
+  const supported = (await loadSystemUpdateStatus(build, fakeFetch({ ...fixtures,
+    checkerLatest: { ...checker, version: '0.10.0', peerDependencies: { typescript: '^6.0.0 || ^7.0.0' } },
+  }))).openRequests[0];
+  assert.equal(supported.compatibility.state, 'review');
+  assert.match(supported.compatibility.reason, /0\.10\.0.*isolated TypeScript 7 candidate.*Netlify/);
+  assert.equal(supported.qa.state, 'failed');
+  assert.equal(supported.stageEligible, false);
+
+  for (const uncertain of [
+    { checkerLatest: checker, manifests: { [candidateSha]: { devDependencies: { typescript: '^7.1.2', '@astrojs/check': '^0.10.0' } } } },
+    { checkerLatest: checker, manifests: { [candidateSha]: { devDependencies: { typescript: '^7.2.0', '@astrojs/check': '^0.9.12' } } } },
+  ]) {
+    const request = (await loadSystemUpdateStatus(build, fakeFetch({ ...fixtures, ...uncertain }))).openRequests[0];
+    assert.equal(request.compatibility.state, 'unknown');
+    assert.match(request.compatibility.reason, /rerun System Updates QA/);
+    assert.equal(request.stageEligible, false);
+    assert.equal(request.qa.state, 'failed');
+  }
+  const unavailable = await loadSystemUpdateStatus(build, fakeFetch({ ...fixtures, checkerLatest: undefined }));
+  assert.equal(unavailable.typescriptMigration.state, 'waiting');
+  assert.equal(unavailable.typescriptMigration.incomplete, true);
+  assert.equal(unavailable.typescriptMigration.prepareAllowed, false);
+});
+
+test('TypeScript ecosystem monitoring records every lock scope, verified issue and stable release without confusing peer declarations with QA', async () => {
+  const locked = systemUpdateBuildFromLock({ packages: {
+    '': { devDependencies: { typescript: '^6.0.3', '@astrojs/check': '^0.9.12' } },
+    'node_modules/typescript': { version: '6.0.3' },
+    'node_modules/@tinacms/cli/node_modules/typescript': { version: '5.9.3' },
+    'node_modules/@astrojs/check': { version: '0.9.12', peerDependencies: { typescript: '^5.0.0 || ^6.0.0' } },
+    'node_modules/@volar/typescript': { version: '2.4.31', peerDependencies: { typescript: '<7' } },
+    'node_modules/precinct/node_modules/ts-api-utils': { version: '2.5.0', peerDependencies: { typescript: '>=4.8.4' } },
+  } });
+  const baselineRead = (overrides = {}) => async raw => {
+    const url = new URL(raw);
+    if (url.hostname === 'registry.npmjs.org') {
+      const name = decodeURIComponent(url.pathname.slice(1).replace(/\/latest$/, ''));
+      if (Object.hasOwn(overrides, name)) return overrides[name] ? { state: 'ok', data: overrides[name] } : { state: 'unavailable' };
+      const metadata = name === 'typescript' ? { name, version: '7.1.2' } : name === '@astrojs/check'
+        ? { name, version: '0.10.0', peerDependencies: { typescript: '^6.0.0 || ^7.0.0' } }
+        : { name, version: '2.5.0', ...(name === 'ts-api-utils' ? { peerDependencies: { typescript: '>=4.8.4' } } : {}) };
+      return { state: 'ok', data: metadata };
+    }
+    const issue = typescriptMigrationIssues.find(issue => issue.apiUrl === url.href);
+    assert.ok(issue);
+    const issueData = { number: issue.number, html_url: issue.url, repository_url: `https://api.github.com/repos/${issue.repository}`,
+      state: 'closed', state_reason: 'completed' };
+    return Object.hasOwn(overrides, issue.number) ? overrides[issue.number] ? { state: 'ok', data: { ...issueData, ...overrides[issue.number] } } : { state: 'unavailable' }
+      : { state: 'ok', data: issueData };
+  };
+  const blocked = await loadTypeScriptMigrationStatus(locked, baselineRead({ 13505: { state: 'open', state_reason: null },
+    '@volar/typescript': { name: '@volar/typescript', version: '2.4.36', peerDependencies: { typescript: '<7' } } }));
+  assert.equal(blocked.installed, '6.0.3');
+  assert.equal(blocked.target, '7.1.2');
+  assert.equal(blocked.state, 'waiting');
+  assert.equal(blocked.prepareAllowed, false);
+  assert.equal(blocked.reviewAvailable, true);
+  assert.deepEqual(blocked.packages[0].installed, ['5.9.3', '6.0.3']);
+  assert.equal(blocked.packages.length, typescriptMigrationPackages.length);
+  assert.equal(blocked.packages.find(pkg => pkg.name === 'ts-api-utils').peerSupport, 'accepts');
+  assert.match(blocked.checkerRouteBlockers.join('\n'), /@volar\/typescript/);
+  assert.match(blocked.blockers.join('\n'), /Netlify compiler API compatibility/);
+  const same = await loadTypeScriptMigrationStatus(locked, baselineRead({ 13505: { state: 'open', state_reason: null },
+    '@volar/typescript': { name: '@volar/typescript', version: '2.4.36', peerDependencies: { typescript: '<7' } } }), undefined, 'later');
+  assert.equal(blocked.revision, same.revision);
+  const review = await loadTypeScriptMigrationStatus(locked, baselineRead());
+  assert.equal(review.state, 'review');
+  assert.equal(review.prepareAllowed, true);
+  assert.equal(review.candidateRoute, 'checker');
+  assert.notEqual(review.revision, blocked.revision);
+  const mapperPath = { '@astrojs/check': { name: '@astrojs/check', version: '0.9.12', peerDependencies: { typescript: '^5.0.0 || ^6.0.0' } },
+    '@volar/typescript': { name: '@volar/typescript', version: '2.4.36', peerDependencies: { typescript: '<7' } } };
+  const mapper = await loadTypeScriptMigrationStatus(locked, baselineRead(mapperPath));
+  assert.equal(mapper.state, 'review');
+  assert.equal(mapper.candidateRoute, 'mapper');
+  assert.equal(mapper.prepareAllowed, true);
+  assert.ok(mapper.checkerRouteBlockers.length);
+  assert.match(mapper.guidance, /official Astro content mapper.*full website, TinaCMS and Netlify suite/);
+  for (const missingMapper of [{ 18219: null }, { 18219: { state: 'open', state_reason: null } }, { 18219: { state_reason: 'duplicate' } },
+    { '@astrojs/ts-content-mapper': null }, { '@typescript-eslint/typescript-estree': { name: '@typescript-eslint/typescript-estree', version: '8.77.0', peerDependencies: { typescript: '>=4.8.4 <6.1.0' } } }, { 13505: { state: 'open', state_reason: null } }, { 1051: { state_reason: 'duplicate' } }]) {
+    assert.equal((await loadTypeScriptMigrationStatus(locked, baselineRead({ ...mapperPath, ...missingMapper }))).prepareAllowed, false);
+  }
+  for (const incomplete of [{ 13505: null }, { 13505: { html_url: 'https://unrelated.test' } }, { 13505: { state: 'closed', state_reason: 'duplicate' } },
+    { '@netlify/zip-it-and-ship-it': null }, { '@astrojs/check': { name: 'not-check', version: '0.10.0' } }]) {
+    const status = await loadTypeScriptMigrationStatus(locked, baselineRead(incomplete));
+    assert.equal(status.prepareAllowed, false);
+  }
+  assert.equal((await loadTypeScriptMigrationStatus(locked, baselineRead(), '7.0.0')).prepareAllowed, false);
+  const advanced = await loadTypeScriptMigrationStatus(locked, baselineRead({ typescript: { name: 'typescript', version: '7.2.0' } }), undefined, undefined, '7.1.2');
+  assert.equal(advanced.target, '7.2.0');
+  assert.equal(advanced.prepareAllowed, true);
+  const installed = await loadTypeScriptMigrationStatus({ ...locked, typescriptToolchain: { ...locked.typescriptToolchain, rootTypeScript: '7.1.2' } }, baselineRead());
+  assert.equal(installed.state, 'installed');
+  assert.equal(installed.prepareAllowed, false);
+  assert.equal(typeScriptPeerSupport('>=4.8.4 <6.1.0', '7.1.2'), 'excludes');
+  assert.equal(typeScriptPeerSupport('>=4.8.4', '7.1.2'), 'accepts');
+  assert.equal(typeScriptPeerSupport('~7.1.2', '7.1.2'), 'unknown');
+});
+
+test('TypeScript migration candidates require exact repository preparation, current main, target and successful full QA', async () => {
+  const branch = `cms-migration/typescript-7-7.1.2-${previousSha}`;
+  const compiler = { ...snapshot, compiler: { typescript: '6.0.3', checkerVersion: '0.9.12', checkerSpec: '^0.9.12', checkerPeer: '^5.0.0 || ^6.0.0' } };
+  const candidate = pull(8, { branch, login: 'owner', title: 'Review compiler migration' });
+  const qa = { ...run(501, candidateSha, branch, 'pull_request'), run_attempt: 1,
+    pull_requests: [{ number: 8, head: { sha: candidateSha }, base: { sha: previousSha, ref: 'main' } }] };
+  const receipt = { mainSha: previousSha, version: '7.1.2', observationRevision: 'b'.repeat(64), runId: 502, runAttempt: 1 };
+  const prep = { sha: '4'.repeat(40), parents: [{ sha: previousSha }], commit: { tree: { sha: batchTree },
+    message: `Prepare TypeScript 7 migration\n\nDALAYON_TYPESCRIPT7_PREPARATION_V1: ${JSON.stringify(receipt)}` } };
+  const readyRun = { ...run(502, previousSha, 'main', 'workflow_dispatch'), name: 'Prepare TypeScript 7 migration', run_attempt: 1 };
+  const fixtures = ({ preparation = prep, priorRun = readyRun, jobs = batchJobs, manifest = { devDependencies: { typescript: '7.1.2' } }, issueStates = {} } = {}) => {
+    const base = fakeFetch({ pulls: [candidate], pullRuns: [qa], manifests: { [candidateSha]: manifest },
+      checkerLatest: { name: '@astrojs/check', version: '0.10.0', peerDependencies: { typescript: '^6.0.0 || ^7.0.0' } }, issueStates });
+    return async raw => {
+      const url = new URL(raw);
+      if (url.pathname.endsWith(`/commits/${previousSha}`)) return ok({ sha: previousSha, commit: { tree: { sha: batchTree } } });
+      if (url.pathname.endsWith(`/compare/${previousSha}...${candidateSha}`)) return ok({ status: 'ahead', behind_by: 0, ahead_by: 2, total_commits: 2,
+        base_commit: { sha: previousSha }, merge_base_commit: { sha: previousSha }, commits: [preparation, { sha: candidateSha }] });
+      if (url.pathname.endsWith('/actions/runs/502/attempts/1')) return ok(priorRun);
+      if (url.pathname.endsWith('/actions/runs/501/attempts/1/jobs')) return ok({ jobs });
+      return base(raw);
+    };
+  };
+  const eligible = (await loadSystemUpdateStatus(compiler, fixtures())).openRequests[0];
+  assert.equal(eligible.candidateType, 'typescript-7');
+  assert.equal(eligible.typescriptTarget, '7.1.2');
+  assert.equal(eligible.stageEligible, false);
+  assert.equal(eligible.migrationEligible, true);
+  for (const invalid of [
+    { preparation: { ...prep, commit: { ...prep.commit, tree: { sha: candidateSha } } } },
+    { preparation: { ...prep, commit: { ...prep.commit, message: 'Forged branch' } } },
+    { priorRun: { ...readyRun, conclusion: 'failure' } },
+    { jobs: [{ ...batchJobs[0], steps: batchJobs[0].steps.slice(1) }] },
+    { manifest: { devDependencies: { typescript: '^7.1.2' } } },
+    { issueStates: { 13505: 'open' } },
+  ]) assert.equal((await loadSystemUpdateStatus(compiler, fixtures(invalid))).openRequests[0].migrationEligible, false);
 });
 
 test('earlier candidate or deploy status never verifies the new head', async () => {

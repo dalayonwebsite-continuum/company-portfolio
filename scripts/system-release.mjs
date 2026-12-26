@@ -175,9 +175,13 @@ async function verifyStage(api, policy, inputs) {
   requireCondition(await readRef(api, stageBranch) === inputs.selectedSha, 'Private staging changed after review.');
   const staged = await readCommit(api, inputs.selectedSha);
   const approval = receipt(staged, policy.stageApprovalMarker);
-  requireCondition(['combined', 'routine', 'tinacms-v4'].includes(approval?.kind) && approval.mainSha === inputs.workflowSha &&
+  requireCondition(['combined', 'routine', 'tinacms-v4', 'typescript-7', 'technology-major'].includes(approval?.kind) && approval.mainSha === inputs.workflowSha &&
     isSha(approval.candidateSha) && staged.parents.some(parent => parent.sha === approval.candidateSha),
   'This staging approval is stale or incomplete. Refresh and approve current main in private staging.');
+  if (approval.kind === 'typescript-7') requireCondition(typeof approval.typescriptVersion === 'string' &&
+    /^7\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/.test(approval.typescriptVersion),
+    'The exact reviewed TypeScript compiler version is missing from the staging approval.');
+  if (approval.kind === 'technology-major') policy.verifyTechnologyMajorReceipt(approval.majorVersions);
   const workflow = approval.kind === 'combined' ? ['approve-update-all.yml', 'Update All - Approve'] :
     ['stage-system-update.yml', 'Stage System Update'];
   await verifyWorkflowReceipt(api, approval, ...workflow);
@@ -194,8 +198,9 @@ async function verifyStage(api, policy, inputs) {
   const comparedPaths = [...new Set(comparison.files.flatMap(file =>
     [file.filename, ...(file.previous_filename ? [file.previous_filename] : [])]))].sort();
   requireCondition(isDeepStrictEqual(paths, comparedPaths), 'Candidate tree changes differ from the reviewed file list.');
+  const migration = ['typescript-7', 'technology-major'].includes(approval.kind) ? approval.kind : approval.kind === 'tinacms-v4';
   policy.verifyComparison(comparison, { changed_files: comparison.files.length }, inputs.workflowSha,
-    approval.reviewedTinaLock === true, approval.kind === 'tinacms-v4');
+    approval.reviewedTinaLock === true, migration);
   if (approval.kind === 'combined') requireCondition(paths.every(path => ['package.json', 'package-lock.json'].includes(path)),
     'Combined release changed files outside the approved dependencies.');
   const qa = await readExactQa(api, policy, stageBranch, staged.sha);
@@ -240,6 +245,8 @@ export async function prepareRelease(api, policy, inputs) {
   requireCondition(isDeepStrictEqual(planned, latest), 'Private staging or its approval/QA evidence changed during preparation.');
   const record = { mainSha: inputs.workflowSha, stagingSha: latest.staged.sha,
     candidateSha: latest.approval.candidateSha, kind: latest.approval.kind,
+    ...(latest.approval.kind === 'typescript-7' ? { typescriptVersion: latest.approval.typescriptVersion } : {}),
+    ...(latest.approval.kind === 'technology-major' ? { majorVersions: latest.approval.majorVersions } : {}),
     stageApprovalRun: latest.approval.runId, stageApprovalAttempt: latest.approval.runAttempt,
     stageQaRun: latest.qa.id, stageQaAttempt: latest.qa.attempt, deployment: latest.deployment,
     runId: inputs.runId, runAttempt: inputs.runAttempt };
@@ -269,7 +276,7 @@ export function recoveryChanges(before, released, current) {
   return { paths, expected, changes };
 }
 
-export async function prepareRecovery(api, _policy, inputs) {
+export async function prepareRecovery(api, policy, inputs) {
   await verifyAdmins(api, inputs);
   const release = await readCommit(api, inputs.selectedSha);
   const record = receipt(release, releaseMarker);
@@ -281,6 +288,14 @@ export async function prepareRecovery(api, _policy, inputs) {
   await verifyWorkflowReceipt(api, record, 'prepare-system-release.yml', 'Prepare System Release');
   const stage = await readCommit(api, record.stagingSha);
   requireCondition(stage.tree.sha === release.tree.sha, 'The release tree differs from its original private staging.');
+  if (record.kind === 'technology-major') {
+    const approval = receipt(stage, policy.stageApprovalMarker);
+    policy.verifyTechnologyMajorReceipt(record.majorVersions);
+    requireCondition(approval?.kind === record.kind && approval.mainSha === record.mainSha &&
+      approval.candidateSha === record.candidateSha && approval.runId === record.stageApprovalRun &&
+      approval.runAttempt === record.stageApprovalAttempt && isDeepStrictEqual(approval.majorVersions, record.majorVersions),
+    'The released major technology versions differ from the original private staging approval.');
+  }
   const comparison = await api.request('/compare/' + release.sha + '...' + inputs.workflowSha + '?per_page=1');
   requireCondition(comparison?.base_commit?.sha === release.sha && comparison.merge_base_commit?.sha === release.sha &&
     comparison.behind_by === 0 && ['ahead', 'identical'].includes(comparison.status),

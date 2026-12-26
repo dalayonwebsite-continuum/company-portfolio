@@ -278,7 +278,7 @@ function snapshot(status: SystemUpdateStatus | undefined, security: SecurityAudi
   const urgent = new Set((security.findings ?? []).filter(finding => finding.category === 'production' || finding.category === 'blocking')
     .map(finding => `${finding.name}:${finding.severity}`));
   return {
-    checkedAt: now.toISOString(), availablePackages: status?.packages.filter(pkg => pkg.state === 'available').length ?? 0,
+    checkedAt: now.toISOString(), availablePackages: (status?.technologyStack?.dependencies ?? status?.packages)?.filter(pkg => pkg.state === 'available').length ?? 0,
     openRequests: status?.openRequests.length ?? 0,
     urgentSecurity: urgent.size, acceptedSecurity: security.accepted,
     securitySha: security.sha, securityCheckedAt: security.checkedAt, securityState: security.state, count: queue.count, incomplete: queue.incomplete,

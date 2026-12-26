@@ -4,9 +4,8 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
-      day: monday
-      time: "09:00"
+      interval: daily
+      time: "08:00"
       timezone: Asia/Manila
     open-pull-requests-limit: 10
     # Major updates stay in separate PRs for individual review.
@@ -34,6 +33,26 @@ updates:
         update-types:
           - minor
           - patch
+      astro-major:
+        patterns:
+          - astro
+          - "@astrojs/*"
+        update-types:
+          - major
+      react-major:
+        patterns:
+          - react
+          - react-dom
+          - "@types/react"
+          - "@types/react-dom"
+        update-types:
+          - major
+      fontsource-major:
+        patterns:
+          - "@fontsource/*"
+          - "@fontsource-variable/*"
+        update-types:
+          - major
       compatible-dependencies:
         patterns:
           - "*"
@@ -44,9 +63,8 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
-      time: "09:00"
+      interval: daily
+      time: "08:00"
       timezone: Asia/Manila
     groups:
       actions:

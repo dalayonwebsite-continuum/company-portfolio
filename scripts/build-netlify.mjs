@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 if ([process.env.BRANCH, process.env.HEAD].some(branch => branch?.startsWith('cms-migration/'))) {
-  console.error('TinaCMS migration candidates run GitHub QA before deployment. Stage a reviewed candidate through cms-updates.');
+  console.error('Major migration candidates run GitHub QA before deployment. Stage a reviewed candidate through cms-updates.');
   process.exit(1);
 }
 

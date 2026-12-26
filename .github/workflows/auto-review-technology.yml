@@ -1,0 +1,61 @@
+name: Technology stack automatic review
+
+on:
+  schedule:
+    - cron: '5 1 * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'netlify.toml'
+      - 'infra/gmail-push/Dockerfile'
+      - '.github/workflows/**'
+      - '.github/dependabot.yml'
+      - 'scripts/update-all.mjs'
+      - 'scripts/technology-platform-review.mjs'
+      - 'scripts/monitor-technology-stack.mjs'
+      - 'src/lib/technology-stack.ts'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: automatic-technology-review
+  cancel-in-progress: false
+
+jobs:
+  review:
+    name: Review and prepare stack updates
+    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      issues: write
+    steps:
+      - name: Check out immutable trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up trusted Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Inspect official stable technology versions
+        id: inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/monitor-technology-stack.mjs
+      - name: Review compatible requests and notify owner only after exact QA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STACK_NODE_TARGET: ${{ steps.inventory.outputs.node_target }}
+          STACK_NODE_UPDATE_AVAILABLE: ${{ steps.inventory.outputs.node_update_available }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --input-type=module -e "import * as policy from './scripts/stage-system-update.mjs'; import { runAutomaticTechnologyReview } from './scripts/update-all.mjs'; await runAutomaticTechnologyReview(policy);"

@@ -1,0 +1,213 @@
+name: Review GitHub Actions Updates
+run-name: "GitHub Actions review ${{ inputs.pull_request_number || 'baseline' }} ${{ inputs.expected_head_sha || 'baseline' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      pull_request_number:
+        description: Actions update PR number (leave both inputs blank for a current-pin smoke test)
+        required: false
+        type: string
+      expected_head_sha:
+        description: Full exact candidate PR head SHA
+        required: false
+        type: string
+      automatic_review_run:
+        description: Trusted automatic review run ID (normally blank for owner review)
+        required: false
+        type: string
+      automatic_review_attempt:
+        description: Trusted automatic review run attempt
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: github-actions-review-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify exact official action releases and protected changes
+    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      checkout_sha: ${{ steps.evidence.outputs.checkout_sha }}
+      setup_node_sha: ${{ steps.evidence.outputs.setup_node_sha }}
+      upload_artifact_sha: ${{ steps.evidence.outputs.upload_artifact_sha }}
+      download_artifact_sha: ${{ steps.evidence.outputs.download_artifact_sha }}
+      node_version: ${{ steps.evidence.outputs.node_version }}
+      candidate: ${{ steps.evidence.outputs.candidate }}
+    steps:
+      - name: Check out immutable trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up trusted verification runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Inspect exact pinned commits and workflow changes
+        id: evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_KIND: actions
+          UPDATE_PR: ${{ inputs.pull_request_number }}
+          EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
+          AUTO_REVIEW_RUN: ${{ inputs.automatic_review_run }}
+          AUTO_REVIEW_ATTEMPT: ${{ inputs.automatic_review_attempt }}
+        run: node --input-type=module -e "import { runPlatformReview } from './scripts/technology-platform-review.mjs'; await runPlatformReview();"
+
+  compatibility:
+    name: Isolated least-privilege action and application compatibility
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      CI: 'true'
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Check out trusted site code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # Inspect the approved source and execute it only here with a read-only
+      # repository token. Never run candidate workflow YAML or production jobs.
+      - name: Fetch verified checkout action source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: actions/checkout
+          ref: ${{ needs.verify.outputs.checkout_sha }}
+          path: .technology-action-review/checkout
+          persist-credentials: false
+      - name: Fetch verified setup-node action source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: actions/setup-node
+          ref: ${{ needs.verify.outputs.setup_node_sha }}
+          path: .technology-action-review/setup-node
+          persist-credentials: false
+      - name: Fetch verified upload-artifact action source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: actions/upload-artifact
+          ref: ${{ needs.verify.outputs.upload_artifact_sha }}
+          path: .technology-action-review/upload-artifact
+          persist-credentials: false
+      - name: Fetch verified download-artifact action source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: actions/download-artifact
+          ref: ${{ needs.verify.outputs.download_artifact_sha }}
+          path: .technology-action-review/download-artifact
+          persist-credentials: false
+      - name: Verify exact official action source revisions
+        env:
+          CHECKOUT_SHA: ${{ needs.verify.outputs.checkout_sha }}
+          SETUP_NODE_SHA: ${{ needs.verify.outputs.setup_node_sha }}
+          UPLOAD_ARTIFACT_SHA: ${{ needs.verify.outputs.upload_artifact_sha }}
+          DOWNLOAD_ARTIFACT_SHA: ${{ needs.verify.outputs.download_artifact_sha }}
+        run: |
+          test "$(git -C .technology-action-review/checkout rev-parse HEAD)" = "$CHECKOUT_SHA"
+          test "$(git -C .technology-action-review/setup-node rev-parse HEAD)" = "$SETUP_NODE_SHA"
+          test "$(git -C .technology-action-review/upload-artifact rev-parse HEAD)" = "$UPLOAD_ARTIFACT_SHA"
+          test "$(git -C .technology-action-review/download-artifact rev-parse HEAD)" = "$DOWNLOAD_ARTIFACT_SHA"
+      - name: Exercise reviewed checkout action
+        uses: ./.technology-action-review/checkout
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          path: .technology-action-review/smoke-repo
+          persist-credentials: false
+      - name: Exercise reviewed setup-node action
+        uses: ./.technology-action-review/setup-node
+        with:
+          node-version: ${{ needs.verify.outputs.node_version }}
+      - name: Verify checkout and selected runtime and generate synthetic artifact
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_NODE: ${{ needs.verify.outputs.node_version }}
+        run: |
+          test "$(git -C .technology-action-review/smoke-repo rev-parse HEAD)" = "$EXPECTED_SHA"
+          node -e 'const expected = process.env.EXPECTED_NODE; const actual = process.versions.node; if (expected.includes(".") ? actual !== expected : actual.split(".")[0] !== expected) process.exit(1)'
+          printf '%s\n' "$EXPECTED_SHA" > "$RUNNER_TEMP/action-review-fixture.txt"
+      - name: Exercise reviewed artifact upload action
+        uses: ./.technology-action-review/upload-artifact
+        with:
+          name: synthetic-action-review-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/action-review-fixture.txt
+          if-no-files-found: error
+          retention-days: 3
+      - name: Exercise reviewed artifact download action
+        uses: ./.technology-action-review/download-artifact
+        with:
+          name: synthetic-action-review-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/action-review-downloaded
+      - name: Verify synthetic round-trip and trusted application source
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          test "$(cat "$RUNNER_TEMP/action-review-downloaded/action-review-fixture.txt")" = "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          git diff --exit-code
+          test -z "$(git ls-files --others --exclude-standard | grep -v '^\.technology-action-review/' || true)"
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Evaluate security and guarded review policy
+        run: |
+          npm run qa:audit:test
+          node --test scripts/technology-platform-review.test.mjs
+          npm run qa:audit
+      - name: Install Chromium for browser checks
+        run: ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Run complete isolated website, CMS and integration QA
+        run: npm run qa:update
+
+  confirm:
+    name: Confirm the exact successful action review
+    needs: [verify, compatibility]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    steps:
+      - name: Check out immutable trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up trusted verification runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Verify candidate and official evidence remain exact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_KIND: actions
+          UPDATE_PR: ${{ inputs.pull_request_number }}
+          EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
+          AUTO_REVIEW_RUN: ${{ inputs.automatic_review_run }}
+          AUTO_REVIEW_ATTEMPT: ${{ inputs.automatic_review_attempt }}
+        run: node --input-type=module -e "import { runPlatformReview } from './scripts/technology-platform-review.mjs'; await runPlatformReview();"
+      - name: Record next owner review step
+        env:
+          CANDIDATE: ${{ needs.verify.outputs.candidate }}
+        run: |
+          if [[ "$CANDIDATE" == 'true' ]]; then
+            echo 'The isolated official action and application tests passed. Review the exact PR and upstream action release changes before manually approving its merge. The privileged production and release jobs were deliberately never executed.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'All current pinned actions passed the isolated smoke and application tests. No proposed action updates were applied.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo 'This workflow does not stage, merge, deploy or publish.' >> "$GITHUB_STEP_SUMMARY"

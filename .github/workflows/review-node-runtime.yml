@@ -1,0 +1,160 @@
+name: Review Node.js Runtime
+run-name: "Node runtime ${{ inputs.expected_node_version }} ${{ inputs.expected_head_sha || 'baseline' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_node_version:
+        description: Exact official supported LTS release (x.y.z)
+        type: string
+        required: true
+      pull_request_number:
+        description: Optional runtime PR number (leave both PR inputs blank to test current main)
+        type: string
+        required: false
+      expected_head_sha:
+        description: Exact runtime PR head SHA, if reviewing a prepared candidate
+        type: string
+        required: false
+      automatic_review_run:
+        description: Trusted automatic review run ID (normally blank for owner review)
+        type: string
+        required: false
+      automatic_review_attempt:
+        description: Trusted automatic review run attempt
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: node-runtime-review-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify trusted runtime and candidate scope
+    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      candidate_sha: ${{ steps.evidence.outputs.candidate_sha }}
+      node_version: ${{ steps.evidence.outputs.node_version }}
+      test_docker: ${{ steps.evidence.outputs.test_docker }}
+      candidate: ${{ steps.evidence.outputs.candidate }}
+    steps:
+      - name: Check out trusted current main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up trusted verification runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Verify official Node release and exact change scope
+        id: evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_KIND: node
+          EXPECTED_NODE_VERSION: ${{ inputs.expected_node_version }}
+          UPDATE_PR: ${{ inputs.pull_request_number }}
+          EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
+          AUTO_REVIEW_RUN: ${{ inputs.automatic_review_run }}
+          AUTO_REVIEW_ATTEMPT: ${{ inputs.automatic_review_attempt }}
+        run: node --input-type=module -e "import { runPlatformReview } from './scripts/technology-platform-review.mjs'; await runPlatformReview();"
+
+  compatibility:
+    name: Exact Node runtime website and integration compatibility
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      CI: 'true'
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Check out exact verified revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.candidate_sha }}
+          persist-credentials: false
+      - name: Set up exact reviewed runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ needs.verify.outputs.node_version }}
+      - name: Verify exact source and installed runtime
+        env:
+          EXPECTED_SHA: ${{ needs.verify.outputs.candidate_sha }}
+          EXPECTED_NODE: ${{ needs.verify.outputs.node_version }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(node -p 'process.versions.node')" = "$EXPECTED_NODE"
+      - name: Install locked dependencies under selected Node
+        run: npm ci --no-audit --no-fund
+        env:
+          npm_config_engine_strict: 'true'
+      - name: Verify security and platform policy
+        run: |
+          npm run qa:audit:test
+          node --test scripts/technology-platform-review.test.mjs
+          npm run qa:audit
+      - name: Install Chromium for browser checks
+        run: ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Run complete isolated website, CMS and integration QA
+        run: npm run qa:update
+      - name: Test the Gmail worker container only if its runtime pin changed
+        if: needs.verify.outputs.test_docker == 'true'
+        env:
+          EXPECTED_NODE: ${{ needs.verify.outputs.node_version }}
+        run: |
+          docker build --tag dalayon-runtime-review:local infra/gmail-push
+          test "$(docker run --rm --entrypoint node dalayon-runtime-review:local -p 'process.versions.node')" = "$EXPECTED_NODE"
+          docker run --rm --entrypoint node dalayon-runtime-review:local --check server.mjs
+      - name: Keep root lock and candidate source unchanged
+        run: git diff --exit-code -- package.json package-lock.json netlify.toml .github/workflows infra/gmail-push/Dockerfile
+
+  confirm:
+    name: Confirm exact successful runtime review
+    needs: [verify, compatibility]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    steps:
+      - name: Check out trusted current main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up trusted verification runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Confirm main, release and reviewed commit are still exact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_KIND: node
+          EXPECTED_NODE_VERSION: ${{ inputs.expected_node_version }}
+          UPDATE_PR: ${{ inputs.pull_request_number }}
+          EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
+          AUTO_REVIEW_RUN: ${{ inputs.automatic_review_run }}
+          AUTO_REVIEW_ATTEMPT: ${{ inputs.automatic_review_attempt }}
+        run: node --input-type=module -e "import { runPlatformReview } from './scripts/technology-platform-review.mjs'; await runPlatformReview();"
+      - name: Record next owner review step
+        env:
+          CANDIDATE: ${{ needs.verify.outputs.candidate }}
+        run: |
+          if [[ "$CANDIDATE" == 'true' ]]; then
+            echo 'Exact runtime candidate QA passed. The owner may review this exact PR and current-main evidence. A manual owner-approved merge and review of the unpublished Netlify build and actual provider runtime are still required.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'The selected Node release passed tests on current main. No runtime configuration or PR changed. Prepare a scoped runtime PR and repeat this review before approval.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo 'This workflow does not stage, merge, deploy or publish.' >> "$GITHUB_STEP_SUMMARY"

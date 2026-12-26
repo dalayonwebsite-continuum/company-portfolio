@@ -2,6 +2,19 @@ name: Update All - Prepare
 
 on:
   workflow_dispatch:
+    inputs:
+      automatic_review_run:
+        description: Trusted daily review run (leave blank for manual preparation)
+        required: false
+        type: string
+      automatic_review_attempt:
+        description: Trusted daily review attempt (leave blank for manual preparation)
+        required: false
+        type: string
+      automatic_main_sha:
+        description: Exact main checked by the daily review (leave blank for manual preparation)
+        required: false
+        type: string
 
 permissions: {}
 
@@ -21,29 +34,22 @@ jobs:
       pull-requests: read
       actions: write
     steps:
+      - name: Check out immutable trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up trusted Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
       - name: Load trusted main policy and prepare dependency-only candidate
         env:
           GH_TOKEN: ${{ github.token }}
+          AUTOMATIC_REVIEW_RUN: ${{ inputs.automatic_review_run }}
+          AUTOMATIC_REVIEW_ATTEMPT: ${{ inputs.automatic_review_attempt }}
+          AUTOMATIC_MAIN_SHA: ${{ inputs.automatic_main_sha }}
         run: |
-          node --input-type=module <<'NODE'
-          // Never check out or execute candidate code in a privileged job.
-          const sha = process.env.GITHUB_SHA;
-          if (process.env.GITHUB_REF !== 'refs/heads/main' ||
-              process.env.GITHUB_REPOSITORY !== 'dalayonwebsite-continuum/company-portfolio' ||
-              !/^[a-f0-9]{40}$/.test(sha ?? '')) throw new Error('Dispatch from DALAYON main only.');
-          async function load(file) {
-            const url = 'https://api.github.com/repos/dalayonwebsite-continuum/company-portfolio/contents/scripts/' + file + '?ref=' + sha;
-            const response = await fetch(url, { headers: {
-              Authorization: 'Bearer ' + process.env.GH_TOKEN,
-              Accept: 'application/vnd.github.raw+json',
-              'X-GitHub-Api-Version': '2022-11-28',
-            }, redirect: 'error', signal: AbortSignal.timeout(30000) });
-            if (!response.ok) throw new Error('Unable to retrieve trusted main policy: HTTP ' + response.status);
-            const policy = await response.text();
-            if (!policy.length || policy.length > 100000) throw new Error('Invalid trusted policy response.');
-            return import('data:text/javascript;base64,' + Buffer.from(policy).toString('base64'));
-          }
-          const policy = await load('stage-system-update.mjs');
-          const { runUpdateAll } = await load('update-all.mjs');
-          await runUpdateAll(policy);
-          NODE
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --input-type=module -e "import * as policy from './scripts/stage-system-update.mjs'; import { runUpdateAll } from './scripts/update-all.mjs'; await runUpdateAll(policy);"

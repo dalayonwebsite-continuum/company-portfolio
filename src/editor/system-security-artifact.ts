@@ -21,7 +21,7 @@ function signedStorageLocation(location: string) {
 }
 
 /** Decode one bounded expected JSON file, never extracting arbitrary paths or executing archive contents. */
-export function readSecurityArtifactZip(data: Buffer): string | undefined {
+export function readSecurityArtifactZip(data: Buffer, filename: typeof securityArtifactFilename | 'publication.json' = securityArtifactFilename): string | undefined {
   if (data.length < 22 || data.length > maximumSecurityArchiveBytes) return undefined;
   try {
     const end = data.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
@@ -41,7 +41,7 @@ export function readSecurityArtifactZip(data: Buffer): string | undefined {
     if ((flags & ~0x080e) !== 0 || (method !== 0 && method !== 8) || size < 1 || size > maximumReportBytes || compressed < 1 ||
       data.readUInt16LE(central + 34) !== 0 || data.readUInt32LE(central + 42) !== 0 ||
       central + 46 + nameLength + extraLength + commentLength !== end) return undefined;
-    const expectedName = Buffer.from(securityArtifactFilename);
+    const expectedName = Buffer.from(filename);
     if (!data.subarray(central + 46, central + 46 + nameLength).equals(expectedName)) return undefined;
     if (data.readUInt32LE(0) !== 0x04034b50 || data.readUInt16LE(6) !== flags || data.readUInt16LE(8) !== method) return undefined;
     const localNameLength = data.readUInt16LE(26);
@@ -70,7 +70,8 @@ export function readSecurityArtifactZip(data: Buffer): string | undefined {
 }
 
 /** Fetch only a validated signed archive URL, never forwarding the GitHub credential. */
-export async function downloadSecurityArtifact(id: number, digest: unknown, fetcher: typeof fetch = fetch): Promise<string | undefined> {
+export async function downloadSecurityArtifact(id: number, digest: unknown, fetcher: typeof fetch = fetch,
+  filename: typeof securityArtifactFilename | 'publication.json' = securityArtifactFilename): Promise<string | undefined> {
   const location = await githubSystemUpdateArtifactLocation(id, fetcher);
   const url = location && signedStorageLocation(location);
   if (!url || (digest != null && (typeof digest !== 'string' || !/^sha256:[a-f\d]{64}$/i.test(digest)))) return undefined;
@@ -95,6 +96,6 @@ export async function downloadSecurityArtifact(id: number, digest: unknown, fetc
     } finally { reader.releaseLock(); }
     const archive = Buffer.concat(chunks, length);
     if (typeof digest === 'string' && createHash('sha256').update(archive).digest('hex') !== digest.slice(7).toLowerCase()) return undefined;
-    return readSecurityArtifactZip(archive);
+    return readSecurityArtifactZip(archive, filename);
   } catch { return undefined; }
 }

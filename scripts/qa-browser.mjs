@@ -763,6 +763,54 @@ async function editorChecks() {
       assert.ok(await releaseSection.getByRole('button', { name: 'Prepare release candidate' }).isDisabled(), 'Unverified or stale stage must not enable release preparation.');
     }
     assert.match(await releaseSection.getByRole('link', { name: 'Prepare recovery candidate' }).getAttribute('href'), /\/actions\/workflows\/prepare-system-recovery\.yml$/);
+    const technologySection = frame.locator('section[data-technology-stack-state]');
+    await technologySection.getByRole('heading', { name: 'Technology stack', exact: true }).waitFor({ state: 'visible' });
+    assert.ok(['partial', 'verified', 'unavailable'].includes(await technologySection.getAttribute('data-technology-stack-state')));
+    assert.match(await technologySection.getByRole('link', { name: 'View automatic stack review' }).getAttribute('href'), /\/actions\/workflows\/auto-review-technology\.yml$/);
+    assert.match(await technologySection.getByRole('link', { name: 'Open Node runtime review' }).getAttribute('href'), /\/actions\/workflows\/review-node-runtime\.yml$/);
+    assert.match(await technologySection.getByRole('link', { name: 'Open GitHub Actions review' }).getAttribute('href'), /\/actions\/workflows\/review-github-actions\.yml$/);
+    if (await technologySection.getByRole('table', { name: 'Full-stack npm versions' }).count()) {
+      for (const name of ['astro', 'react', 'typescript', '@netlify/blobs', 'tinacms']) {
+        assert.equal(await technologySection.locator(`[data-stack-package="${name}"]`).count(), 1);
+      }
+    }
+    const typescriptSection = frame.locator('section[data-typescript-migration-state]');
+    await typescriptSection.getByRole('heading', { name: 'TypeScript 7 migration readiness', exact: true }).waitFor({ state: 'visible' });
+    const typescriptState = await typescriptSection.getAttribute('data-typescript-migration-state');
+    const typescriptPrepareAllowed = await typescriptSection.getAttribute('data-typescript-prepare-allowed');
+    assert.ok(['waiting', 'review', 'unknown', 'installed'].includes(typescriptState), 'Unknown TypeScript migration state.');
+    const autoState = await typescriptSection.getAttribute('data-typescript-auto-state');
+    const autoApproval = await typescriptSection.getAttribute('data-typescript-auto-approval');
+    assert.ok(['waiting', 'preparing', 'testing', 'ready', 'failed', 'unverified', 'staged', 'installed'].includes(autoState));
+    await typescriptSection.getByRole('heading', { name: 'Automatic migration', exact: true }).waitFor();
+    assert.match(await typescriptSection.getByRole('link', { name: 'View automatic migration checks' }).getAttribute('href'), /\/actions\/(workflows\/auto-typescript-7\.yml|runs\/\d+)$/);
+    if (autoApproval === 'true') {
+      assert.equal(autoState, 'ready');
+      assert.match(await typescriptSection.locator('#automatic-typescript-sha').inputValue(), /^[a-f0-9]{40}$/);
+      assert.match(await typescriptSection.getByRole('link', { name: 'Approve migration for private staging' }).getAttribute('href'), /\/actions\/workflows\/stage-system-update\.yml$/);
+      await typescriptSection.getByRole('link', { name: 'Review candidate changes' }).waitFor();
+      await typescriptSection.getByRole('link', { name: 'View migration tests' }).waitFor();
+    } else {
+      assert.ok(await typescriptSection.getByRole('button', { name: 'Approve migration for private staging' }).isDisabled());
+    }
+    await typescriptSection.getByRole('heading', { name: 'TypeScript migration verification', exact: true }).waitFor();
+    assert.equal(await typescriptSection.locator('.v4-checklist li').count(), 4, 'TypeScript migration verification instructions are incomplete.');
+    const typescriptTable = typescriptSection.getByRole('table', { name: 'Monitored TypeScript dependencies' });
+    if (await typescriptTable.count()) {
+      for (const dependency of ['astro', '@astrojs/check', '@astrojs/netlify', 'precinct', 'ts-api-utils']) {
+        await typescriptTable.getByRole('rowheader', { name: dependency, exact: true }).waitFor();
+      }
+      assert.match(await typescriptSection.locator('a[href*="netlify/cli/issues/13505"]').getAttribute('href'), /\/netlify\/cli\/issues\/13505$/);
+      assert.match(await typescriptSection.locator('a[href*="typescript-eslint/ts-api-utils/issues/1051"]').getAttribute('href'), /\/typescript-eslint\/ts-api-utils\/issues\/1051$/);
+    }
+    assert.match(await typescriptSection.getByRole('link', { name: 'View scheduled TypeScript checks', exact: true }).getAttribute('href'), /\/actions\/workflows\/monitor-typescript-7\.yml$/);
+    assert.match(await typescriptSection.getByRole('link', { name: 'Refresh compatibility evidence', exact: true }).getAttribute('href'), /refresh=1#typescript-migration-title$/);
+    if (typescriptPrepareAllowed === 'true') {
+      assert.notEqual(typescriptState, 'unknown', 'Unverified TypeScript evidence cannot enable preparation.');
+      assert.match(await typescriptSection.getByRole('link', { name: 'Prepare TypeScript 7 migration', exact: true }).getAttribute('href'), /\/actions\/workflows\/prepare-typescript-7\.yml$/);
+    } else {
+      assert.ok(await typescriptSection.getByRole('button', { name: 'Prepare TypeScript 7 migration', exact: true }).isDisabled(), 'Unverified migration evidence must keep preparation disabled.');
+    }
     const v4Section = frame.locator('section[data-v4-release-state]');
     await v4Section.getByRole('heading', { name: 'TinaCMS v4 readiness', exact: true }).waitFor({ state: 'visible' });
     const v4State = await v4Section.getAttribute('data-v4-release-state');
@@ -779,7 +827,7 @@ async function editorChecks() {
     const batchSection = frame.locator('section[data-batch-update-state]');
     await batchSection.getByRole('heading', { name: 'Update All', exact: true }).waitFor({ state: 'visible' });
     const batchState = await batchSection.getAttribute('data-batch-update-state');
-    assert.ok(['not-run', 'preparing', 'awaiting-tests', 'testing', 'failed', 'blocked', 'stale', 'unverified', 'ready', 'staged', 'no-updates'].includes(batchState), 'Unknown combined update status.');
+    assert.ok(['not-run', 'preparing', 'awaiting-tests', 'testing', 'failed', 'blocked', 'stale', 'unverified', 'ready', 'staged', 'released', 'no-updates'].includes(batchState), 'Unknown combined update status.');
     if (['preparing', 'awaiting-tests', 'testing'].includes(batchState)) {
       assert.ok(await batchSection.getByRole('button', { name: 'Update All', exact: true }).isDisabled(), 'Active combined tests must disable a second preparation.');
     } else {
@@ -793,8 +841,10 @@ async function editorChecks() {
     const mobileSystem = await context.newPage();
     await mobileSystem.setViewportSize({ width: 390, height: 844 });
     await visit(mobileSystem, '/_cms/system-updates');
+    await mobileSystem.getByRole('heading', { name: 'TypeScript 7 migration readiness', exact: true }).waitFor();
     await mobileSystem.getByRole('heading', { name: 'TinaCMS v4 readiness', exact: true }).waitFor();
     await mobileSystem.getByRole('heading', { name: 'Update All', exact: true }).waitFor();
+    await mobileSystem.getByRole('heading', { name: 'Technology stack', exact: true }).waitFor();
     assert.ok(await mobileSystem.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), 'System Updates dashboard scrolls horizontally on mobile.');
     await assertControlContrast(mobileSystem.getByRole('link', { name: 'Refresh results', exact: true }), 'System Updates refresh', { boundary: true });
 
@@ -842,7 +892,7 @@ async function editorChecks() {
         'Disabled dashboard controls must look distinct from enabled controls.');
     }
     await mobileSystem.close();
-    console.log('[QA] TinaCMS v4 readiness, Update All controls, guarded approval, disabled button contrast and mobile dashboard verified.');
+    console.log('[QA] TypeScript 7 and TinaCMS v4 readiness, Update All controls, guarded approvals, disabled button contrast and mobile dashboard verified.');
 
     // Tina's collection menu can remain mounted during transitions. Use the dedicated visible tool navigation.
     for (let cycle = 0; cycle < 2; cycle++) {
