@@ -175,6 +175,11 @@ async function assertCompactMenuRow(row, { footerRelease = false } = {}) {
 async function verifyMenuDrawer(page) {
   const drawer = page.locator('[data-dalayon-menu-drawer]:visible').first();
   await drawer.waitFor();
+  // The native drawer slides in from the left. Measure its final position.
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('[data-dalayon-menu-drawer]')).some(element => {
+    const bounds = element.getBoundingClientRect();
+    return bounds.width > 0 && bounds.left >= -1 && bounds.right <= innerWidth + 1 && getComputedStyle(element).visibility === 'visible';
+  }));
   const collectionList = drawer.locator('[data-dalayon-menu-list]:has(> [data-dalayon-menu-group="page"])');
   const expected = ['Homepage', 'Pages', 'Case studies', 'Blogs', 'Header', 'Footer', 'Global Settings', 'Policies',
     'Privacy & retention', 'System Updates', 'Inquiries', 'Klaviyo', 'Netlify Forms', 'Bookings'];
