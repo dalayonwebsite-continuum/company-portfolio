@@ -94,11 +94,11 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
     items.push({ key: `batch:staged:${batch.sha}:${staging?.sha ?? 'pending'}:${ready ? 'review' : 'check'}`,
       label: ready ? 'Review staged Update All' : 'Private Update All staging needs verification', href: '#staging-title', state: ready ? 'ready' : 'warning',
       detail: ready ? 'The combined staging checks passed. Review the private candidate before preparing a separate release.' : 'Verify the exact current private staging deployment and compatibility checks before owner review.' });
-  } else if (!verifiedReport && (staging?.qa?.state === 'failed' || staging?.mainFreshness === 'behind')) {
+  } else if (!verifiedReport && !staging?.appliedRelease && (staging?.qa?.state === 'failed' || staging?.mainFreshness === 'behind')) {
     // A newly verified batch is the current replacement for an older stage.
     // Keep the stage issue visible whenever there is no verified combined candidate.
     items.push({ key: `staging:${staging.sha ?? 'current'}:${staging.qa?.state}:${staging.mainFreshness}`, label: 'Private staging needs review', href: '#staging-title', state: 'warning', detail: staging.qa?.reason ?? 'Verify staging against the current main commit.' });
-  } else if (!verifiedReport && currentMain && gitCommit(staging?.sha) && staging?.sha !== currentMain && stageReady) {
+  } else if (!verifiedReport && !staging?.appliedRelease && currentMain && gitCommit(staging?.sha) && staging?.sha !== currentMain && stageReady) {
     items.push({ key: `staging:${staging?.sha}:review`, label: 'Review private staging', href: '#staging-title', state: 'ready', detail: 'A private staging revision distinct from current main passed verification. Review it before preparing a release.' });
   }
   const findings = [...(security?.findings ?? [])].sort((a, b) => Number(b.category === 'production') - Number(a.category === 'production'));

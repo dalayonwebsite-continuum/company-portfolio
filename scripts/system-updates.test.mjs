@@ -52,6 +52,7 @@ function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls
     if (path.endsWith('/branches/main')) return mainAvailable ? ok({ name: 'main', commit: { sha: previousSha } }) : absent();
     if (path.endsWith('/branches/cms-update-all')) return absent();
     if (path.endsWith('/update-all.yml/runs')) return ok({ total_count: 0, workflow_runs: [] });
+    if (path.endsWith(`/commits/${stagingSha}`)) return absent();
     if (path.endsWith('/contents/package.json')) {
       const manifest = manifests[url.searchParams.get('ref')];
       if (!manifest) return absent();
@@ -143,6 +144,101 @@ test('Update All recognizes approval on exact-tree staging history and rejects u
   assert.equal((await batchFixture({ stage, stageCommit })).state, 'staged');
   const wrongTree = { ...stageCommit, commit: { ...stageCommit.commit, tree: { sha: stagingSha } } };
   assert.equal((await batchFixture({ stage, stageCommit: wrongTree })).state, 'ready');
+});
+
+const releaseSha = 'f'.repeat(40);
+const laterMainSha = '9'.repeat(40);
+const laterTree = '8'.repeat(40);
+const duplicateSha = '2'.repeat(40);
+const releaseRunId = 703;
+const stageReceipt = { kind: 'combined', mainSha: previousSha, candidateSha: batchSha, runId: 704, runAttempt: 1 };
+const releaseReceipt = { kind: 'combined', mainSha: previousSha, stagingSha, candidateSha: batchSha, runId: releaseRunId, runAttempt: 1,
+  stageApprovalRun: 704, stageApprovalAttempt: 1, stageQaRun: 705, stageQaAttempt: 1,
+  deployment: { kind: 'owner-verified-private-deploy', deployId: 'a'.repeat(24) } };
+const releaseBranch = `cms-release/${stagingSha}-${releaseRunId}-1`;
+
+function releasedFetch({ current = releaseSha, receipt = releaseReceipt, releaseTree = batchTree, releasedAncestor = true,
+  changedDependencies = false, requests = [proposed, excludedProposal], preparation = [preparationRun], releaseRunConclusion = 'success',
+  duplicateReport, duplicateTree = batchTree, mainTree = laterTree } = {}) {
+  const fallback = fakeFetch({ pulls: requests, stagingRun: run(705, stagingSha, 'cms-updates', 'push') });
+  return async raw => {
+    const url = new URL(raw);
+    const path = url.pathname;
+    if (path.endsWith('/branches/main')) return ok({ name: 'main', commit: { sha: current } });
+    if (path.includes('/compare/main...')) return ok({ base_commit: { sha: current }, behind_by: 1 });
+    if (path.endsWith(`/commits/${stagingSha}`)) return ok({ sha: stagingSha, parents: [{ sha: batchSha }],
+      commit: { message: `DALAYON_STAGE_APPROVAL_V1: ${JSON.stringify(stageReceipt)}`, tree: { sha: batchTree } } });
+    if (path.endsWith(`/commits/${batchSha}`)) return ok({ sha: batchSha, parents: [{ sha: previousSha }],
+      commit: { message: `Prepare Update All candidate\n\nUpdate-All: ${JSON.stringify(preparedReport)}`, tree: { sha: batchTree } } });
+    if (path.endsWith(`/commits/${duplicateSha}`)) return ok({ sha: duplicateSha, parents: [{ sha: batchSha }, { sha: previousSha }],
+      commit: { message: `Prepare Update All candidate\n\nUpdate-All: ${JSON.stringify(duplicateReport)}`, tree: { sha: duplicateTree } } });
+    if (path.endsWith('/prepare-system-release.yml/runs')) {
+      assert.equal(url.searchParams.get('head_sha'), previousSha);
+      return ok({ total_count: 1, workflow_runs: [{ ...run(releaseRunId, previousSha, 'main', 'workflow_dispatch', releaseRunConclusion),
+        name: 'Prepare System Release', run_attempt: 1 }] });
+    }
+    if (path.endsWith(`/branches/${releaseBranch}`)) return ok({ name: releaseBranch, commit: { sha: releaseSha } });
+    if (path.endsWith(`/commits/${releaseSha}`)) return ok({ sha: releaseSha, parents: [{ sha: previousSha }],
+      commit: { message: `DALAYON_SYSTEM_RELEASE_V1: ${JSON.stringify(receipt)}`, tree: { sha: releaseTree } } });
+    if (path.includes(`/compare/${releaseSha}...${current}`)) return ok({ status: releasedAncestor ? 'ahead' : 'diverged', behind_by: releasedAncestor ? 0 : 1,
+      base_commit: { sha: releaseSha }, merge_base_commit: { sha: releasedAncestor ? releaseSha : previousSha } });
+    if (path.endsWith(`/commits/${laterMainSha}`)) return ok({ sha: laterMainSha, commit: { tree: { sha: mainTree } } });
+    if (path.endsWith(`/git/trees/${batchTree}`) || path.endsWith(`/git/trees/${laterTree}`)) {
+      const tree = path.split('/').at(-1);
+      const lock = changedDependencies && tree === laterTree ? '7'.repeat(40) : '6'.repeat(40);
+      return ok({ sha: tree, truncated: false, tree: [{ path: 'package.json', type: 'blob', mode: '100644', sha: '5'.repeat(40) },
+        { path: 'package-lock.json', type: 'blob', mode: '100644', sha: lock }] });
+    }
+    if (path.endsWith('/update-all.yml/runs')) return ok({ total_count: preparation.length, workflow_runs: preparation });
+    if (path.endsWith('/branches/cms-update-all')) return ok({ name: 'cms-update-all', commit: { sha: duplicateReport ? duplicateSha : batchSha } });
+    return fallback(raw);
+  };
+}
+
+test('verified combined releases acknowledge the consumed stage and only the exact included request without changing GitHub PR state', async () => {
+  for (const options of [{ current: releaseSha }, { current: laterMainSha, mainTree: batchTree }, { current: laterMainSha }]) {
+    const status = await loadSystemUpdateStatus(snapshot, releasedFetch(options));
+    assert.equal(status.batch.state, 'released');
+    assert.equal(status.staging.appliedRelease.sha, releaseSha);
+    assert.equal(status.staging.appliedRelease.deployment, 'owner-verified-private-deploy');
+    assert.equal(status.staging.mainFreshness, 'behind');
+    assert.equal(status.staging.preview, 'unverified');
+    assert.deepEqual(status.openRequests.map(request => request.number), [2]);
+    assert.equal(status.history[0].number, 1);
+    assert.equal(status.history[0].state, 'applied');
+  }
+});
+
+test('unmerged, unauthorized, mismatched and superseded receipts never conceal pending updates', async () => {
+  for (const overrides of [{ receipt: { ...releaseReceipt, candidateSha: stagingSha } }, { releaseTree: stagingSha },
+    { current: laterMainSha, releasedAncestor: false }, { releaseRunConclusion: 'failure' }, { receipt: { ...releaseReceipt, deployment: undefined } }]) {
+    const status = await loadSystemUpdateStatus(snapshot, releasedFetch(overrides));
+    assert.equal(status.staging.appliedRelease, undefined);
+    assert.equal(status.batch.state, 'stale');
+    assert.deepEqual(status.openRequests.map(request => request.number), [1, 2]);
+  }
+  const changed = await loadSystemUpdateStatus(snapshot, releasedFetch({ current: laterMainSha, changedDependencies: true }));
+  assert.equal(changed.staging.appliedRelease.dependenciesMatch, false);
+  assert.deepEqual(changed.openRequests.map(request => request.number), [1, 2]);
+  const refreshed = await loadSystemUpdateStatus(snapshot, releasedFetch({ requests: [pull(1, { sha: stagingSha }), excludedProposal, pull(3)] }));
+  assert.deepEqual(refreshed.openRequests.map(request => request.number), [1, 2, 3]);
+  const freshBatch = await loadSystemUpdateStatus(snapshot, releasedFetch({ preparation: [{ ...preparationRun, id: batchRunId + 1,
+    head_sha: releaseSha, status: 'in_progress' }, preparationRun] }));
+  assert.equal(freshBatch.batch.state, 'preparing');
+});
+
+test('a repeated preparation against the former main is historical only when its exact tree and request scope were applied', async () => {
+  const duplicateReport = { ...preparedReport, runId: batchRunId + 1 };
+  const preparation = [{ ...preparationRun, id: duplicateReport.runId }, preparationRun];
+  const duplicate = { duplicateReport, preparation, current: laterMainSha };
+  const released = await loadSystemUpdateStatus(snapshot, releasedFetch(duplicate));
+  assert.equal(released.batch.state, 'released');
+  assert.equal(released.batch.sha, batchSha);
+  for (const options of [{ duplicateTree: laterTree }, { changedDependencies: true },
+    { duplicateReport: { ...duplicateReport, included: [{ ...duplicateReport.included[0], sha: stagingSha }] } }]) {
+    const status = await loadSystemUpdateStatus(snapshot, releasedFetch({ ...duplicate, ...options }));
+    assert.equal(status.batch.state, 'stale');
+  }
 });
 
 test('build snapshot uses locked package copies and excludes unrelated lock entries', () => {

@@ -85,6 +85,16 @@ test('an exact passing combined batch replaces only its included compatible requ
   assert.deepEqual(older.items.slice(0, 3).map(item => item.href), ['#request-6', '#request-7', '#request-8']);
 });
 
+test('applied private staging does not prompt another review but genuine new requests and stale batches remain visible', () => {
+  const request = { number: 8, sha, title: 'Major TypeScript update', state: 'open', stageEligible: false, reviewReason: 'Major dependency update requires separate review.' };
+  const acceptedOnly = { ...security, state: 'passed', production: 0, findings: security.findings.filter(finding => finding.category === 'accepted') };
+  const staged = { state: 'available', sha, mainFreshness: 'behind', qa: { state: 'passed' }, appliedRelease: { sha: 'b'.repeat(40) } };
+  const current = status({ packages: [], v4: { state: 'not-released' }, openRequests: [request], staging: staged, batch: { state: 'released' } });
+  assert.deepEqual(getSystemUpdateAttention(current, acceptedOnly).items.map(item => item.href), ['#request-8']);
+  const fresh = { ...current, batch: { state: 'stale' }, openRequests: [...current.openRequests, { ...request, number: 9, title: 'New update' }] };
+  assert.deepEqual(getSystemUpdateAttention(fresh, acceptedOnly).items.map(item => item.href), ['#request-8', '#request-9', '#batch-title']);
+});
+
 test('GitHub read credential is isolated to the exact HTTPS repository and only safe read methods', async () => {
   const calls = [];
   const fake = async (input, init) => {

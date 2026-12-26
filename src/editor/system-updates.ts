@@ -116,7 +116,7 @@ function qaStatus(runs: JsonResult, sha: string, branch: string, pull?: { number
 }
 
 export type UpdateRequest = {
-  number: number; title: string; state: 'open' | 'closed' | 'merged'; url: string;
+  number: number; title: string; state: 'open' | 'closed' | 'merged' | 'applied'; url: string;
   sha: string; branch: string; stageEligible: boolean; updatedAt?: string; qa?: QaStatus;
   candidateType?: 'tinacms-v4';
   migrationEligible?: boolean;
@@ -265,6 +265,8 @@ export type StagingStatus = {
   mainSha?: string;
   preview?: 'verified' | 'unverified';
   url?: string;
+  appliedRelease?: { sha: string; candidateSha: string; treeSha: string; report: BatchReport; dependenciesMatch: boolean;
+    deployment: 'github-netlify-deployment' | 'owner-verified-private-deploy' };
 };
 
 function netlifyBranchLabel(value: unknown) {
@@ -312,14 +314,16 @@ async function stagingStatus(branch: JsonResult, build: SystemUpdateBuild, read:
     ? behind === 0 ? 'current' : 'behind' : 'unknown';
   const isThisDeploy = build.branch === systemUpdateBranch && build.commit === sha && build.context === 'branch-deploy';
   const verified = mainFreshness === 'current' && qa.state === 'passed' && (isThisDeploy || await netlifyDeploySucceeded(sha, read));
-  return { state: 'available', sha, qa, mainFreshness, mainSha, preview: verified ? 'verified' : 'unverified', url: systemUpdatePreview };
+  const appliedRelease = mainFreshness === 'behind' && currentMain && qa.state === 'passed'
+    ? await findAppliedStage(sha, currentMain, read) : undefined;
+  return { state: 'available', sha, qa, mainFreshness, mainSha, appliedRelease, preview: verified ? 'verified' : 'unverified', url: systemUpdatePreview };
 }
 
 type BatchRequest = { number: number; sha: string; title: string; qaRunId: number; qaAttempt: number; ancestorSha: string; reapplied: boolean };
 type BatchNotice = { number: number; sha: string; title: string; reason: string };
 type BatchReport = { runId: number; runAttempt: number; mainSha: string; included: BatchRequest[]; blocked: BatchNotice[]; excluded: BatchNotice[] };
 export type SystemUpdateBatchStatus = {
-  state: 'not-run' | 'preparing' | 'awaiting-tests' | 'testing' | 'failed' | 'blocked' | 'stale' | 'unverified' | 'ready' | 'staged' | 'no-updates';
+  state: 'not-run' | 'preparing' | 'awaiting-tests' | 'testing' | 'failed' | 'blocked' | 'stale' | 'unverified' | 'ready' | 'staged' | 'released' | 'no-updates';
   reason?: string;
   sha?: string;
   report?: BatchReport;
@@ -376,6 +380,91 @@ function readBatchReport(message: unknown): BatchReport | undefined {
   }
 }
 
+function readReceipt(message: unknown, prefix: string): Record<string, unknown> {
+  if (typeof message !== 'string' || message.length > 64_000) return {};
+  const lines = message.split(/\r?\n/).filter(line => line.startsWith(prefix));
+  if (lines.length !== 1) return {};
+  try { return object(JSON.parse(lines[0].slice(prefix.length))); } catch { return {}; }
+}
+
+async function readCommit(sha: string, read: Reader): Promise<Record<string, unknown>> {
+  const result = await read(`${githubApi}/commits/${sha}`);
+  const commit = result.state === 'ok' ? object(result.data) : {};
+  return gitCommit(commit.sha) === sha ? commit : {};
+}
+
+function commitTree(commit: Record<string, unknown>) {
+  return gitCommit(object(object(commit.commit).tree).sha);
+}
+
+async function dependencyBlobs(tree: string, read: Reader) {
+  const result = await read(`${githubApi}/git/trees/${tree}`);
+  const data = result.state === 'ok' ? object(result.data) : {};
+  if (gitCommit(data.sha) !== tree || data.truncated !== false) return undefined;
+  const entries = list(data.tree).map(object);
+  const blobs = ['package.json', 'package-lock.json'].map(path => {
+    const entry = entries.find(item => item.path === path && item.type === 'blob' && item.mode === '100644');
+    return gitCommit(entry?.sha);
+  });
+  return blobs.every(Boolean) ? blobs : undefined;
+}
+
+// A prepared combined release has a single current-main parent and the exact
+// approved staging tree. Retain staging history after applying that release.
+// Only verified immutable workflow evidence can mark a stage as already used.
+async function findAppliedStage(stagingSha: string, currentMain: string, read: Reader): Promise<StagingStatus['appliedRelease']> {
+  const staged = await readCommit(stagingSha, read);
+  const stageTree = commitTree(staged);
+  const approval = readReceipt(object(staged.commit).message, 'DALAYON_STAGE_APPROVAL_V1: ');
+  const base = gitCommit(approval.mainSha);
+  const candidateSha = gitCommit(approval.candidateSha);
+  if (approval.kind !== 'combined' || !base || !candidateSha || !stageTree || !integer(approval.runId) || !integer(approval.runAttempt) ||
+    !list(staged.parents).map(object).some(parent => gitCommit(parent.sha) === candidateSha)) return undefined;
+
+  const [candidate, releases] = await Promise.all([
+    readCommit(candidateSha, read),
+    read(`${githubApi}/actions/workflows/prepare-system-release.yml/runs?branch=main&event=workflow_dispatch&head_sha=${base}&per_page=100`),
+  ]);
+  const report = readBatchReport(object(candidate.commit).message);
+  if (!report || report.mainSha !== base || !report.included.length || report.blocked.length || commitTree(candidate) !== stageTree ||
+    !list(candidate.parents).map(object).some(parent => gitCommit(parent.sha) === base)) return undefined;
+  const runs = workflowRuns(releases, 'Prepare System Release', 'main')?.filter(run => gitCommit(run.head_sha) === base &&
+    run.status === 'completed' && run.conclusion === 'success' && integer(run.run_attempt)) ?? [];
+
+  for (const run of runs.slice(0, 5)) {
+    const branch = `cms-release/${stagingSha}-${run.id}-${run.run_attempt}`;
+    const branchResult = await read(`${githubApi}/branches/${branch}`);
+    const ref = branchResult.state === 'ok' ? object(branchResult.data) : {};
+    const releaseSha = ref.name === branch ? gitCommit(object(ref.commit).sha) : undefined;
+    if (!releaseSha) continue;
+    const release = await readCommit(releaseSha, read);
+    const receipt = readReceipt(object(release.commit).message, 'DALAYON_SYSTEM_RELEASE_V1: ');
+    const deployment = object(receipt.deployment);
+    const parents = list(release.parents).map(object);
+    if (receipt.kind !== 'combined' || receipt.mainSha !== base || receipt.stagingSha !== stagingSha || receipt.candidateSha !== candidateSha ||
+      receipt.runId !== run.id || receipt.runAttempt !== run.run_attempt || receipt.stageApprovalRun !== approval.runId ||
+      receipt.stageApprovalAttempt !== approval.runAttempt || !integer(receipt.stageQaRun) || !integer(receipt.stageQaAttempt) ||
+      (deployment.kind !== 'github-netlify-deployment' && deployment.kind !== 'owner-verified-private-deploy') ||
+      typeof deployment.deployId !== 'string' || !/^[a-f0-9]{24}$/.test(deployment.deployId) ||
+      parents.length !== 1 || gitCommit(parents[0].sha) !== base || commitTree(release) !== stageTree) continue;
+    if (releaseSha === currentMain) return { sha: releaseSha, candidateSha, treeSha: stageTree, report, dependenciesMatch: true, deployment: deployment.kind };
+    const comparisonResult = await read(`${githubApi}/compare/${releaseSha}...${currentMain}?per_page=1`);
+    const comparison = comparisonResult.state === 'ok' ? object(comparisonResult.data) : {};
+    if (comparison.status !== 'ahead' || comparison.behind_by !== 0 || gitCommit(object(comparison.base_commit).sha) !== releaseSha ||
+      gitCommit(object(comparison.merge_base_commit).sha) !== releaseSha) continue;
+
+    // Later content changes preserve release history. A dependency rollback or
+    // changed lockfile must make unresolved exact PRs visible again.
+    const mainTree = commitTree(await readCommit(currentMain, read));
+    const [releasedBlobs, mainBlobs] = mainTree && mainTree !== stageTree ? await Promise.all([
+      dependencyBlobs(stageTree, read), dependencyBlobs(mainTree, read),
+    ]) : [];
+    const dependenciesMatch = mainTree === stageTree || Boolean(releasedBlobs && mainBlobs && releasedBlobs.every((blob, index) => blob === mainBlobs[index]));
+    return { sha: releaseSha, candidateSha, treeSha: stageTree, report, dependenciesMatch, deployment: deployment.kind };
+  }
+  return undefined;
+}
+
 function batchSnapshotMatches(report: BatchReport, pulls: JsonResult) {
   if (pulls.state !== 'ok' || !Array.isArray(pulls.data) || pulls.data.length >= 50) return false;
   const requests = pulls.data.map(object);
@@ -402,6 +491,28 @@ export async function loadSystemUpdateBatchStatus(currentMain: string | undefine
   if (!run) return branch.state === 'missing' ? { state: 'not-run' } : { state: 'unverified', reason: 'No matching preparation run could be confirmed.' };
   const runId = integer(run.id);
   const preparationUrl = `${github}/actions/runs/${runId}`;
+  const released = staging.appliedRelease;
+  if (released && run.status === 'completed' && run.conclusion === 'success' && released.report.mainSha === gitCommit(run.head_sha)) {
+    let alreadyApplied = released.report.runId === runId && released.report.runAttempt === integer(run.run_attempt);
+    // A preparation may have been repeated before the merge. The repeat is
+    // historical only when its complete request scope and exact tree match the
+    // immutable released batch and those dependencies remain installed.
+    if (!alreadyApplied && released.dependenciesMatch && branch.state === 'ok' && object(branch.data).name === systemUpdateBatchBranch) {
+      const duplicateSha = gitCommit(object(object(branch.data).commit).sha);
+      const duplicate = duplicateSha ? await readCommit(duplicateSha, read) : {};
+      const duplicateReport = readBatchReport(object(duplicate.commit).message);
+      const identities = (entries: (BatchRequest | BatchNotice)[]) => JSON.stringify(entries.map(entry =>
+        [entry.number, entry.sha, 'reason' in entry ? entry.reason : '']).sort((a, b) => Number(a[0]) - Number(b[0])));
+      if (duplicateReport && duplicateReport.mainSha === released.report.mainSha && duplicateReport.runId === runId &&
+        duplicateReport.runAttempt === integer(run.run_attempt) && duplicateReport.blocked.length === 0 && commitTree(duplicate) === released.treeSha &&
+        list(duplicate.parents).map(object).some(parent => gitCommit(parent.sha) === released.report.mainSha)) {
+        alreadyApplied = identities(duplicateReport.included) === identities(released.report.included) &&
+          identities(duplicateReport.excluded) === identities(released.report.excluded);
+      }
+    }
+    if (alreadyApplied) return { state: 'released', sha: released.candidateSha, report: released.report,
+      preparationUrl: `${github}/actions/runs/${released.report.runId}`, reason: 'The tested batch was applied to main. Website publication is a separate step.' };
+  }
   if (!currentMain || gitCommit(run.head_sha) !== currentMain) return { state: 'stale', preparationUrl, reason: 'Main has changed or could not be verified. Prepare a new batch against current main.' };
   if (run.status !== 'completed') return { state: 'preparing', preparationUrl };
   const sha = branch.state === 'ok' && object(branch.data).name === systemUpdateBatchBranch ? gitCommit(object(object(branch.data).commit).sha) : undefined;
@@ -513,12 +624,18 @@ export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: 
     return !stable || compareStableVersions(stable, '4.6.6') < 0;
   });
   const batch = await loadSystemUpdateBatchStatus(currentMain, pulls, staging, read);
-  const reviewedRequests = openRequests.map(request => {
+  const appliedEntries = staging.appliedRelease?.dependenciesMatch ? staging.appliedRelease.report.included : [];
+  const wasApplied = (request: UpdateRequest) => appliedEntries.some(entry => entry.number === request.number && entry.sha === request.sha);
+  const appliedRequests = openRequests.filter(wasApplied)
+    .map(request => ({ ...request, state: 'applied' as const, stageEligible: false, qa: undefined }));
+  const reviewedRequests = openRequests.filter(request => !appliedRequests.some(applied => applied.number === request.number)).map(request => {
     const exclusion = batch.report?.excluded.find(entry => entry.number === request.number && entry.sha === request.sha);
     return exclusion ? { ...request, stageEligible: false, reviewReason: exclusion.reason } : request;
   });
   return { checkedAt, packages, v4, openRequests: reviewedRequests, currentMain, activity: updateActivity(activityRuns),
-    history: history.requests.filter(pr => pr.state !== 'open').slice(0, 8), githubState: updates.state, githubHistoryState: history.state, staging, batch, affectedZodVersions };
+    history: [...appliedRequests, ...history.requests.filter(pr => pr.state !== 'open').map(pr =>
+      pr.state === 'closed' && wasApplied(pr) ? { ...pr, state: 'applied' as const } : pr)].slice(0, 8),
+    githubState: updates.state, githubHistoryState: history.state, staging, batch, affectedZodVersions };
 }
 
 let cache: { key: string; checkedAt: number; expires: number; value: Promise<SystemUpdateStatus> } | undefined;

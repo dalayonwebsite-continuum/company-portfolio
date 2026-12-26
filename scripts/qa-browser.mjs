@@ -779,7 +779,7 @@ async function editorChecks() {
     const batchSection = frame.locator('section[data-batch-update-state]');
     await batchSection.getByRole('heading', { name: 'Update All', exact: true }).waitFor({ state: 'visible' });
     const batchState = await batchSection.getAttribute('data-batch-update-state');
-    assert.ok(['not-run', 'preparing', 'awaiting-tests', 'testing', 'failed', 'blocked', 'stale', 'unverified', 'ready', 'staged', 'no-updates'].includes(batchState), 'Unknown combined update status.');
+    assert.ok(['not-run', 'preparing', 'awaiting-tests', 'testing', 'failed', 'blocked', 'stale', 'unverified', 'ready', 'staged', 'released', 'no-updates'].includes(batchState), 'Unknown combined update status.');
     if (['preparing', 'awaiting-tests', 'testing'].includes(batchState)) {
       assert.ok(await batchSection.getByRole('button', { name: 'Update All', exact: true }).isDisabled(), 'Active combined tests must disable a second preparation.');
     } else {
