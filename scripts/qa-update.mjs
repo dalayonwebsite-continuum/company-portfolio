@@ -127,7 +127,7 @@ try {
   if (!editorOnly && !simulateFailure) {
     run('System Updates release and staging fixtures', '--test', ['scripts/system-updates.test.mjs', 'scripts/stage-system-update.test.mjs', 'scripts/prepare-tinacms-v4.test.mjs', 'scripts/update-all.test.mjs']);
     run('Policy approval and validation fixtures', '--test', ['scripts/policies.test.mjs']);
-    run('Privacy retention and request workflow fixtures', '--test', ['scripts/privacy-retention.test.mjs', 'scripts/privacy-records.test.mjs']);
+    run('Privacy retention, notification and request workflow fixtures', '--test', ['scripts/privacy-retention.test.mjs', 'scripts/privacy-records.test.mjs', 'scripts/privacy-retention-reminders.test.mjs', 'scripts/privacy-retention-automation.test.mjs']);
     const lockfile = join(workspace, 'tina/tina-lock.json');
     const committedLock = JSON.parse(await readFile(lockfile, 'utf8'));
     const graphqlPort = await availablePort();

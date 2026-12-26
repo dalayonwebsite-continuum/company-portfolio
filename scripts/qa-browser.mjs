@@ -885,6 +885,57 @@ async function privacyChecks() {
     assert.ok(['qa', 'fixture'].includes(inventory.mode));
     assert.deepEqual(inventory.sources.map(source => source.id).sort(), ['bookings', 'inquiries', 'newsletter']);
     assert.ok(inventory.sources.every(source => source.candidates.length > 0));
+    const automationPanel = page.locator('section[aria-labelledby="automation-title"]');
+    await automationPanel.getByRole('heading', { name: 'Automatic retention checks' }).waitFor();
+    await automationPanel.getByText('Isolated test mode', { exact: true }).waitFor();
+    assert.ok((await automationPanel.innerText()).includes('8:00 AM Philippine time'));
+    assert.ok((await automationPanel.innerText()).includes('dalayonwebsite@gmail.com'));
+    const automationEndpoint = origin + route + '/automation?qa=1';
+    const automationResponse = await context.request.get(automationEndpoint);
+    assert.equal(automationResponse.status(), 200);
+    assert.match(automationResponse.headers()['cache-control'], /no-store/);
+    const automation = await automationResponse.json();
+    assert.ok(['qa', 'fixture'].includes(automation.mode));
+    assert.equal(automation.enabled, false);
+    assert.equal(automation.configured, false);
+    assert.equal(automation.state, 'not-run');
+    assert.equal(automation.notification, 'not-run');
+    assert.equal(automation.summary, undefined);
+    const blockedAutomation = await context.request.get(automationEndpoint, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
+    assert.equal(blockedAutomation.status(), 403);
+    const automationRoute = '**/_cms/privacy-retention/automation?qa=1';
+    await page.route(automationRoute, intercepted => intercepted.fulfill({ json: {
+      mode: 'hosted', enabled: true, senderConfigured: true, configured: true,
+      state: 'partial', notification: 'sent', lastCheckedAt: '2026-12-26T00:00:00Z',
+      lastNotificationAt: '2026-12-26T00:01:00Z',
+      summary: {
+        checkedAt: '2026-12-26T00:00:00Z', totalCandidates: 2, totalVerification: 1, totalCases: 3,
+        newCandidates: 1, newVerification: 1, newCases: 2, newWarnings: 1, registerIncomplete: true,
+        sources: [
+          { id: 'inquiries', status: 'available', scanned: 3, candidates: 2, verification: 0 },
+          { id: 'bookings', status: 'partial', scanned: 1, candidates: 0, verification: 1 },
+          { id: 'newsletter', status: 'unavailable', scanned: 0, candidates: 0, verification: 0 },
+        ],
+      },
+    } }));
+    await page.locator('#privacy-refresh').click();
+    await automationPanel.getByText('Partial check', { exact: true }).waitFor();
+    assert.equal(await page.locator('#automation-candidates').innerText(), '2');
+    assert.equal(await page.locator('#automation-verification').innerText(), '1');
+    assert.equal(await page.locator('#automation-due-cases').innerText(), '3');
+    assert.equal(await automationPanel.getByText('Unavailable', { exact: true }).count(), 1);
+    assert.equal(await page.locator('#automation-register-notice').isVisible(), true);
+    await page.unroute(automationRoute);
+    await page.route(automationRoute, intercepted => intercepted.fulfill({ status: 503, json: { message: 'Synthetic status failure.' } }));
+    await page.locator('#privacy-refresh').click();
+    await automationPanel.getByText('Status unavailable', { exact: true }).waitFor();
+    await page.waitForFunction(() => {
+      const control = document.querySelector('#new-privacy-request');
+      return control instanceof HTMLButtonElement && !control.disabled;
+    });
+    await page.unroute(automationRoute);
+    await page.locator('#privacy-refresh').click();
+    await automationPanel.getByText('Isolated test mode', { exact: true }).waitFor();
     const endpoint = origin + route + '/records?qa=1';
     const post = async (data, status = 200, requestOrigin = origin) => {
       const response = await context.request.post(endpoint, { data, headers: { Origin: requestOrigin } });
@@ -953,7 +1004,7 @@ async function privacyChecks() {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2);
       assert.equal(overflow, false, 'Privacy & retention dashboard overflows at ' + width + 'px.');
     }
-    console.log('[QA] Privacy inventory, synthetic case persistence, same-origin guard, legal hold, required evidence, completion and responsive dashboard verified.');
+    console.log('[QA] Privacy inventory, isolated automatic check status, independent status failure recovery, synthetic case persistence, same-origin guard, legal hold, required evidence, completion and responsive dashboard verified.');
   } catch (error) {
     console.error('[QA] Privacy dashboard diagnostic:', {
       errors,

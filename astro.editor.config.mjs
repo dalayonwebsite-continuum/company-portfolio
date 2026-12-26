@@ -35,6 +35,7 @@ export default defineConfig({
           injectRoute({ pattern: policiesEditorRoute, entrypoint: './src/editor/PoliciesSettings.astro' });
           injectRoute({ pattern: privacyRetentionEditorRoute, entrypoint: './src/editor/PrivacyRetention.astro' });
           injectRoute({ pattern: `${privacyRetentionEditorRoute}/inventory`, entrypoint: './src/editor/privacy-retention-api.ts' });
+          injectRoute({ pattern: `${privacyRetentionEditorRoute}/automation`, entrypoint: './src/editor/privacy-retention-automation-api.ts' });
           injectRoute({ pattern: `${privacyRetentionEditorRoute}/records`, entrypoint: './src/editor/privacy-records.ts' });
           injectRoute({ pattern: klaviyoEditorRoute, entrypoint: './src/editor/KlaviyoApp.astro' });
           injectRoute({ pattern: `${klaviyoEditorRoute}/status`, entrypoint: './src/editor/klaviyo-status.ts' });
