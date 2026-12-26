@@ -1,0 +1,145 @@
+name: Automatic TypeScript 7 migration candidate
+
+on:
+  workflow_run:
+    workflows: [TypeScript 7 compatibility monitor]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: automatic-typescript-7-migration
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Inspect and generate isolated candidate
+    if: github.repository == 'dalayonwebsite-continuum/company-portfolio' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    outputs:
+      state: ${{ steps.inspect.outputs.state }}
+      version: ${{ steps.inspect.outputs.version }}
+      revision: ${{ steps.inspect.outputs.revision }}
+    steps:
+      - name: Check out immutable trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify monitor identity and current compatibility evidence
+        id: inspect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --input-type=module -e "import { runAutomatic } from './scripts/auto-typescript-7.mjs'; await runAutomatic(process.env, ['inspect']);"
+      - name: Generate exact dependency and compiler configuration files without lifecycle scripts
+        if: steps.inspect.outputs.state == 'generate'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYSTEM_UPDATE_EXPECTED_VERSION: ${{ steps.inspect.outputs.version }}
+          SYSTEM_UPDATE_EXPECTED_REVISION: ${{ steps.inspect.outputs.revision }}
+        run: node scripts/auto-typescript-7-candidate.mjs prepare "$RUNNER_TEMP/typescript7-candidate"
+      - name: Upload bounded candidate files for independent validation
+        if: steps.inspect.outputs.state == 'generate'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: typescript7-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/typescript7-candidate
+          if-no-files-found: error
+          retention-days: 90
+
+  publish:
+    name: Publish guarded review branch
+    needs: prepare
+    if: needs.prepare.outputs.state == 'generate' || needs.prepare.outputs.state == 'existing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+      issues: read
+    outputs:
+      state: ${{ steps.publish.outputs.state }}
+    steps:
+      - name: Check out immutable trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Download exact preparation attempt artifact
+        if: needs.prepare.outputs.state == 'generate'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: typescript7-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/typescript7-candidate
+      - name: Validate candidate artifact and publish guarded branch
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREPARED_STATE: ${{ needs.prepare.outputs.state }}
+          SYSTEM_UPDATE_EXPECTED_VERSION: ${{ needs.prepare.outputs.version }}
+          SYSTEM_UPDATE_EXPECTED_REVISION: ${{ needs.prepare.outputs.revision }}
+        run: |
+          if [[ "$PREPARED_STATE" == 'generate' ]]; then
+            node scripts/auto-typescript-7-candidate.mjs validate "$RUNNER_TEMP/typescript7-candidate"
+          fi
+          node --input-type=module -e "import { runAutomatic } from './scripts/auto-typescript-7.mjs'; await runAutomatic(process.env, ['publish', process.env.RUNNER_TEMP + '/typescript7-candidate', process.env.RUNNER_TEMP + '/publication.json']);"
+      - name: Upload publication receipt
+        if: steps.publish.outputs.state == 'prepared'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: typescript7-publication-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/publication.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: Finalize guarded review branch
+        if: steps.publish.outputs.state == 'prepared'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYSTEM_UPDATE_EXPECTED_VERSION: ${{ needs.prepare.outputs.version }}
+          SYSTEM_UPDATE_EXPECTED_REVISION: ${{ needs.prepare.outputs.revision }}
+        run: node --input-type=module -e "import { runAutomatic } from './scripts/auto-typescript-7.mjs'; await runAutomatic(process.env, ['finalize', '', process.env.RUNNER_TEMP + '/publication.json']);"
+
+  review:
+    name: Test exact candidate and notify owner if ready
+    needs: [prepare, publish]
+    if: needs.publish.outputs.state == 'prepared' || needs.publish.outputs.state == 'existing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      actions: write
+      issues: write
+    steps:
+      - name: Check out immutable trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify exact receipt, dispatch separate credential-free QA and notify owner only on success
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYSTEM_UPDATE_EXPECTED_VERSION: ${{ needs.prepare.outputs.version }}
+          SYSTEM_UPDATE_EXPECTED_REVISION: ${{ needs.prepare.outputs.revision }}
+        run: node --input-type=module -e "import { runAutomatic } from './scripts/auto-typescript-7.mjs'; await runAutomatic(process.env, ['test']);"

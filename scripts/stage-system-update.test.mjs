@@ -27,6 +27,10 @@ const typescriptMigration = { kind: 'typescript-7', reviewed: true, version: typ
 const typescriptBranch = 'cms-migration/typescript-7-' + typescriptVersion + '-' + main;
 const preparationSha = '3'.repeat(40);
 const preparationRun = 400;
+const automaticBranch = typescriptBranch + '-auto-' + 'f'.repeat(16);
+const automaticReceipt = { mainSha: main, version: typescriptVersion, branch: automaticBranch, preparationSha,
+  runId: preparationRun, runAttempt: 1, artifactDigest: 'e'.repeat(64), observationRevision: 'f'.repeat(64) };
+const automaticInputs = { ...inputs, number: undefined, migration: { ...typescriptMigration, automatic: true } };
 const baseConfig = { extends: 'astro/tsconfigs/strict', include: ['.astro/types.d.ts', '**/*'], exclude: ['dist'] };
 const mapperConfig = { ...baseConfig, contentMappers: [{ package: '@astrojs/ts-content-mapper', extensions: ['.astro'] }] };
 
@@ -173,14 +177,17 @@ function mockRepository(options = {}) {
       if (options.stagingAdvances && stagingReads === 2) stageBranch = other;
       return stageBranch ? { ref: 'refs/heads/cms-updates', object: { type: 'commit', sha: stageBranch } } : null;
     }
+    if (path === '/git/ref/heads/' + automaticBranch) return { ref: 'refs/heads/' + automaticBranch, object: { type: 'commit', sha: options.automaticHead ?? candidate } };
     if (path === '/pulls/17') return pr;
     if (path.startsWith('/compare/')) return compare;
-    if (path === '/git/commits/' + candidate) return { sha: candidate, tree: { sha: candidateTree } };
+    if (path === '/git/commits/' + candidate) return { sha: candidate, tree: { sha: candidateTree },
+      ...(options.automatic ? { parents: [{ sha: options.automaticParent ?? preparationSha }],
+        message: 'Automatic migration candidate\n\nDALAYON_TYPESCRIPT7_AUTOMATIC_CANDIDATE_V1: ' + JSON.stringify({ ...automaticReceipt, ...options.automaticReceipt }) } : {}) };
     if (path === '/git/commits/' + main) return { sha: main, tree: { sha: mainTree } };
     if (path === '/git/commits/' + preparationSha) return { sha: preparationSha, tree: { sha: options.badPrepTree ? other : mainTree },
       parents: [{ sha: options.badPrepParent ? other : main }], message: 'Prepare TypeScript 7 migration review\n\nDALAYON_TYPESCRIPT7_PREPARATION_V1: ' + JSON.stringify({
         mainSha: main, version: typescriptVersion, tarball: tarball('typescript', typescriptVersion), integrity, observationRevision: 'f'.repeat(64), runId: preparationRun, runAttempt: 1,
-        ...options.preparationReceipt,
+        ...(options.automatic ? { mode: 'automatic' } : {}), ...options.preparationReceipt,
       }) };
     if (path === '/git/commits/' + previousStage) return {
       sha: previousStage,
@@ -212,18 +219,22 @@ function mockRepository(options = {}) {
     if (path === '/contents/tsconfig.json?ref=' + main) return JSON.stringify(baseConfig);
     if (path === '/contents/tsconfig.json?ref=' + candidate) return JSON.stringify(options.config ?? baseConfig);
     if (path === '/actions/workflows/prepare-typescript-7.yml') return { id: 123, name: 'Prepare TypeScript 7 migration', path: '.github/workflows/prepare-typescript-7.yml' };
+    if (path === '/actions/workflows/auto-typescript-7.yml') return { id: 123, name: 'Automatic TypeScript 7 migration candidate', path: '.github/workflows/auto-typescript-7.yml' };
     if (path === '/actions/runs/' + preparationRun + '/attempts/1') return { id: preparationRun, run_attempt: 1, workflow_id: 123,
-      name: 'Prepare TypeScript 7 migration', event: 'workflow_dispatch', head_branch: 'main', head_sha: main,
+      name: options.automatic ? 'Automatic TypeScript 7 migration candidate' : 'Prepare TypeScript 7 migration', event: options.automatic ? 'workflow_run' : 'workflow_dispatch', head_branch: 'main', head_sha: main,
       head_repository: { full_name: repository }, status: 'completed', conclusion: options.preparationFailed ? 'failure' : 'success' };
     if (path === '/actions/workflows/system-updates.yml') return {
       id: workflowId, name: 'System Updates QA', path: '.github/workflows/system-updates.yml',
     };
     if (path.startsWith('/actions/workflows/system-updates.yml/runs?')) {
       runReads += 1;
-      const run = qaRun({ head_branch: pr.head.ref });
+      const run = qaRun(options.automatic ? { head_branch: automaticBranch, event: 'workflow_dispatch', pull_requests: [] } : { head_branch: pr.head.ref });
       const runs = options.rerun && runReads > 1 ? [{ ...run, run_attempt: 2 }] : options.runs ?? [run];
       return { total_count: runs.length, workflow_runs: runs };
     }
+    if (options.automatic && path === '/actions/runs/' + preparationRun + '/attempts/1/jobs?per_page=100') return { jobs: [{ name: 'Publish guarded review branch', conclusion: options.publicationFailed ? 'failure' : 'success', steps: [
+      { name: 'Validate candidate artifact and publish guarded branch', conclusion: 'success' }, { name: 'Upload publication receipt', conclusion: options.publicationFailed ? 'failure' : 'success' },
+    ] }] };
     if (/^\/actions\/runs\/\d+\/attempts\/\d+\/jobs\?/.test(path)) return { jobs: options.jobs ?? qaJobs() };
     if (path === '/git/commits' && config.method === 'POST') {
       return { sha: staged, tree: { sha: config.body.tree }, parents: config.body.parents.map(sha => ({ sha })) };
@@ -574,4 +585,54 @@ test('blocks unreviewed, unreleased, malicious, stale or unverified v4 candidate
   await assert.rejects(stageUpdate(changedRelease, migrationInputs, (...args) =>
     registryRelease(++checks > 1 ? { version: '4.0.1' } : {}).fetcher(...args)), /verified latest stable/);
   assert.deepEqual(writes(changedRelease).map(call => call.path), ['/git/commits']);
+});
+
+test('automatic TypeScript migration requires an explicit owner-reviewed exact SHA and no PR number', () => {
+  const env = { ...dispatchEnvironment(), CANDIDATE_TYPE: 'typescript-7-auto', UPDATE_PR: '',
+    EXPECTED_TYPESCRIPT_VERSION: typescriptVersion, REVIEWED_MIGRATION: 'true' };
+  assert.deepEqual(readStageInputs(env), automaticInputs);
+  assert.throws(() => readStageInputs({ ...env, UPDATE_PR: '17' }), /blank/);
+  assert.throws(() => readStageInputs({ ...env, REVIEWED_MIGRATION: 'false' }), /Explicit review/);
+});
+
+test('a verified automated candidate may be staged without a pull request only after exact publication and QA proof', async () => {
+  const api = mockRepository(typeScriptOptions({ automatic: true }));
+  const observe = async () => ({ target: typescriptVersion, state: 'review', prepareAllowed: true, revision: 'f'.repeat(64) });
+  const readPublication = async (_api, runId, attempt, mainSha) => {
+    assert.equal(runId, preparationRun);
+    assert.equal(attempt, 1);
+    assert.equal(mainSha, main);
+    return { ...automaticReceipt, headSha: candidate };
+  };
+  const result = await stageUpdate(api, automaticInputs, typeScriptRegistryRelease(), observe, readPublication);
+  assert.equal(result.stagedSha, staged);
+  assert.ok(!api.calls.some(call => call.path.startsWith('/pulls/')));
+  const receipt = JSON.parse(writes(api)[0].body.message.split('DALAYON_STAGE_APPROVAL_V1: ')[1]);
+  assert.equal(receipt.automatic, true);
+  assert.equal(receipt.kind, 'typescript-7');
+  assert.equal(receipt.pullRequest, undefined);
+  assert.deepEqual(writes(api).map(call => call.path), ['/git/commits', '/git/refs/heads/cms-updates', '/actions/workflows/system-updates.yml/dispatches']);
+  for (const [options, error] of [
+    [{ automaticHead: other }, /missing, stale or changed/],
+    [{ automaticParent: other }, /descend directly/],
+    [{ automaticReceipt: { artifactDigest: 'x' } }, /receipt does not match/],
+    [{ publicationFailed: true }, /publication job must pass/],
+    [{ runs: [qaRun({ head_branch: automaticBranch, event: 'pull_request' })] }, /exact automatic candidate/],
+    [{ runs: [qaRun({ head_branch: automaticBranch, event: 'workflow_dispatch', conclusion: 'failure' })] }, /exact automatic candidate/],
+    [{ permission: 'write' }, /administrator/],
+  ]) {
+    const blocked = mockRepository(typeScriptOptions({ automatic: true, ...options }));
+    await assert.rejects(stageUpdate(blocked, automaticInputs, typeScriptRegistryRelease(), observe, readPublication), error);
+    assert.equal(writes(blocked).length, 0);
+  }
+  const forged = mockRepository(typeScriptOptions({ automatic: true }));
+  await assert.rejects(stageUpdate(forged, automaticInputs, typeScriptRegistryRelease(), observe,
+    async () => ({ ...automaticReceipt, headSha: other })), /publication artifact/);
+  assert.equal(writes(forged).length, 0);
+  let observations = 0;
+  const stale = mockRepository(typeScriptOptions({ automatic: true }));
+  await assert.rejects(stageUpdate(stale, automaticInputs, typeScriptRegistryRelease(), async () => ({
+    ...await observe(), revision: (++observations === 1 ? 'f' : 'e').repeat(64),
+  }), readPublication), /evidence changed/);
+  assert.deepEqual(writes(stale).map(call => call.path), ['/git/commits']);
 });

@@ -768,6 +768,20 @@ async function editorChecks() {
     const typescriptState = await typescriptSection.getAttribute('data-typescript-migration-state');
     const typescriptPrepareAllowed = await typescriptSection.getAttribute('data-typescript-prepare-allowed');
     assert.ok(['waiting', 'review', 'unknown', 'installed'].includes(typescriptState), 'Unknown TypeScript migration state.');
+    const autoState = await typescriptSection.getAttribute('data-typescript-auto-state');
+    const autoApproval = await typescriptSection.getAttribute('data-typescript-auto-approval');
+    assert.ok(['waiting', 'preparing', 'testing', 'ready', 'failed', 'unverified', 'staged', 'installed'].includes(autoState));
+    await typescriptSection.getByRole('heading', { name: 'Automatic migration', exact: true }).waitFor();
+    assert.match(await typescriptSection.getByRole('link', { name: 'View automatic migration checks' }).getAttribute('href'), /\/actions\/(workflows\/auto-typescript-7\.yml|runs\/\d+)$/);
+    if (autoApproval === 'true') {
+      assert.equal(autoState, 'ready');
+      assert.match(await typescriptSection.locator('#automatic-typescript-sha').inputValue(), /^[a-f0-9]{40}$/);
+      assert.match(await typescriptSection.getByRole('link', { name: 'Approve migration for private staging' }).getAttribute('href'), /\/actions\/workflows\/stage-system-update\.yml$/);
+      await typescriptSection.getByRole('link', { name: 'Review candidate changes' }).waitFor();
+      await typescriptSection.getByRole('link', { name: 'View migration tests' }).waitFor();
+    } else {
+      assert.ok(await typescriptSection.getByRole('button', { name: 'Approve migration for private staging' }).isDisabled());
+    }
     await typescriptSection.getByRole('heading', { name: 'TypeScript migration verification', exact: true }).waitFor();
     assert.equal(await typescriptSection.locator('.v4-checklist li').count(), 4, 'TypeScript migration verification instructions are incomplete.');
     const typescriptTable = typescriptSection.getByRole('table', { name: 'Monitored TypeScript dependencies' });

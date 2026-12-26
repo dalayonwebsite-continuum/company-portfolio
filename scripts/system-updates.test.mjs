@@ -244,6 +244,17 @@ test('future TypeScript release recognizes only the verified historical migratio
   }
 });
 
+test('an applied automatic TypeScript migration is recognized without a pull request number', async () => {
+  const approval = { ...stageReceipt, kind: 'typescript-7', typescriptVersion: '7.1.2', automatic: true };
+  const receipt = { ...releaseReceipt, kind: 'typescript-7', typescriptVersion: '7.1.2' };
+  const verified = await loadSystemUpdateStatus(snapshot, releasedFetch({ approval, receipt, requests: [] }));
+  assert.equal(verified.staging.appliedMigration.sha, releaseSha);
+  assert.equal(verified.staging.appliedMigration.typescriptVersion, '7.1.2');
+  assert.equal(verified.staging.appliedMigration.pullRequest, undefined);
+  assert.equal(verified.staging.appliedMigration.dependenciesMatch, true);
+  assert.equal(verified.batch.state, 'no-updates');
+});
+
 test('unmerged, unauthorized, mismatched and superseded receipts never conceal pending updates', async () => {
   for (const overrides of [{ receipt: { ...releaseReceipt, candidateSha: stagingSha } }, { releaseTree: stagingSha },
     { current: laterMainSha, releasedAncestor: false }, { releaseRunConclusion: 'failure' }, { receipt: { ...releaseReceipt, deployment: undefined } }]) {

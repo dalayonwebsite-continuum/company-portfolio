@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       pull_request_number:
-        description: Open Dependabot or reviewed TinaCMS v4 or TypeScript 7 migration pull request number
-        required: true
+        description: Open reviewed candidate pull request number (leave blank for automatic TypeScript 7)
+        required: false
         type: string
       expected_head_sha:
-        description: Exact 40-character PR head commit successfully tested by System Updates QA
+        description: Exact 40-character candidate head commit successfully tested by System Updates QA
         required: true
         type: string
       reviewed_tina_lock:
@@ -25,6 +25,7 @@ on:
           - dependabot
           - tinacms-v4
           - typescript-7
+          - typescript-7-auto
       reviewed_migration:
         description: I reviewed the complete major migration changes and custom feature QA (required for both migrations)
         required: false

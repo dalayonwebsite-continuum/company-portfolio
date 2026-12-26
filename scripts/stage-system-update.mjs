@@ -70,9 +70,12 @@ function isMigrationBranch(branch) {
 }
 
 export function readStageInputs(env) {
-  const number = Number(env.UPDATE_PR);
-  requireCondition(/^[1-9]\d*$/.test(env.UPDATE_PR ?? '') && Number.isSafeInteger(number),
-    'Enter a valid positive candidate pull request number.');
+  const candidateType = env.CANDIDATE_TYPE || 'dependabot';
+  requireCondition(['dependabot', 'tinacms-v4', 'typescript-7', 'typescript-7-auto'].includes(candidateType), 'Choose a supported update type.');
+  const automatic = candidateType === 'typescript-7-auto';
+  const number = automatic ? undefined : Number(env.UPDATE_PR);
+  requireCondition(automatic ? !env.UPDATE_PR : /^[1-9]\d*$/.test(env.UPDATE_PR ?? '') && Number.isSafeInteger(number),
+    automatic ? 'Leave the pull request number blank for the automated TypeScript migration.' : 'Enter a valid positive candidate pull request number.');
   requireCondition(isSha(env.EXPECTED_HEAD_SHA), 'Enter the full, lowercase 40-character tested PR head SHA.');
   requireCondition(env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.GITHUB_REF === 'refs/heads/main' &&
     env.GITHUB_REPOSITORY === repositoryName && isSha(env.GITHUB_SHA), 'Dispatch the workflow from DALAYON main only.');
@@ -83,14 +86,13 @@ export function readStageInputs(env) {
   const runAttempt = Number(env.GITHUB_RUN_ATTEMPT);
   requireCondition(Number.isSafeInteger(runId) && runId > 0 && Number.isSafeInteger(runAttempt) && runAttempt > 0,
     'Invalid staging workflow identity.');
-  const candidateType = env.CANDIDATE_TYPE || 'dependabot';
-  requireCondition(['dependabot', 'tinacms-v4', 'typescript-7'].includes(candidateType), 'Choose a supported update type.');
   const migration = candidateType === 'tinacms-v4' ? {
     reviewed: env.REVIEWED_MIGRATION === 'true',
     packageName: env.V4_CORE_PACKAGE,
     version: env.EXPECTED_V4_VERSION,
-  } : candidateType === 'typescript-7' ? {
+  } : candidateType === 'typescript-7' || automatic ? {
     kind: 'typescript-7', reviewed: env.REVIEWED_MIGRATION === 'true', version: env.EXPECTED_TYPESCRIPT_VERSION,
+    ...(automatic ? { automatic: true } : {}),
   } : undefined;
   if (isTypeScriptMigration(migration)) verifyTypeScriptMigrationSelection(migration);
   else if (migration) verifyMigrationSelection(migration);
@@ -111,7 +113,7 @@ export function stageApprovalReceipt(inputs, kind, candidateSha) {
   return stageApprovalMarker + JSON.stringify({ kind, mainSha: inputs.workflowSha, candidateSha,
     runId: inputs.runId, runAttempt: inputs.runAttempt,
     reviewedTinaLock: inputs.reviewedTinaLock === true,
-    ...(kind === 'typescript-7' ? { typescriptVersion: inputs.migration.version } : {}),
+    ...(kind === 'typescript-7' ? { typescriptVersion: inputs.migration.version, ...(inputs.migration.automatic ? { automatic: true } : {}) } : {}),
     ...(inputs.number ? { pullRequest: inputs.number } : {}),
   });
 }
@@ -181,7 +183,7 @@ export function verifyComparison(compare, pr, mainSha, reviewedTinaLock, migrati
     compare.base_commit?.sha === mainSha && compare.merge_base_commit?.sha === mainSha,
     'Main must be an ancestor of the tested candidate. Update the PR from main and rerun QA.');
   const files = compare.files;
-  requireCondition(Array.isArray(files) && files.length === pr.changed_files,
+  requireCondition(Array.isArray(files) && (pr ? files.length === pr.changed_files : migration === 'typescript-7' && files.length <= typescriptMigrationPaths.size),
     'Could not confirm the complete candidate file change list.');
   if (migration === 'typescript-7') return verifyTypeScriptMigrationFiles(files);
   if (migration) return verifyMigrationFiles(files, reviewedTinaLock);
@@ -448,7 +450,7 @@ function createRepositoryApi(token) {
   requireCondition(typeof token === 'string' && token.length > 0, 'The staging workflow is missing its GitHub token.');
   const baseUrl = 'https://api.github.com/repos/' + repositoryName;
   async function request(path, options = {}) {
-    const { method = 'GET', body, raw = false, allowMissing = false } = options;
+    const { method = 'GET', body, raw = false, allowMissing = false, redirectLocation = false } = options;
     const response = await fetch(baseUrl + path, {
       method,
       headers: {
@@ -458,9 +460,13 @@ function createRepositoryApi(token) {
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
-      redirect: 'error',
+      redirect: redirectLocation ? 'manual' : 'error',
       signal: AbortSignal.timeout(30000),
     });
+    if (redirectLocation) {
+      requireCondition(response.status === 302 && response.headers.get('location'), 'Could not verify the publication artifact download.');
+      return response.headers.get('location');
+    }
     if (allowMissing && response.status === 404) return null;
     requireCondition(response.ok, 'GitHub API request failed: ' + method + ' ' + path + ' (HTTP ' + response.status + ').');
     if (response.status === 204) return null;
@@ -536,13 +542,26 @@ async function readJsonFile(api, file, sha, maxBytes) {
 const readManifest = (api, sha) => readJsonFile(api, 'package.json', sha, 1024 * 1024);
 const readLockfile = (api, sha) => readJsonFile(api, 'package-lock.json', sha, 16 * 1024 * 1024);
 
-async function readLatestQa(api, pr, mainSha) {
+export function selectLatestAutomaticQaRun(runs, headSha, branch, workflowId) {
+  requireCondition(Array.isArray(runs), 'GitHub did not return the automatic candidate QA results.');
+  const matches = runs.filter(run => run.event === 'workflow_dispatch' && run.workflow_id === workflowId &&
+    run.head_sha === headSha && run.head_branch === branch && run.head_repository?.full_name === repositoryName);
+  matches.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
+  const latest = matches[0];
+  requireCondition(latest?.name === 'System Updates QA' && latest.status === 'completed' && latest.conclusion === 'success' &&
+    Number.isSafeInteger(latest.id) && Number.isInteger(latest.run_attempt) && latest.run_attempt > 0,
+    'The latest System Updates QA dispatch for this exact automatic candidate must complete successfully.');
+  return latest;
+}
+
+async function readLatestQa(api, pr, mainSha, automaticBranch, sha) {
   const workflow = await api.request('/actions/workflows/' + qaWorkflow);
   requireCondition(workflow?.name === 'System Updates QA' && workflow.path === '.github/workflows/' + qaWorkflow &&
     Number.isSafeInteger(workflow.id), 'The expected System Updates QA workflow is missing.');
-  const results = await api.request('/actions/workflows/' + qaWorkflow + '/runs?event=pull_request&head_sha=' + pr.head.sha + '&per_page=100');
+  const results = await api.request('/actions/workflows/' + qaWorkflow + '/runs?event=' + (automaticBranch ? 'workflow_dispatch' : 'pull_request') + '&head_sha=' + (automaticBranch ? sha : pr.head.sha) + '&per_page=100');
   requireCondition(results?.total_count <= 100, 'Too many candidate QA runs to verify safely.');
-  const latest = selectLatestQaRun(results?.workflow_runs, pr, workflow.id, mainSha);
+  const latest = automaticBranch ? selectLatestAutomaticQaRun(results?.workflow_runs, sha, automaticBranch, workflow.id) :
+    selectLatestQaRun(results?.workflow_runs, pr, workflow.id, mainSha);
   const jobs = await api.request('/actions/runs/' + latest.id + '/attempts/' + latest.run_attempt + '/jobs?per_page=100');
   verifyQaJobs(jobs?.jobs);
   return latest;
@@ -556,16 +575,21 @@ async function verifyAdministrators(api, actors) {
   }
 }
 
-async function verifyCurrentCandidate(api, inputs, mainSha, originalQa) {
-  requireCondition(await readRef(api, mainBranch) === mainSha, 'Main advanced during staging. Update the PR and rerun QA.');
-  const pr = await api.request('/pulls/' + inputs.number);
-  verifyPullRequest(pr, inputs, mainSha);
-  const latest = await readLatestQa(api, pr, mainSha);
+async function verifyCurrentCandidate(api, inputs, mainSha, originalQa, automaticBranch) {
+  requireCondition(await readRef(api, mainBranch) === mainSha, 'Main advanced during staging. Refresh the candidate and rerun QA.');
+  let pr;
+  if (automaticBranch) {
+    requireCondition(await readRef(api, automaticBranch) === inputs.headSha, 'The automatic candidate branch changed after review.');
+  } else {
+    pr = await api.request('/pulls/' + inputs.number);
+    verifyPullRequest(pr, inputs, mainSha);
+  }
+  const latest = await readLatestQa(api, pr, mainSha, automaticBranch, inputs.headSha);
   requireCondition(latest.id === originalQa.id && latest.run_attempt === originalQa.run_attempt,
     'A newer candidate QA run appeared during staging. Review it before trying again.');
 }
 
-async function verifyTypeScriptPreparation(api, comparison, mainSha, migration, officialRelease) {
+async function verifyTypeScriptPreparation(api, comparison, mainSha, migration, officialRelease, automaticBranch, candidateCommit, observation, readPublication) {
   requireCondition(Number.isInteger(comparison.total_commits) && comparison.total_commits >= 2 && comparison.total_commits <= 100 &&
     Array.isArray(comparison.commits) && comparison.commits.length === comparison.total_commits && isSha(comparison.commits[0]?.sha),
     'Could not verify the complete migration history and prepared baseline.');
@@ -579,13 +603,40 @@ async function verifyTypeScriptPreparation(api, comparison, mainSha, migration, 
     receipt.integrity === officialRelease.integrity && typeof receipt.observationRevision === 'string' && /^[a-f0-9]{64}$/.test(receipt.observationRevision) &&
     Number.isSafeInteger(receipt.runId) && receipt.runId > 0 && Number.isSafeInteger(receipt.runAttempt) && receipt.runAttempt > 0,
     'The migration preparation receipt does not match the reviewed official release.');
-  const workflow = await api.request('/actions/workflows/prepare-typescript-7.yml');
+  const automatic = migration.automatic === true;
+  if (automatic) {
+    requireCondition(receipt.mode === 'automatic' && receipt.observationRevision === observation.revision &&
+      comparison.total_commits === 2 && comparison.commits[1]?.sha === candidateCommit.sha &&
+      isDeepStrictEqual(candidateCommit.parents?.map(parent => parent.sha), [initial.sha]),
+      'The automatic candidate must descend directly from its exact current preparation receipt.');
+    const marker = 'DALAYON_TYPESCRIPT7_AUTOMATIC_CANDIDATE_V1: ';
+    const markers = typeof candidateCommit.message === 'string' ? candidateCommit.message.split('\n').filter(line => line.startsWith(marker)) : [];
+    requireCondition(markers.length === 1 && markers[0].length <= 8192, 'The automatic candidate receipt is missing.');
+    const candidate = JSON.parse(markers[0].slice(marker.length));
+    requireCondition(candidate.mainSha === mainSha && candidate.version === migration.version && candidate.branch === automaticBranch &&
+      candidate.preparationSha === initial.sha && candidate.observationRevision === receipt.observationRevision &&
+      candidate.runId === receipt.runId && candidate.runAttempt === receipt.runAttempt && /^[a-f0-9]{64}$/.test(candidate.artifactDigest),
+      'The automatic candidate receipt does not match its exact preparation.');
+    const publication = await readPublication(api, receipt.runId, receipt.runAttempt, mainSha);
+    requireCondition(isDeepStrictEqual(publication, { ...candidate, headSha: candidateCommit.sha }),
+      'The trusted automatic publication artifact does not match the exact candidate.');
+  } else requireCondition(receipt.mode !== 'automatic', 'Automatic migrations require their dedicated owner approval path.');
+  const workflowFile = automatic ? 'auto-typescript-7.yml' : 'prepare-typescript-7.yml';
+  const workflowName = automatic ? 'Automatic TypeScript 7 migration candidate' : 'Prepare TypeScript 7 migration';
+  const workflow = await api.request('/actions/workflows/' + workflowFile);
   const run = await api.request('/actions/runs/' + receipt.runId + '/attempts/' + receipt.runAttempt);
-  requireCondition(workflow?.name === 'Prepare TypeScript 7 migration' && workflow.path === '.github/workflows/prepare-typescript-7.yml' &&
+  requireCondition(workflow?.name === workflowName && workflow.path === '.github/workflows/' + workflowFile &&
     Number.isSafeInteger(workflow.id) && run?.id === receipt.runId && run.run_attempt === receipt.runAttempt &&
-    run.workflow_id === workflow.id && run.name === workflow.name && run.event === 'workflow_dispatch' && run.head_branch === mainBranch &&
-    run.head_sha === mainSha && run.head_repository?.full_name === repositoryName && run.status === 'completed' && run.conclusion === 'success',
-    'The trusted preparation workflow must have completed successfully for the exact receipt.');
+    run.workflow_id === workflow.id && run.name === workflow.name && (run.event === 'workflow_dispatch' || automatic && run.event === 'workflow_run') && run.head_branch === mainBranch &&
+    run.head_sha === mainSha && run.head_repository?.full_name === repositoryName && (automatic || run.status === 'completed' && run.conclusion === 'success'),
+    'The trusted preparation workflow must match the exact receipt.');
+  if (automatic) {
+    const jobs = await api.request('/actions/runs/' + receipt.runId + '/attempts/' + receipt.runAttempt + '/jobs?per_page=100');
+    const publication = jobs?.jobs?.find(job => job.name === 'Publish guarded review branch');
+    requireCondition(publication && ['Validate candidate artifact and publish guarded branch', 'Upload publication receipt'].every(name =>
+      publication.steps?.some(step => step.name === name && step.conclusion === 'success')),
+      'The exact trusted automatic candidate publication job must pass.');
+  }
 }
 
 async function verifyTypeScriptObservation(observeTypeScript, lock, version) {
@@ -593,35 +644,47 @@ async function verifyTypeScriptObservation(observeTypeScript, lock, version) {
   const observation = await observeTypeScript(lock, version);
   requireCondition(observation?.target === version && observation.state === 'review' && observation.prepareAllowed === true,
     'Current upstream TypeScript compatibility evidence is incomplete or waiting. Refresh System Updates and review before staging.');
+  return observation;
 }
 
-export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScript) {
+export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScript, readPublication = async (...args) =>
+  (await import('./auto-typescript-7-artifact.mjs')).readPublicationArtifact(...args)) {
   await verifyAdministrators(api, inputs.actors);
   const mainSha = await readRef(api, mainBranch);
   requireCondition(mainSha === inputs.workflowSha, 'Main advanced after dispatch. Run staging from the latest main branch.');
-  const pr = await api.request('/pulls/' + inputs.number);
-  verifyPullRequest(pr, inputs, mainSha);
-  const comparison = await api.request('/compare/' + mainSha + '...' + inputs.headSha + '?per_page=100');
   const migration = inputs.migration;
   const typescriptMigration = isTypeScriptMigration(migration);
+  let automaticBranch, observation, pr;
+  let typescriptBaseline;
+  if (typescriptMigration && migration.automatic) {
+    verifyTypeScriptMigrationSelection(migration);
+    typescriptBaseline = await readLockfile(api, mainSha);
+    observation = await verifyTypeScriptObservation(observeTypeScript, typescriptBaseline, migration.version);
+    requireCondition(/^[a-f0-9]{64}$/.test(observation.revision), 'The exact current compatibility evidence revision is missing.');
+    automaticBranch = typeScriptMigrationBranch(migration.version, mainSha) + '-auto-' + observation.revision.slice(0, 16);
+    requireCondition(await readRef(api, automaticBranch, true) === inputs.headSha, 'The selected automatic candidate is missing, stale or changed.');
+  } else {
+    pr = await api.request('/pulls/' + inputs.number);
+    verifyPullRequest(pr, inputs, mainSha);
+  }
+  const comparison = await api.request('/compare/' + mainSha + '...' + inputs.headSha + '?per_page=100');
   const files = verifyComparison(comparison, pr, mainSha, inputs.reviewedTinaLock, typescriptMigration ? 'typescript-7' : Boolean(migration));
   const candidateCommit = await readCommit(api, inputs.headSha);
   const previousManifest = await readManifest(api, mainSha);
   const proposedManifest = await readManifest(api, inputs.headSha);
   let officialRelease;
-  let typescriptBaseline;
   if (typescriptMigration) {
     await verifyMigrationFileTypes(api, candidateCommit, mainSha, files);
     verifyTypeScriptMigrationManifest(previousManifest, proposedManifest, migration);
-    typescriptBaseline = await readLockfile(api, mainSha);
+    typescriptBaseline ??= await readLockfile(api, mainSha);
     const candidateLock = await readLockfile(api, inputs.headSha);
     const previousConfig = await readJsonFile(api, 'tsconfig.json', mainSha, 64 * 1024);
     const candidateConfig = await readJsonFile(api, 'tsconfig.json', inputs.headSha, 64 * 1024);
     verifyTypeScriptMigrationConfig(previousConfig, candidateConfig, proposedManifest);
     officialRelease = await verifyOfficialTypeScript7Release(migration, fetcher);
     verifyTypeScriptMigrationLock(typescriptBaseline, proposedManifest, candidateLock, migration, officialRelease);
-    await verifyTypeScriptPreparation(api, comparison, mainSha, migration, officialRelease);
-    await verifyTypeScriptObservation(observeTypeScript, typescriptBaseline, migration.version);
+    await verifyTypeScriptPreparation(api, comparison, mainSha, migration, officialRelease, automaticBranch, candidateCommit, observation, readPublication);
+    if (!automaticBranch) await verifyTypeScriptObservation(observeTypeScript, typescriptBaseline, migration.version);
   } else if (migration) {
     await verifyMigrationFileTypes(api, candidateCommit, mainSha, files);
     verifyMigrationManifest(previousManifest, proposedManifest, migration);
@@ -634,10 +697,10 @@ export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScrip
     verifyManifest(previousManifest, proposedManifest);
     verifyRoutineCoreUpdate(await readLockfile(api, mainSha), await readLockfile(api, inputs.headSha), previousManifest, proposedManifest);
   }
-  const qa = await readLatestQa(api, pr, mainSha);
+  const qa = await readLatestQa(api, pr, mainSha, automaticBranch, inputs.headSha);
 
   const previousStaging = await readRef(api, stagingBranch, true);
-  const message = (typescriptMigration ? 'Stage TypeScript 7 Migration PR #' : migration ? 'Stage TinaCMS v4 Migration PR #' : 'Stage System Update PR #') + inputs.number + '\n\nCandidate: ' + inputs.headSha +
+  const message = (automaticBranch ? 'Stage Automatic TypeScript 7 Migration' : (typescriptMigration ? 'Stage TypeScript 7 Migration PR #' : migration ? 'Stage TinaCMS v4 Migration PR #' : 'Stage System Update PR #') + inputs.number) + '\n\nCandidate: ' + inputs.headSha +
     (typescriptMigration ? '\nReviewed compiler release: typescript@' + migration.version : migration ? '\nReviewed core release: ' + migration.packageName + '@' + migration.version : '') +
     '\nVerified QA run: ' + qa.id + ' (attempt ' + qa.run_attempt + ')\n' +
     stageApprovalReceipt(inputs, typescriptMigration ? 'typescript-7' : migration ? 'tinacms-v4' : 'routine', inputs.headSha);
@@ -676,12 +739,13 @@ export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScrip
   if (typescriptMigration) {
     requireCondition(isDeepStrictEqual(await verifyOfficialTypeScript7Release(migration, fetcher), officialRelease),
       'Official TypeScript 7 release metadata changed during staging. Review the release and candidate again.');
-    await verifyTypeScriptObservation(observeTypeScript, typescriptBaseline, migration.version);
+    const currentObservation = await verifyTypeScriptObservation(observeTypeScript, typescriptBaseline, migration.version);
+    requireCondition(!automaticBranch || currentObservation.revision === observation.revision, 'Upstream compatibility evidence changed during staging. Review the fresh candidate.');
   } else if (migration) {
     requireCondition(isDeepStrictEqual(await verifyOfficialV4Release(migration, fetcher), officialRelease),
       'Official TinaCMS v4 release metadata changed during staging. Review the release and candidate again.');
   }
-  await verifyCurrentCandidate(api, inputs, mainSha, qa);
+  await verifyCurrentCandidate(api, inputs, mainSha, qa, automaticBranch);
   requireCondition(await readRef(api, stagingBranch, true) === previousStaging,
     'Another staging update advanced the branch. Review the current stage and try again.');
 
@@ -692,7 +756,7 @@ export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScrip
   }
   requireCondition(await readRef(api, stagingBranch) === stagedSha,
     'The staging branch changed during the ref update. Verify its current state before retrying.');
-  console.log('Staged candidate PR #' + inputs.number + ' at ' + stagedSha + '.');
+  console.log('Staged ' + (automaticBranch ? 'automatic TypeScript candidate' : 'candidate PR #' + inputs.number) + ' at ' + stagedSha + '.');
 
   // GITHUB_TOKEN-generated ref changes normally suppress push-triggered
   // Actions. workflow_dispatch is an exception. QA receives no write
@@ -722,7 +786,7 @@ export async function runStage(env = process.env) {
   const summary = [
     '## System update staged',
     '',
-    '- ' + (isTypeScriptMigration(inputs.migration) ? 'Reviewed TypeScript 7 migration' : inputs.migration ? 'Reviewed TinaCMS v4 migration' : 'Dependabot') + ' PR: #' + inputs.number,
+    inputs.migration?.automatic ? '- Reviewed automatic TypeScript 7 candidate' : '- ' + (isTypeScriptMigration(inputs.migration) ? 'Reviewed TypeScript 7 migration' : inputs.migration ? 'Reviewed TinaCMS v4 migration' : 'Dependabot') + ' PR: #' + inputs.number,
     ...(isTypeScriptMigration(inputs.migration) ? ['- Verified compiler release: typescript@' + inputs.migration.version] : inputs.migration ? ['- Verified core release: ' + inputs.migration.packageName + '@' + inputs.migration.version] : []),
     '- Tested candidate: ' + result.candidateSha,
     '- Candidate QA: https://github.com/' + repositoryName + '/actions/runs/' + result.qaRun,

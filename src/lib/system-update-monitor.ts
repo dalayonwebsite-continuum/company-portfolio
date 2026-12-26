@@ -80,11 +80,18 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
   // Keep every PR visible in history/list while counting just one review item.
   const compilerPrimary = compilerRequests.find(request => request.candidateType === 'typescript-7' && request.migrationEligible) ??
     compilerRequests.find(request => request.candidateType === 'typescript-7' && request.typescriptTarget === compiler?.target) ?? compilerRequests[0];
+  const staging = status?.staging;
+  const stageReady = staging?.state === 'available' && Boolean(gitCommit(staging.sha)) && staging.mainFreshness === 'current' &&
+    staging.mainSha === currentMain && staging.qa?.state === 'passed' && staging.preview === 'verified';
+  const automaticCompiler = status?.automaticTypeScript;
+  const automaticStage = automaticCompiler?.state === 'staged' && Boolean(gitCommit(automaticCompiler.stageSha)) && automaticCompiler.stageSha === staging?.sha;
+  const automaticReview = automaticCompiler && ['ready', 'staged', 'preparing', 'testing', 'failed'].includes(automaticCompiler.state) &&
+    (automaticCompiler.state !== 'ready' || Boolean(gitCommit(automaticCompiler.sha) && automaticCompiler.qa?.state === 'passed'));
   const needsCompilerReview = Boolean(compiler && compiler.installed && Number(compiler.installed.split('.')[0]) < 7);
   for (const request of status?.openRequests ?? []) {
     if (request.state !== 'open') continue;
     const compilerRequest = isTypeScript7Version(request.typescriptTarget);
-    if (compilerRequest && request !== compilerPrimary) continue;
+    if (compilerRequest && (automaticReview || request !== compilerPrimary)) continue;
     if (request.stageEligible && !request.requiresMigrationReview && !request.reviewReason &&
       !request.candidateType && included.has(`${request.number}:${request.sha}`)) continue;
     const eligible = request.candidateType ? request.migrationEligible : request.stageEligible && !request.requiresMigrationReview;
@@ -94,7 +101,13 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
     items.push({ key: `pr:${request.number}:${request.sha}:${request.qa?.state ?? 'unverified'}${compatibility ? `:${compatibility.state}` : ''}${compilerRequest && compiler ? `:${compiler.revision}` : ''}`, label: `#${request.number} ${request.title}`, href: `#request-${request.number}`, state,
       detail: state === 'ready' ? 'Exact candidate tests passed; review before staging.' : compatibility?.reason ?? request.migrationReason ?? request.reviewReason ?? request.qa?.reason ?? (compilerRequest ? compiler?.guidance : undefined) ?? 'Review the update and its test status.' });
   }
-  if (needsCompilerReview && !compilerPrimary && compiler) {
+  if (automaticReview && automaticCompiler) {
+    const ready = automaticCompiler.state === 'ready' || Boolean(automaticStage && stageReady);
+    items.push({ key: 'typescript7:auto:' + automaticCompiler.state + ':' + (automaticCompiler.sha ?? compiler?.revision ?? 'current'),
+      label: automaticStage ? (stageReady ? 'Review private TypeScript 7 staging' : 'TypeScript 7 staging needs verification') : ready ? 'TypeScript 7 migration ready for approval' : 'TypeScript 7 migration: ' + automaticCompiler.state,
+      href: '#typescript-migration-title', state: ready ? 'ready' : automaticCompiler.state === 'failed' || automaticStage ? 'warning' : 'review',
+      detail: automaticCompiler.reason });
+  } else if (needsCompilerReview && !compilerPrimary && compiler) {
     items.push({ key: `typescript7:${compiler.revision}`, label: 'TypeScript 7 migration', href: '#typescript-migration-title',
       state: compiler.state === 'review' ? 'review' : 'warning', detail: compiler.guidance });
   }
@@ -102,19 +115,17 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
     items.push({ key: `batch:${batch.state}:${batch.sha ?? batch.preparationUrl ?? 'current'}`, label: `Update All: ${batch.state}`, href: '#batch-title',
       state: batch.state === 'ready' && verifiedReport ? 'ready' : 'warning', detail: batch.reason ?? (batch.state === 'ready' && !verifiedReport ? 'Verify the exact current combined candidate and test result before staging.' : undefined) });
   }
-  const staging = status?.staging;
-  const stageReady = staging?.state === 'available' && Boolean(gitCommit(staging.sha)) && staging.mainFreshness === 'current' &&
-    staging.mainSha === currentMain && staging.qa?.state === 'passed' && staging.preview === 'verified';
+
   if (batch?.state === 'staged') {
     const ready = Boolean(verifiedReport && stageReady);
     items.push({ key: `batch:staged:${batch.sha}:${staging?.sha ?? 'pending'}:${ready ? 'review' : 'check'}`,
       label: ready ? 'Review staged Update All' : 'Private Update All staging needs verification', href: '#staging-title', state: ready ? 'ready' : 'warning',
       detail: ready ? 'The combined staging checks passed. Review the private candidate before preparing a separate release.' : 'Verify the exact current private staging deployment and compatibility checks before owner review.' });
-  } else if (!verifiedReport && !staging?.appliedRelease && !staging?.appliedMigration && (staging?.qa?.state === 'failed' || staging?.mainFreshness === 'behind')) {
+  } else if (!automaticStage && !verifiedReport && !staging?.appliedRelease && !staging?.appliedMigration && (staging?.qa?.state === 'failed' || staging?.mainFreshness === 'behind')) {
     // A newly verified batch is the current replacement for an older stage.
     // Keep the stage issue visible whenever there is no verified combined candidate.
     items.push({ key: `staging:${staging.sha ?? 'current'}:${staging.qa?.state}:${staging.mainFreshness}`, label: 'Private staging needs review', href: '#staging-title', state: 'warning', detail: staging.qa?.reason ?? 'Verify staging against the current main commit.' });
-  } else if (!verifiedReport && !staging?.appliedRelease && !staging?.appliedMigration && currentMain && gitCommit(staging?.sha) && staging?.sha !== currentMain && stageReady) {
+  } else if (!automaticStage && !verifiedReport && !staging?.appliedRelease && !staging?.appliedMigration && currentMain && gitCommit(staging?.sha) && staging?.sha !== currentMain && stageReady) {
     items.push({ key: `staging:${staging?.sha}:review`, label: 'Review private staging', href: '#staging-title', state: 'ready', detail: 'A private staging revision distinct from current main passed verification. Review it before preparing a release.' });
   }
   const findings = [...(security?.findings ?? [])].sort((a, b) => Number(b.category === 'production') - Number(a.category === 'production'));
@@ -133,7 +144,7 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
   const incomplete = !status || status.packages.some(pkg => pkg.state === 'unknown') || status.v4.state === 'unknown' ||
     status.githubState !== 'available' || status.staging.state === 'unavailable' || batch?.state === 'unverified'
     || Boolean(batch && ['ready', 'staged'].includes(batch.state) && !verifiedReport)
-    || Boolean(needsCompilerReview && compiler?.incomplete)
+    || Boolean(needsCompilerReview && (compiler?.incomplete || automaticCompiler?.state === 'unverified'))
     || !security || security.state === 'unverified';
   return { count: status || (security && security.state !== 'unverified') ? items.length : null, incomplete, items };
 }
