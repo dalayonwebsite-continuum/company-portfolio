@@ -5,10 +5,10 @@
 # Dependency, combined update and major migration candidates run secret-free GitHub QA first.
 # The reviewed candidate is deployed through the dedicated cms-updates branch.
 [context.deploy-preview]
-  ignore = "case \"$HEAD\" in dependabot/*|cms-migration/*|cms-update-all|cms-update-all/*) exit 0 ;; *) exit 1 ;; esac"
+  ignore = "case \"$HEAD\" in dependabot/*|cms-migration/*|cms-update-all|cms-update-all/*|cms-release/*|cms-recovery/*) exit 0 ;; *) exit 1 ;; esac"
 
 [context.branch-deploy]
-  ignore = "case \"$BRANCH\" in cms-migration/*|cms-update-all|cms-update-all/*) exit 0 ;; *) case \"$HEAD\" in cms-migration/*|cms-update-all|cms-update-all/*) exit 0 ;; *) exit 1 ;; esac ;; esac"
+  ignore = "case \"$BRANCH\" in cms-migration/*|cms-update-all|cms-update-all/*|cms-release/*|cms-recovery/*) exit 0 ;; *) case \"$HEAD\" in cms-migration/*|cms-update-all|cms-update-all/*|cms-release/*|cms-recovery/*) exit 0 ;; *) exit 1 ;; esac ;; esac"
 
 # The bookings preview has its own Cal.com secret. Leave production-only
 # integrations unset here so their shared placeholder does not match source text.
@@ -30,6 +30,8 @@
   functions = "netlify/update-preview-functions"
 [context.cms-updates.environment]
   PUBLIC_DALAYON_UPDATE_PREVIEW = "1"
+  DALAYON_SYSTEM_UPDATE_NOTIFICATIONS_ENABLED = "0"
+  DALAYON_SYSTEM_UPDATE_ACTIONS_TOKEN = ""
   NEXT_PUBLIC_TINA_CLIENT_ID = "f554bb93-6bf1-4018-8f79-81d37ba97a5e"
   NEXT_PUBLIC_TINA_BRANCH = "cms-updates"
   TINA_TOKEN = ""

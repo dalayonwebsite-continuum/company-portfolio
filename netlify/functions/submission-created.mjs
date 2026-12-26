@@ -1,10 +1,18 @@
 import { forwardNewsletterSignup, newsletterAttemptId, newsletterEmail, newsletterSettings } from '../lib/newsletter.mjs';
 import { isNewsletterFormName } from '../../src/lib/newsletter-form.mjs';
+import { notifyVerifiedContact } from '../lib/branded-inquiry.mjs';
 
-export default async function handleSubmission(request) {
+export default async function handleSubmission(request, context) {
   // Netlify invokes this reserved function only for verified form submissions.
   const { payload } = await request.json();
-  if (!isNewsletterFormName(payload?.form_name) || payload.data?.['bot-field']) {
+  if (!isNewsletterFormName(payload?.form_name)) {
+    const result = await notifyVerifiedContact(payload, context);
+    if (result === 'rejected' || result === 'unknown') console.warn('DALAYON inquiry notification result:', result);
+    else if (result !== 'ignored') console.info('DALAYON inquiry notification result:', result);
+    // Netlify retains the inquiry independently of its notification delivery.
+    return new Response(null, { status: result === 'rejected' ? 503 : 204 });
+  }
+  if (payload.data?.['bot-field']) {
     return new Response(null, { status: 204 });
   }
 

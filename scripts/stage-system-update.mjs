@@ -59,6 +59,10 @@ export function readStageInputs(env) {
   const actors = [...new Set([env.GITHUB_ACTOR, env.GITHUB_TRIGGERING_ACTOR])];
   requireCondition(actors.every(actor => typeof actor === 'string' && /^[\w.-]+$/.test(actor)),
     'An authenticated repository administrator must dispatch this workflow.');
+  const runId = Number(env.GITHUB_RUN_ID);
+  const runAttempt = Number(env.GITHUB_RUN_ATTEMPT);
+  requireCondition(Number.isSafeInteger(runId) && runId > 0 && Number.isSafeInteger(runAttempt) && runAttempt > 0,
+    'Invalid staging workflow identity.');
   const candidateType = env.CANDIDATE_TYPE || 'dependabot';
   requireCondition(['dependabot', 'tinacms-v4'].includes(candidateType), 'Choose a supported update type.');
   const migration = candidateType === 'tinacms-v4' ? {
@@ -71,10 +75,21 @@ export function readStageInputs(env) {
     number,
     headSha: env.EXPECTED_HEAD_SHA,
     workflowSha: env.GITHUB_SHA,
+    runId, runAttempt,
     reviewedTinaLock: env.REVIEWED_TINA_LOCK === 'true',
     actors,
     ...(migration ? { migration } : {}),
   };
+}
+
+export const stageApprovalMarker = 'DALAYON_STAGE_APPROVAL_V1: ';
+
+export function stageApprovalReceipt(inputs, kind, candidateSha) {
+  return stageApprovalMarker + JSON.stringify({ kind, mainSha: inputs.workflowSha, candidateSha,
+    runId: inputs.runId, runAttempt: inputs.runAttempt,
+    reviewedTinaLock: inputs.reviewedTinaLock === true,
+    ...(inputs.number ? { pullRequest: inputs.number } : {}),
+  });
 }
 
 export function verifyPullRequest(pr, inputs, mainSha) {
@@ -456,33 +471,36 @@ export async function stageUpdate(api, inputs, fetcher = fetch) {
   const qa = await readLatestQa(api, pr, mainSha);
 
   const previousStaging = await readRef(api, stagingBranch, true);
-  let stagedSha = inputs.headSha;
-  let alreadyStaged = previousStaging === inputs.headSha;
-  if (previousStaging && !alreadyStaged) {
+  const message = (migration ? 'Stage TinaCMS v4 Migration PR #' : 'Stage System Update PR #') + inputs.number + '\n\nCandidate: ' + inputs.headSha +
+    (migration ? '\nReviewed core release: ' + migration.packageName + '@' + migration.version : '') +
+    '\nVerified QA run: ' + qa.id + ' (attempt ' + qa.run_attempt + ')\n' +
+    stageApprovalReceipt(inputs, migration ? 'tinacms-v4' : 'routine', inputs.headSha);
+  let stagedSha;
+  let alreadyStaged = false;
+  if (previousStaging) {
     const previousCommit = await readCommit(api, previousStaging);
     if (previousCommit.tree.sha === candidateCommit.tree.sha &&
-      previousCommit.parents?.some(parent => parent.sha === inputs.headSha)) {
+      previousCommit.parents?.some(parent => parent.sha === inputs.headSha) && previousCommit.message === message) {
       // An earlier staging run may have written the branch successfully even
-      // if dispatching QA failed. Reuse that exact commit on retry.
+      // before dispatching QA. A different approval run records a new receipt.
       stagedSha = previousStaging;
       alreadyStaged = true;
     }
   }
-  if (previousStaging && !alreadyStaged) {
+  if (!alreadyStaged) {
     // Preserve the staging history while building the exact tested candidate
     // tree. A force update, reset or main merge is never required.
+    const parents = [...new Set([...(previousStaging ? [previousStaging] : []), inputs.headSha])];
     const commit = await api.request('/git/commits', {
       method: 'POST',
       body: {
-        message: (migration ? 'Stage TinaCMS v4 Migration PR #' : 'Stage System Update PR #') + inputs.number + '\n\nCandidate: ' + inputs.headSha +
-          (migration ? '\nReviewed core release: ' + migration.packageName + '@' + migration.version : '') +
-          '\nVerified QA run: ' + qa.id + ' (attempt ' + qa.run_attempt + ')',
+        message,
         tree: candidateCommit.tree.sha,
-        parents: [previousStaging, inputs.headSha],
+        parents,
       },
     });
     requireCondition(isSha(commit?.sha) && commit.tree?.sha === candidateCommit.tree.sha &&
-      isDeepStrictEqual(commit.parents?.map(parent => parent.sha), [previousStaging, inputs.headSha]),
+      isDeepStrictEqual(commit.parents?.map(parent => parent.sha), parents),
       'The staging commit does not match the tested candidate tree and expected history.');
     stagedSha = commit.sha;
   }

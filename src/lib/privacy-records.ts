@@ -56,7 +56,9 @@ export const privacyCaseSchema = z.strictObject({
   events: z.array(event).min(1).max(50),
 });
 export type PrivacyCase = z.infer<typeof privacyCaseSchema>;
-const create = z.strictObject({ action: z.literal('create'), ...caseFields, reviewOn: reviewDate });
+const create = z.strictObject({
+  action: z.literal('create'), ...caseFields, reference: reference.optional(), reviewOn: reviewDate,
+}).refine((input) => input.kind !== 'retention-review' || input.reference !== undefined);
 const update = z.strictObject({
   action: z.literal('update'), id: caseFields.id, version: z.number().int().positive(), ...mutableFields,
 });
@@ -81,7 +83,7 @@ function validateDates(receivedOn: string, reviewOn?: string) {
   }
 }
 
-export function createPrivacyCase(input: PrivacyCreate, actor: string, at: string): PrivacyCase {
+export function createPrivacyCase(input: PrivacyCreate & { reference: string }, actor: string, at: string): PrivacyCase {
   validateDates(input.receivedOn, input.reviewOn);
   return privacyCaseSchema.parse({
     ...caseFieldsFor(input),
@@ -99,12 +101,15 @@ export function createPrivacyCase(input: PrivacyCreate, actor: string, at: strin
   });
 }
 
-function caseFieldsFor({ id, kind, reference, receivedOn }: PrivacyCreate) {
+function caseFieldsFor({ id, kind, reference, receivedOn }: PrivacyCreate & { reference: string }) {
   return { id, kind, reference, receivedOn };
 }
 
 export function initialCaseMatches(record: PrivacyCase, input: PrivacyCreate) {
-  return record.kind === input.kind && record.reference === input.reference && record.receivedOn === input.receivedOn
+  const sameReference = input.reference === undefined
+    ? input.kind !== 'retention-review' && /^(?:QA-)?PRIV-\d{3,}$/i.test(record.reference)
+    : record.reference === input.reference;
+  return record.kind === input.kind && sameReference && record.receivedOn === input.receivedOn
     && (record.version !== 1 || record.reviewOn === input.reviewOn);
 }
 
@@ -173,6 +178,7 @@ export function applyPrivacyUpdate(previous: PrivacyCase, input: PrivacyUpdate, 
 
 export interface PrivacyCaseStore {
   read(id: string): Promise<{ record: PrivacyCase; etag: string } | undefined>;
+  reserveReference(id: string): Promise<string>;
   create(record: PrivacyCase): Promise<boolean>;
   update(record: PrivacyCase, etag: string): Promise<boolean>;
 }
@@ -181,7 +187,15 @@ export async function mutatePrivacyCase(store: PrivacyCaseStore, input: PrivacyM
   const existing = await store.read(input.id);
   if (input.action === 'create') {
     if (!existing) {
-      const record = createPrivacyCase(input, actor, at);
+      validateDates(input.receivedOn, input.reviewOn);
+      if (input.kind !== 'retention-review' && input.reference !== undefined) {
+        throw new PrivacyWorkflowError(400, 'The reference for a new privacy request is assigned automatically.');
+      }
+      if (input.kind === 'retention-review' && input.reference && /^(?:QA-)?PRIV-\d+$/i.test(input.reference)) {
+        throw new PrivacyWorkflowError(400, 'Use the provider record reference for a retention review.');
+      }
+      const reference = input.reference ?? await store.reserveReference(input.id);
+      const record = createPrivacyCase({ ...input, reference }, actor, at);
       if (await store.create(record)) return record;
     }
     const latest = existing || await store.read(input.id);

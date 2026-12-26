@@ -56,6 +56,67 @@ test('synthetic inventory is deterministic and holds only example references', (
   assert.equal(fixtureRetentionInventory('isolated', now).mode, 'isolated');
 });
 
+async function automationEndpoint({ dev = false, staging = false, forbidden = false } = {}) {
+  const result = await build({
+    entryPoints: ['src/editor/privacy-retention-automation-api.ts'], bundle: true, write: false, platform: 'node', format: 'esm',
+    define: { 'import.meta.env.DEV': String(dev), 'import.meta.env.PUBLIC_DALAYON_UPDATE_PREVIEW': staging ? '"1"' : 'undefined' },
+    plugins: [{
+      name: 'mock-automation-status-services',
+      setup(build) {
+        build.onResolve({ filter: /^\.\/(cloud-preview-auth|privacy-retention-automation)$/ }, ({ path }) => ({ path, namespace: 'automation-status-test' }));
+        build.onLoad({ filter: /.*/, namespace: 'automation-status-test' }, ({ path }) => {
+          if (path.endsWith('cloud-preview-auth')) {
+            return { contents: `
+              export const previewCookie = '__Host-dalayon-editor';
+              export async function getPreviewUser(token) {
+                return token === 'Bearer owner' ? { role: 'admin' } : token === 'Bearer member' ? { role: 'user' } : undefined;
+              }
+              export const isEditorProjectAdmin = user => user?.role === 'admin';
+            ` };
+          }
+          return { contents: forbidden
+            ? 'export async function getRetentionAutomationStatus() { throw new Error("Live status must remain isolated."); }'
+            : 'export async function getRetentionAutomationStatus() { return { enabled: true, senderConfigured: true, configured: true, state: "ok", notification: "not-needed" }; }' };
+        });
+      },
+    }],
+  });
+  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString('base64')}`);
+}
+
+function automationContext({ auth, qa = false, crossSite = false } = {}) {
+  const url = new URL('https://private-editor.example.invalid/_cms/privacy-retention/automation' + (qa ? '?qa=1' : ''));
+  const request = new Request(url, { headers: crossSite ? { 'Sec-Fetch-Site': 'cross-site' } : {} });
+  return { url, request, cookies: { get: () => auth ? { value: auth } : undefined } };
+}
+
+test('automatic status is administrator-only and synthetic modes never read the production ledger', async () => {
+  const hosted = await automationEndpoint();
+  assert.equal((await hosted.GET(automationContext())).status, 401);
+  assert.equal((await hosted.GET(automationContext({ auth: 'member' }))).status, 403);
+  assert.equal((await hosted.GET(automationContext({ auth: 'owner', crossSite: true }))).status, 403);
+  const response = await hosted.GET(automationContext({ auth: 'owner' }));
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await response.json(), { mode: 'hosted', enabled: true, senderConfigured: true, configured: true, state: 'ok', notification: 'not-needed' });
+  assert.equal(hosted.POST, undefined);
+  const forbidden = await automationEndpoint({ forbidden: true });
+  const staging = await automationEndpoint({ staging: true, forbidden: true });
+  const local = await automationEndpoint({ dev: true, forbidden: true });
+  for (const [handler, context, mode] of [
+    [forbidden, automationContext({ auth: 'owner', qa: true }), 'qa'],
+    [staging, automationContext({ auth: 'owner' }), 'isolated'],
+    [local, automationContext(), 'fixture'],
+  ]) {
+    const isolated = await handler.GET(context);
+    assert.equal(isolated.status, 200);
+    assert.deepEqual(await isolated.json(), { mode, enabled: false, senderConfigured: false, configured: false, state: 'not-run', notification: 'not-run' });
+  }
+  const unavailable = await forbidden.GET(automationContext({ auth: 'owner' }));
+  assert.equal(unavailable.status, 503);
+  assert.equal((await unavailable.json()).message, 'Automatic check status could not load. Refresh to try again.');
+});
+
 test('explicit hosted QA and staging return synthetic inventory without external reads', async () => {
   await withProviders({ NETLIFY_FORMS_API_TOKEN: 'synthetic-token', NETLIFY_FORMS_SITE_ID: 'test-site',
     CALCOM_API_KEY: 'synthetic-token', CALCOM_EVENT_TYPE_ID: '42', KLAVIYO_PRIVATE_API_KEY: 'synthetic-token',

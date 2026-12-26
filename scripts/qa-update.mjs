@@ -125,9 +125,10 @@ try {
   }, null, 2) + '\n');
   console.log('[QA] Created isolated checkout with no production credentials.');
   if (!editorOnly && !simulateFailure) {
-    run('System Updates release and staging fixtures', '--test', ['scripts/system-updates.test.mjs', 'scripts/stage-system-update.test.mjs', 'scripts/prepare-tinacms-v4.test.mjs', 'scripts/update-all.test.mjs']);
+    run('System Updates release, staging and monitoring fixtures', '--test', ['scripts/system-updates.test.mjs', 'scripts/stage-system-update.test.mjs', 'scripts/prepare-tinacms-v4.test.mjs', 'scripts/update-all.test.mjs', 'scripts/system-release.test.mjs', 'scripts/system-update-actions.test.mjs', 'scripts/system-update-monitor.test.mjs']);
     run('Policy approval and validation fixtures', '--test', ['scripts/policies.test.mjs']);
-    run('Privacy retention and request workflow fixtures', '--test', ['scripts/privacy-retention.test.mjs', 'scripts/privacy-records.test.mjs']);
+    run('Privacy retention, notification and request workflow fixtures', '--test', ['scripts/privacy-retention.test.mjs', 'scripts/privacy-records.test.mjs', 'scripts/privacy-retention-reminders.test.mjs', 'scripts/privacy-retention-automation.test.mjs', 'scripts/privacy-retention-sample.test.mjs', 'scripts/privacy-review-attention.test.mjs']);
+    run('Branded app notifications and threaded replies', '--test', ['scripts/branded-inquiry.test.mjs', 'scripts/branded-booking.test.mjs', 'scripts/branded-newsletter.test.mjs', 'scripts/contact-reply-email.test.mjs', 'scripts/app-notification-sample.test.mjs']);
     const lockfile = join(workspace, 'tina/tina-lock.json');
     const committedLock = JSON.parse(await readFile(lockfile, 'utf8'));
     const graphqlPort = await availablePort();

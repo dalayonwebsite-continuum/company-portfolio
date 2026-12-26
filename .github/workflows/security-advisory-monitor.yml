@@ -1,0 +1,43 @@
+name: Security Advisory Monitor
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '15 0 * * *'
+  workflow_dispatch:
+
+# Read the reviewed main lockfile only. A public, read-only check report is
+# written on its exact revision. No deployment, third-party or email credentials.
+permissions:
+  contents: read
+  checks: write
+
+concurrency:
+  group: security-advisory-monitor
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check out the trusted revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the exact revision
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - name: Audit dependency advisories
+        continue-on-error: true
+        run: npm run qa:audit -- --report "$RUNNER_TEMP/security-advisory-monitor.json"
+      - name: Record the exact security audit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/publish-security-audit.mjs "$RUNNER_TEMP/security-advisory-monitor.json"

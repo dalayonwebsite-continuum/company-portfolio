@@ -431,13 +431,15 @@ export async function approveBatch(api, policy, inputs) {
   verifyRoutine(policy, plan.base, candidate);
   const qa = await readCombinedQa(api, policy, inputs.candidateSha);
   const old = await readRef(api, stageBranch, true);
-  let staged = inputs.candidateSha;
-  if (old && old !== inputs.candidateSha) {
+  const message = 'Stage Update All candidate\n\nUpdate-All approved: ' + inputs.candidateSha +
+    '\nCombined QA: ' + qa.id + ' (attempt ' + qa.run_attempt + ')\n' + policy.stageApprovalReceipt(inputs, 'combined', inputs.candidateSha);
+  let staged;
+  if (old) {
     const previous = await readCommit(api, old);
-    if (previous.tree.sha === candidate.treeSha && previous.parents.some(parent => parent.sha === inputs.candidateSha)) staged = old;
-    else staged = await createCommit(api, 'Stage Update All candidate\n\nUpdate-All approved: ' + inputs.candidateSha +
-      '\nCombined QA: ' + qa.id + ' (attempt ' + qa.run_attempt + ')', candidate.treeSha, [old, inputs.candidateSha]);
+    if (previous.tree.sha === candidate.treeSha && previous.parents.some(parent => parent.sha === inputs.candidateSha) && previous.message === message) staged = old;
   }
+  if (!staged) staged = await createCommit(api, message, candidate.treeSha,
+    [...new Set([...(old ? [old] : []), inputs.candidateSha])]);
   await assertCurrent(api, inputs.workflowSha, plan);
   requireCondition(await readRef(api, batchBranch) === inputs.candidateSha, 'Combined candidate changed during approval.');
   await verifyPrepareRun(api, report);

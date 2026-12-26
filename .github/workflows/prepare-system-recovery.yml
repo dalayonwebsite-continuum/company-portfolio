@@ -1,0 +1,60 @@
+name: Prepare System Recovery
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_commit_sha:
+        description: Exact previously prepared and merged release commit
+        required: true
+        type: string
+      approve_recovery:
+        description: I reviewed the previous release and approve a separate content-preserving recovery candidate
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: stage-system-update
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare isolated recovery candidate
+    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Verify trusted approval and prepare only an isolated candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT_SHA: ${{ inputs.release_commit_sha }}
+          APPROVE_RECOVERY: ${{ inputs.approve_recovery }}
+        run: |
+          node --input-type=module <<'NODE'
+          // Never check out or execute candidate code in a privileged job.
+          const sha = process.env.GITHUB_SHA;
+          if (process.env.GITHUB_REF !== 'refs/heads/main' ||
+              process.env.GITHUB_REPOSITORY !== 'dalayonwebsite-continuum/company-portfolio' ||
+              !/^[a-f0-9]{40}$/.test(sha ?? '')) throw new Error('Dispatch from DALAYON main only.');
+          async function load(file) {
+            const url = 'https://api.github.com/repos/dalayonwebsite-continuum/company-portfolio/contents/scripts/' + file + '?ref=' + sha;
+            const response = await fetch(url, { headers: {
+              Authorization: 'Bearer ' + process.env.GH_TOKEN,
+              Accept: 'application/vnd.github.raw+json',
+              'X-GitHub-Api-Version': '2022-11-28',
+            }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+            if (!response.ok) throw new Error('Unable to retrieve trusted main policy: HTTP ' + response.status);
+            const policy = await response.text();
+            if (!policy.length || policy.length > 100000) throw new Error('Invalid trusted policy response.');
+            return import('data:text/javascript;base64,' + Buffer.from(policy).toString('base64'));
+          }
+          const policy = await load('stage-system-update.mjs');
+          const { runPrepareRecovery } = await load('system-release.mjs');
+          await runPrepareRecovery(policy);
+          NODE
+

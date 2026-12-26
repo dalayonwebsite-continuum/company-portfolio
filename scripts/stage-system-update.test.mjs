@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   readStageInputs, selectLatestQaRun, stageUpdate, verifyComparison, verifyManifest, verifyPullRequest, verifyQaJobs,
-  verifyMigrationLock, verifyMigrationManifest, verifyOfficialV4Release, verifyRoutineCoreUpdate,
+  verifyMigrationLock, verifyMigrationManifest, verifyOfficialV4Release, verifyRoutineCoreUpdate, stageApprovalReceipt,
 } from './stage-system-update.mjs';
 
 const repository = 'dalayonwebsite-continuum/company-portfolio';
@@ -14,7 +14,7 @@ const staged = 'e'.repeat(40);
 const blob = 'f'.repeat(40);
 const other = '1'.repeat(40);
 const mainTree = '2'.repeat(40);
-const inputs = { number: 17, headSha: candidate, workflowSha: main, reviewedTinaLock: false, actors: ['owner'] };
+const inputs = { number: 17, headSha: candidate, workflowSha: main, reviewedTinaLock: false, actors: ['owner'], runId: 300, runAttempt: 1 };
 const workflowId = 200;
 const candidateBranch = 'dependabot/npm_and_yarn/tinacms';
 const migrationBranch = 'cms-migration/v4-4.0.0';
@@ -139,6 +139,8 @@ function mockRepository(options = {}) {
       sha: previousStage,
       tree: { sha: options.previousStageMatches ? candidateTree : other },
       parents: [{ sha: main }, ...(options.previousStageMatches ? [{ sha: candidate }] : [])],
+      ...(options.previousStageReceipt ? { message: 'Stage System Update PR #17\n\nCandidate: ' + candidate +
+        '\nVerified QA run: 100 (attempt 1)\n' + stageApprovalReceipt(inputs, 'routine', candidate) } : {}),
     };
     if (path === '/git/trees/' + candidateTree) return {
       truncated: false,
@@ -201,6 +203,7 @@ function dispatchEnvironment() {
     UPDATE_PR: '17', EXPECTED_HEAD_SHA: candidate, REVIEWED_TINA_LOCK: 'false', GITHUB_EVENT_NAME: 'workflow_dispatch',
     GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: repository, GITHUB_SHA: main,
     GITHUB_ACTOR: 'owner', GITHUB_TRIGGERING_ACTOR: 'owner',
+    GITHUB_RUN_ID: '300', GITHUB_RUN_ATTEMPT: '1',
   };
 }
 
@@ -266,27 +269,29 @@ test('creates a staged commit with exact tree and both parents, then dispatches 
   const [commit, ref, dispatch] = writes(api);
   assert.deepEqual(commit.body.parents, [previousStage, candidate]);
   assert.equal(commit.body.tree, candidateTree);
+  assert.match(commit.body.message, /DALAYON_STAGE_APPROVAL_V1:/);
   assert.deepEqual(ref.body, { sha: staged, force: false });
   assert.deepEqual(dispatch.body, { ref: 'cms-updates', inputs: { expected_head_sha: staged } });
 });
 
-test('creates the initial branch from the tested candidate head', async () => {
+test('creates the initial branch from the exact tested candidate tree with an approval receipt', async () => {
   const api = mockRepository({ previousStage: null });
   const result = await stageUpdate(api, inputs);
-  assert.equal(result.stagedSha, candidate);
-  assert.deepEqual(writes(api).map(call => call.path), ['/git/refs', '/actions/workflows/system-updates.yml/dispatches']);
-  assert.deepEqual(writes(api)[0].body, { ref: 'refs/heads/cms-updates', sha: candidate });
+  assert.equal(result.stagedSha, staged);
+  assert.deepEqual(writes(api).map(call => call.path), ['/git/commits', '/git/refs', '/actions/workflows/system-updates.yml/dispatches']);
+  assert.deepEqual(writes(api)[0].body.parents, [candidate]);
+  assert.deepEqual(writes(api)[1].body, { ref: 'refs/heads/cms-updates', sha: staged });
 });
 
-test('dispatches fresh QA without rewriting a ref already at the candidate', async () => {
+test('records a new approval when the current staging ref has no receipt', async () => {
   const api = mockRepository({ previousStage: candidate });
   const result = await stageUpdate(api, inputs);
-  assert.equal(result.alreadyStaged, true);
-  assert.deepEqual(writes(api).map(call => call.path), ['/actions/workflows/system-updates.yml/dispatches']);
+  assert.equal(result.alreadyStaged, false);
+  assert.deepEqual(writes(api).map(call => call.path), ['/git/commits', '/git/refs/heads/cms-updates', '/actions/workflows/system-updates.yml/dispatches']);
 });
 
-test('reuses an existing staged merge commit of the same candidate when retrying QA', async () => {
-  const api = mockRepository({ previousStageMatches: true });
+test('reuses an existing staged merge commit of the same candidate and approval when retrying QA', async () => {
+  const api = mockRepository({ previousStageMatches: true, previousStageReceipt: true });
   const result = await stageUpdate(api, inputs);
   assert.equal(result.stagedSha, previousStage);
   assert.equal(result.alreadyStaged, true);

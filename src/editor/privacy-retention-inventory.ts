@@ -136,11 +136,7 @@ async function bookingSource(scan: Awaited<ReturnType<typeof getCalRetentionBook
   return sourceResult(id, status, message, scan.records.length, candidates);
 }
 
-export async function getRetentionInventory(options: { qa?: boolean } = {}): Promise<RetentionInventory> {
-  const now = new Date();
-  if (isUpdatePreview) return fixtureRetentionInventory('isolated', now);
-  if (options.qa) return fixtureRetentionInventory('qa', now);
-  if (import.meta.env.DEV) return fixtureRetentionInventory('fixture', now);
+export async function scanHostedRetentionInventory(now = new Date()): Promise<RetentionInventory> {
   const providerSignal = AbortSignal.timeout(7_000);
   const [forms, bookings] = await Promise.all([getRetentionFormRecords(providerSignal), getCalRetentionBookings(providerSignal)]);
   const detailSignal = AbortSignal.timeout(5_000);
@@ -150,4 +146,12 @@ export async function getRetentionInventory(options: { qa?: boolean } = {}): Pro
     newsletterSource(forms.newsletter, now, detailSignal),
   ]);
   return { generatedAt: now.toISOString(), mode: 'hosted', sources };
+}
+
+export async function getRetentionInventory(options: { qa?: boolean } = {}): Promise<RetentionInventory> {
+  const now = new Date();
+  if (isUpdatePreview) return fixtureRetentionInventory('isolated', now);
+  if (options.qa) return fixtureRetentionInventory('qa', now);
+  if (import.meta.env?.DEV) return fixtureRetentionInventory('fixture', now);
+  return scanHostedRetentionInventory(now);
 }
