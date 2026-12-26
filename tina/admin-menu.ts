@@ -6,7 +6,7 @@ import { navigateEditorPage } from './editor-pages';
 import { protectEditorNavigation } from './editor-navigation';
 import { installMediaAccessibility } from './media-accessibility';
 import { installCollectionListStyles } from './collection-list-styles';
-import { activeEditorApp, activeEditorTool, editorApps, editorTools, gmailEditorApp, gmailUnreadMessage, klaviyoEditorApp, klaviyoNewSubscribersMessage, policiesEditor, privacyRetentionEditor, systemUpdatesEditor } from '../src/lib/editor-pages';
+import { activeEditorApp, activeEditorTool, editorApps, editorTools, gmailEditorApp, gmailUnreadMessage, klaviyoEditorApp, klaviyoNewSubscribersMessage, policiesEditor, privacyRetentionEditor, privacyRetentionEditorRoute, systemUpdatesEditor } from '../src/lib/editor-pages';
 import { cloudPreviewReady, renewCloudPreviewSession } from './cloud-preview';
 import type { TinaCMS } from 'tinacms';
 
@@ -275,6 +275,51 @@ function groupMenus(root: HTMLElement) {
   updateCollectionRoute(root);
 }
 
+function preservePrivacyTestLink(root: HTMLElement, signal: AbortSignal) {
+  const managedHash = '#/~' + privacyRetentionEditorRoute;
+  const qaHash = managedHash + '?qa=1';
+  const pendingAttribute = 'data-dalayon-retention-qa-pending';
+  let lastHash = '';
+  let pending = false;
+
+  function sync() {
+    const hash = window.location.hash;
+    if (lastHash !== hash) {
+      lastHash = hash;
+      if (hash === qaHash) pending = true;
+      else if (hash !== managedHash) pending = false;
+    }
+    root.toggleAttribute(pendingAttribute, pending);
+    if (!pending) return;
+
+    const frame = root.querySelector<HTMLIFrameElement>('#tina-iframe');
+    if (!frame) return;
+    const url = new URL(frame.src, location.origin);
+    if (url.origin !== location.origin || url.pathname !== privacyRetentionEditorRoute) return;
+    const loadedUrl = frame.contentDocument && new URL(frame.contentDocument.URL);
+    if (frame.contentDocument?.readyState === 'complete' && loadedUrl &&
+      loadedUrl.pathname === privacyRetentionEditorRoute && loadedUrl.searchParams.get('qa') === '1') {
+      pending = false;
+      root.removeAttribute(pendingAttribute);
+      return;
+    }
+    // Tina's preview pathname omits URL queries on first navigation.
+    if (url.searchParams.get('qa') !== '1') frame.src = privacyRetentionEditorRoute + '?qa=1';
+  }
+
+  const observer = new MutationObserver(sync);
+  observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+  window.addEventListener('hashchange', sync, { signal });
+  root.addEventListener('load', (event) => {
+    if (event.target instanceof HTMLIFrameElement && event.target.id === 'tina-iframe') sync();
+  }, { capture: true, signal });
+  signal.addEventListener('abort', () => {
+    observer.disconnect();
+    root.removeAttribute(pendingAttribute);
+  }, { once: true });
+  sync();
+}
+
 export function organizeAdminMenu(cms: TinaCMS) {
   if (typeof document === 'undefined') return;
   const root = document.getElementById('root');
@@ -286,6 +331,7 @@ export function organizeAdminMenu(cms: TinaCMS) {
   installAdminMenuLayoutStyles();
   menuEvents?.abort();
   menuEvents = new AbortController();
+  preservePrivacyTestLink(root, menuEvents.signal);
   const updateCollectionList = createCollectionListUpdater(root, cms, menuEvents.signal);
   const syncLocation = protectEditorNavigation(root, cms, menuEvents.signal);
   const updateMedia = installMediaAccessibility(root, menuEvents.signal);

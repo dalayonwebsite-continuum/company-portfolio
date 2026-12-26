@@ -353,6 +353,24 @@ const kinds = [
     return !dirty || window.confirm('Discard unsaved changes in the current case?');
   }
 
+  function followPendingSyntheticLink() {
+    if (qa || window.parent === window) return false;
+    try {
+      const pending = window.parent.document.getElementById('root')?.hasAttribute('data-dalayon-retention-qa-pending');
+      if (!pending) {
+        // Tina compares only pathnames, so a return from synthetic mode may leave its outer hash stale.
+        const managedHash = '#/~' + privacyRetentionEditorRoute;
+        if (window.parent.location.hash === managedHash + '?qa=1') window.parent.location.hash = managedHash;
+        return false;
+      }
+      // Avoid querying managed records if a sample-email destination lost its query in Tina's preview router.
+      location.replace(privacyRetentionEditorRoute + '?qa=1');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function request<T>(path: string, payload?: object): Promise<T> {
     const response = await fetch(privacyRetentionEditorRoute + path + (qa ? '?qa=1' : ''), {
       method: payload ? 'POST' : 'GET',
@@ -789,7 +807,10 @@ const kinds = [
     }
   }
 
-  if (createForm && editForm) {
+  if (createForm && editForm && !followPendingSyntheticLink()) {
+    get('privacy-toggle-qa')?.addEventListener('click', event => {
+      if (busy || sampleBusy || !safeToNavigate()) event.preventDefault();
+    });
     button('new-privacy-request').addEventListener('click', () => openCreate());
     button('privacy-refresh').addEventListener('click', () => void refresh());
     button('cancel-create').addEventListener('click', () => { createForm.hidden = true; dirty = false; createAttemptId = undefined; });

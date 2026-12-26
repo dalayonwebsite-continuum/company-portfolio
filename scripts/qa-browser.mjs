@@ -450,6 +450,36 @@ async function editorChecks() {
     await page.locator('#tina-iframe').waitFor();
     const frame = page.frameLocator('#tina-iframe');
     await frame.locator('main').first().waitFor();
+    const deepLinkPage = await context.newPage();
+    try {
+      const route = '/_cms/privacy-retention';
+      const managedHash = '#/~' + route;
+      const endpointRequests = [];
+      deepLinkPage.on('request', request => {
+        const url = new URL(request.url());
+        if (url.pathname.startsWith(route + '/')) endpointRequests.push(url);
+      });
+      await visit(deepLinkPage, '/admin/index.html' + managedHash + '?qa=1');
+      const deepLinkFrame = deepLinkPage.frameLocator('#tina-iframe');
+      const syntheticWorkspace = deepLinkFrame.locator('#privacy-workspace[data-qa="true"]');
+      await syntheticWorkspace.waitFor();
+      await deepLinkFrame.getByText('Isolated test mode', { exact: true }).waitFor();
+      await deepLinkPage.waitForFunction(hash => location.hash === hash, managedHash + '?qa=1');
+      assert.equal(await syntheticWorkspace.evaluate(() => location.search), '?qa=1');
+      assert.ok(endpointRequests.length > 0 && endpointRequests.every(url => url.searchParams.get('qa') === '1'),
+        'A direct synthetic email link made a managed privacy request.');
+
+      // The actual mode switch is only rendered on hosted builds; reproduce its navigation in local QA.
+      await syntheticWorkspace.evaluate((_, destination) => location.assign(destination), route);
+      const managedWorkspace = deepLinkFrame.locator('#privacy-workspace[data-qa="false"]');
+      await managedWorkspace.waitFor();
+      await deepLinkFrame.getByText('Isolated test mode', { exact: true }).waitFor();
+      await deepLinkPage.waitForFunction(hash => location.hash === hash, managedHash);
+      assert.equal(await managedWorkspace.evaluate(() => location.search), '', 'Returning to managed records retained the synthetic query.');
+      console.log('[QA] Synthetic privacy email deep link and return to managed route verified.');
+    } finally {
+      await deepLinkPage.close();
+    }
     await page.locator('[data-dalayon-preview-modes]').waitFor();
     await page.locator('[data-dalayon-preview-modes]').getByRole('button', { name: 'Mobile', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('[data-dalayon-preview-viewport]')?.getAttribute('data-dalayon-preview-viewport') === 'mobile');
