@@ -88,7 +88,7 @@ async function readMutation(request: Request) {
 }
 
 function validateSyntheticAction(input: PrivacyMutation) {
-  if (input.action === 'create' && !isSyntheticReference(input.reference)) {
+  if (input.action === 'create' && input.reference !== undefined && !isSyntheticReference(input.reference)) {
     throw new PrivacyWorkflowError(400, 'Use a synthetic QA reference such as QA-test-001 in this mode.');
   }
   if (input.action === 'update') {
@@ -130,7 +130,7 @@ export const POST: APIRoute = async (context) => {
     }
     const input = await readMutation(request);
     if (mode === 'qa' || mode === 'fixture') validateSyntheticAction(input);
-    if (mode === 'hosted' && input.action === 'create' && /^QA-/i.test(input.reference)) {
+    if (mode === 'hosted' && input.action === 'create' && input.reference !== undefined && /^QA-/i.test(input.reference)) {
       throw new PrivacyWorkflowError(400, 'Use the synthetic test mode for QA references.');
     }
     const record = await mutatePrivacyCase(storeFor(mode), input, actor, new Date().toISOString());

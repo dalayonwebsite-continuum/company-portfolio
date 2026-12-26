@@ -217,10 +217,10 @@ const kinds = [
             <div id="privacy-records" class="record-list"></div>
 
             <form id="privacy-create-form" class="form-panel" method="post" hidden>
-              <div class="section-heading"><div><h3 id="create-title">New privacy request</h3><p>Use an opaque internal request or provider reference. Keep personal details, messages and identity documents in the appropriate restricted system.</p></div><button type="button" class="button secondary" id="cancel-create">Cancel</button></div>
+              <div class="section-heading"><div><h3 id="create-title">New privacy request</h3><p id="create-description">A unique request reference is assigned automatically. Keep personal details, messages and identity documents in the appropriate restricted system.</p></div><button type="button" class="button secondary" id="cancel-create">Cancel</button></div>
               <div class="form-grid">
                 <label for="case-kind">Request type<select id="case-kind" required>{kinds.map(([id,label]) => <option value={id}>{label}</option>)}</select></label>
-                <label for="case-reference">Record reference<input id="case-reference" type="text" autocomplete="off" maxlength="180" required placeholder="Internal reference" /></label>
+                <label for="case-reference">Record reference<input id="case-reference" type="text" autocomplete="off" maxlength="180" readonly placeholder="Automatically generated on creation" aria-describedby="create-description" /></label>
                 <label for="case-received">Received date<input id="case-received" type="date" required /></label>
                 <label for="case-review-date">Review date (optional)<input id="case-review-date" type="date" /></label>
               </div>
@@ -908,8 +908,8 @@ const kinds = [
     createForm.hidden = false;
     createForm.reset();
     select('case-kind').value = candidate ? 'retention-review' : 'access';
+    select('case-kind').disabled = Boolean(candidate);
     input('case-reference').value = candidate ? candidateReference(candidate) : '';
-    input('case-reference').placeholder = recordMode === 'qa' || recordMode === 'fixture' ? 'QA-EXAMPLE-01' : 'Internal reference';
     input('case-received').value = dateToday();
     input('case-review-date').min = input('case-received').value;
     input('case-review-date').value = candidate ? dateToday() : '';
@@ -922,7 +922,18 @@ const kinds = [
   }
 
   function updateCreateLabel() {
-    const review = select('case-kind').value === 'retention-review';
+    const kind = select('case-kind');
+    const review = kind.value === 'retention-review';
+    const synthetic = recordMode === 'qa' || recordMode === 'fixture';
+    const reference = input('case-reference');
+    reference.readOnly = !review || kind.disabled;
+    reference.required = review;
+    reference.placeholder = review ? (synthetic ? 'QA-EXAMPLE-01' : 'Internal or provider reference') : 'Automatically generated on creation';
+    if (!review) reference.value = '';
+    const description = review
+      ? (kind.disabled ? 'The reference links to the selected retention record.' : 'Use an opaque internal request or provider reference.')
+      : 'A unique ' + (synthetic ? 'QA-PRIV' : 'PRIV') + ' reference is assigned automatically when you create the request.';
+    get('create-description').textContent = description + ' Keep personal details, messages and identity documents in the appropriate restricted system.';
     get('create-title').textContent = review ? 'New retention review' : 'New privacy request';
     button('create-privacy-case').textContent = review ? 'Create review' : 'Create request';
   }
@@ -1058,17 +1069,19 @@ const kinds = [
     event.preventDefault();
     if (!canWrite()) return;
     const kind = select('case-kind').value;
-    const reference = input('case-reference').value.trim();
-    if ((recordMode === 'qa' || recordMode === 'fixture') && !/^QA-[a-z\d._-]{1,96}$/i.test(reference)) {
-      message('create-status', 'Use a fictional QA- reference with letters, numbers, dots, underscores or hyphens.', true);
-      return;
-    }
-    if (kind === 'retention-review' && records.some(record => record.reference === reference && record.kind === kind && record.status === 'open')) {
-      message('create-status', 'An open retention review already exists for this reference. Open the existing case from the register.', true);
-      return;
+    const reference = kind === 'retention-review' ? input('case-reference').value.trim() : undefined;
+    if (reference !== undefined) {
+      if ((recordMode === 'qa' || recordMode === 'fixture') && !/^QA-[a-z\d._-]{1,96}$/i.test(reference)) {
+        message('create-status', 'Use a fictional QA- reference with letters, numbers, dots, underscores or hyphens.', true);
+        return;
+      }
+      if (records.some(record => record.reference === reference && record.kind === kind && record.status === 'open')) {
+        message('create-status', 'An open retention review already exists for this reference. Open the existing case from the register.', true);
+        return;
+      }
     }
     const id = createAttemptId ??= crypto.randomUUID();
-    const payload = { action: 'create', id, kind, reference, receivedOn: input('case-received').value, reviewOn: input('case-review-date').value };
+    const payload = { action: 'create', id, kind, ...(reference === undefined ? {} : { reference }), receivedOn: input('case-received').value, reviewOn: input('case-review-date').value };
     setBusy(true);
     message('create-status', 'Creating case…');
     try {
@@ -1323,6 +1336,7 @@ const kinds = [
   input, textarea, select { border: 1px solid #7b8ba3; border-radius: 6px; padding: 8px 9px; min-height: 37px; width: 100%; min-width: 0; background: white; color: #16243b; }
   textarea { resize: vertical; min-height: 58px; }
   input::placeholder, textarea::placeholder { color: #526176; opacity: 1; }
+  input[readonly] { background: #eef2f7; color: #43516a; }
   input:disabled, textarea:disabled, select:disabled { cursor: not-allowed; opacity: 1; background: #eef2f7; color: #43516a; border-color: #7b8ba3; }
   .full-width { grid-column: 1 / -1; }
   .form-grid label[data-field-attention] { color: #794600; }

@@ -1050,11 +1050,38 @@ async function privacyChecks() {
       assert.equal(response.status(), status, await response.text());
       return response.json();
     };
-    const id = randomUUID();
-    const create = { action: 'create', id, kind: 'erasure', reference: 'QA-browser-' + id, receivedOn: '2026-12-01', reviewOn: '2026-12-25' };
-    await post(create, 403, 'https://example.invalid');
-    await post({ ...create, reference: 'ordinary-reference' }, 400);
-    const created = (await post(create)).record;
+    const blockedCreate = { action: 'create', id: randomUUID(), kind: 'erasure', receivedOn: '2026-12-01', reviewOn: '2026-12-25' };
+    await post(blockedCreate, 403, 'https://example.invalid');
+    await post({ ...blockedCreate, reference: 'ordinary-reference' }, 400);
+    await post({ ...blockedCreate, reference: 'QA-manual-reference' }, 400);
+
+    const createButton = page.locator('#create-privacy-case');
+    const referenceField = page.locator('#case-reference');
+    const kindField = page.locator('#case-kind');
+    await page.locator('#new-privacy-request').click();
+    await page.locator('#privacy-create-form').waitFor({ state: 'visible' });
+    await kindField.selectOption('retention-review');
+    assert.equal(await referenceField.isEditable(), true, 'Manually opened retention reviews must still accept an opaque provider reference.');
+    await referenceField.fill('QA-manual-retention-reference');
+    await kindField.selectOption('erasure');
+    assert.equal(await referenceField.isEditable(), false, 'New privacy requests must automatically generate their references.');
+    assert.equal(await referenceField.inputValue(), '', 'A retention reference must not carry into a new privacy request.');
+    assert.equal(await referenceField.getAttribute('placeholder'), 'Automatically generated on creation');
+    await assertControlContrast(referenceField, 'Automatic privacy reference field', { boundary: true, placeholder: true });
+    await page.locator('#case-received').fill(blockedCreate.receivedOn);
+    await page.locator('#case-review-date').fill(blockedCreate.reviewOn);
+    const [createdResponse] = await Promise.all([
+      page.waitForResponse(response => response.url() === endpoint && response.request().method() === 'POST'),
+      createButton.click(),
+    ]);
+    assert.equal(createdResponse.status(), 200, await createdResponse.text());
+    const create = createdResponse.request().postDataJSON();
+    assert.equal(Object.hasOwn(create, 'reference'), false, 'The browser must not choose a privacy request reference.');
+    const id = create.id;
+    const created = (await createdResponse.json()).record;
+    assert.equal(created.reference, 'QA-PRIV-001');
+    await page.getByText('Case created.', { exact: true }).waitFor();
+    assert.match(await page.locator('#case-title').innerText(), /QA-PRIV-001/);
     assert.equal(created.version, 1);
     assert.deepEqual((await post(create)).record, created);
     assert.equal((await (await context.request.get(attentionEndpoint)).json()).count, attention.count + 1,
@@ -1073,13 +1100,34 @@ async function privacyChecks() {
     const persisted = await (await context.request.get(endpoint)).json();
     assert.deepEqual(persisted.records.find(record => record.id === id), closed);
     await page.locator('#privacy-refresh').click();
-    await page.getByText(create.reference, { exact: true }).first().waitFor();
+    await page.getByText(created.reference, { exact: true }).first().waitFor();
+
+    await page.locator('#new-privacy-request').click();
+    assert.equal(await referenceField.isEditable(), false);
+    assert.equal(await referenceField.inputValue(), '', 'Starting another request must not reuse the prior generated reference.');
+    const [secondResponse] = await Promise.all([
+      page.waitForResponse(response => response.url() === endpoint && response.request().method() === 'POST'),
+      createButton.click(),
+    ]);
+    assert.equal(secondResponse.status(), 200, await secondResponse.text());
+    const second = (await secondResponse.json()).record;
+    assert.equal(second.reference, 'QA-PRIV-002', 'The next privacy request must receive the next automatic reference.');
+    await page.getByText('Case created.', { exact: true }).waitFor();
+    assert.match(await page.locator('#case-title').innerText(), /QA-PRIV-002/);
+    const secondTasks = second.tasks.map(task => ({ ...task, status: 'not-applicable', evidence: 'Synthetic fixture verification' }));
+    await post({ action: 'update', id: second.id, version: second.version, reviewOn: second.reviewOn, identity: 'verified', holdReason: '',
+      decision: 'retain', decisionNote: 'Synthetic fixture review', tasks: secondTasks, status: 'completed' });
+    await page.locator('#privacy-refresh').click();
+    await page.waitForFunction(expected => document.querySelector('#review-attention-count')?.textContent === String(expected), attention.count);
+
     const countBeforeReview = await page.locator('#review-attention-count').innerText();
     await page.getByRole('button', { name: 'Start review', exact: true }).first().click();
     const candidateReference = await page.locator('#case-reference').inputValue();
     assert.match(candidateReference, /^QA-/);
+    assert.equal(await page.locator('#case-reference').isEditable(), false, 'A source-linked retention review must preserve the provider reference.');
     await assertControlContrast(page.locator('#case-reference'), 'Privacy reference field', { boundary: true });
     assert.equal(await page.locator('#case-kind').inputValue(), 'retention-review');
+    assert.equal(await page.locator('#case-kind').isDisabled(), true, 'A source-linked retention review must retain its request type.');
     await page.locator('#create-privacy-case').click();
     await page.getByText('Case created.', { exact: true }).waitFor();
     assert.equal(await page.locator('#review-attention-count').innerText(), countBeforeReview,
@@ -1141,7 +1189,7 @@ async function privacyChecks() {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2);
       assert.equal(overflow, false, 'Privacy & retention dashboard overflows at ' + width + 'px.');
     }
-    console.log('[QA] Privacy inventory, isolated automatic check status, independent status failure recovery, synthetic case persistence, same-origin guard, legal hold, required evidence, completion and responsive dashboard verified.');
+    console.log('[QA] Privacy inventory, isolated automatic check status, automatic request references, source-linked retention reviews, independent status failure recovery, synthetic case persistence, same-origin guard, legal hold, required evidence, completion and responsive dashboard verified.');
   } catch (error) {
     console.error('[QA] Privacy dashboard diagnostic:', {
       errors,
