@@ -1,3 +1,5 @@
+import React from 'react';
+
 const iconPaths = {
   homepage: 'M3 11 12 3.5 21 11M5.5 10v10.5h13V10M10 20.5v-6h4v6',
   pages: 'M8 3h7l4 4v12H8zM15 3v5h4M5 5H3.5v16H16v-1M11 12h5m-5 3.5h5',
@@ -25,6 +27,15 @@ const iconPaths = {
   releases: 'M11 4H4v16h16v-9M14 4h6v6m0-6-8 8M7.5 10h2m-2 4h5m-5 3h8',
   logout: 'M12 4H4v16h8M9 12h12m-4-4 4 4-4 4',
   cloud: 'M7 18H5a4 4 0 0 1-.2-8 6 6 0 0 1 11-2.9A5.5 5.5 0 1 1 18.5 18H17M12 11v8m-3-3 3 3 3-3',
+  seo: 'M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13ZM15 15l5.5 5.5M7 10h6m-3-3v6',
+  legal: 'M3 8l9-5 9 5H3ZM5 10v8m5-8v8m4-8v8m5-8v8M3 21h18',
+  categories: 'M3 4h8l10 10-7 7L3 10V4ZM7 8h.1',
+  theme: 'M4 4h16v13H4zM8 21h8m-4-4v4M16 7a3.5 3.5 0 1 0 0 7 3.9 3.9 0 0 1 0-7Z',
+  breadcrumbs: 'M4 5h4v4H4zM10 10h4v4h-4zM16 15h4v4h-4zM8 7h4v3m2 2h4v3',
+  colors: 'M12 3a9 9 0 1 0 0 18h2.5a2 2 0 0 0 1.5-3.3 1.5 1.5 0 0 1 1.1-2.5H19A3 3 0 0 0 22 12c0-5-4.5-9-10-9ZM6.5 10h.1M10 6.5h.1M15 6.5h.1M18 9.5h.1',
+  typography: 'M4 5h12M10 5v14m-4 0h8M15 12h6m-3 0v7m-2 0h4',
+  pageLayout: 'M3 4h18v16H3zM3 9h18M9 9v11M12 13h6m-6 3h4',
+  buttons: 'M5 5h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-3M9 13H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM11 11l3 10 2.3-4.3 4.2-1.7-9.5-4Z',
   generic: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
 } as const;
 
@@ -93,6 +104,16 @@ export function nativeMenuIconName(label: string): MenuIconName | undefined {
 export function menuIconName(collectionId: string | undefined, label?: string): MenuIconName {
   if (collectionId && Object.hasOwn(collectionIcons, collectionId)) return collectionIcons[collectionId] ?? 'generic';
   return (label && nativeMenuIconName(label)) || 'generic';
+}
+
+export function MenuIcon({ name }: { name: MenuIconName }) {
+  return (
+    <svg data-dalayon-menu-icon={name} width="18" height="18" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
+      aria-hidden="true" focusable="false">
+      <path d={iconPaths[name]} />
+    </svg>
+  );
 }
 
 export function createMenuIcon(name: MenuIconName): SVGSVGElement {

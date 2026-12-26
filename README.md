@@ -436,6 +436,7 @@ npm run preview
 The standard build writes the public static site to `dist/`. Local editor tools and draft content are excluded. The local TinaCMS editor saves edits under `src/content/` for review and commit through Git.
 
 - For a Tina schema change, review and commit any resulting change to `tina/tina-lock.json`. Commit new images from `public/uploads/` alongside the content that uses them. Tina regenerates `tina/__generated__/` and `.tina-local/` locally.
+- For TinaCMS navigation and Global Settings UI changes, reuse the shared menu styling and icon catalog in `tina/admin-menu-layout.ts` and `tina/admin-menu-icons.tsx`. Use 14 px primary labels, 20 px line height, 18 px outline icons, 34 px desktop and 38 px mobile navigation rows, the shared active/focus colors, and 12 px supporting text where needed. Preserve existing field controls and their responsive layout. Verify the same menu measurements and keyboard states in `scripts/qa-browser.mjs` when extending the sidebar.
 - Netlify uses Node.js 24, runs `npm run build:netlify`, and publishes `dist/` as configured in `netlify.toml`. Check the hosted editor on the staged Netlify build when a change affects TinaCloud, server-rendered previews, or Netlify settings. [Netlify build configuration](https://docs.netlify.com/build/configure-builds/overview/)
 - When handing a build to the client, include its Netlify permalink, the Git commit, the pages or settings that changed, and anything the client should confirm. Record verification and any open checks in [HANDOFF.md](HANDOFF.md#handoff-workflow).
 
