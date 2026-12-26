@@ -671,9 +671,12 @@ export async function reviewAutomaticPlatforms(api, inputs, nodeTarget, reviewAc
     try {
       const id = await readWorkflow(api, workflow.file, workflow.name);
       const query = '/actions/workflows/' + workflow.file + '/runs?event=workflow_dispatch&branch=main&head_sha=' + inputs.workflowSha + '&per_page=100';
-      const readLatest = async () => latestRun(await api.request(query), run => run.name === workflow.name && run.workflow_id === id &&
+      // GitHub's workflow run API can expose a custom run-name in `name` as
+      // well as `display_title`. The trusted workflow ID, main SHA, event,
+      // repository and exact target title establish the review identity.
+      const readLatest = async () => latestRun(await api.request(query), run => run.workflow_id === id &&
         run.event === 'workflow_dispatch' && run.head_branch === 'main' && run.head_sha === inputs.workflowSha &&
-        run.head_repository?.full_name === repository && run.display_title === spec.title);
+        run.head_repository?.full_name === repository && (run.display_title || run.name) === spec.title);
       const latest = await readLatest();
       const isCurrent = async () => await readRef(api, 'main') === inputs.workflowSha && (!spec.pr || await currentPlatformPr(api, spec.pr, inputs.workflowSha));
       if (!await isCurrent()) { results.push({ title: spec.title, state: 'stale' }); continue; }

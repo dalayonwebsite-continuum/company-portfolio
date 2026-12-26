@@ -294,7 +294,7 @@ test('new Node LTS baseline and exact Actions PR dispatch separately, with no au
   const run = (kind, id, display_title) => ({ id, display_title, workflow_id: kind === 'node' ? 103 : 104, run_attempt: 1,
     name: kind === 'node' ? 'Review Node.js Runtime' : 'Review GitHub Actions Updates', event: 'workflow_dispatch', head_branch: 'main',
     head_sha: f.env.workflowSha, head_repository: { full_name: repository }, status: 'completed', conclusion: 'success', created_at: now });
-  f.platformRuns.set('node', [run('node', 50, 'Node runtime 26.15.1 baseline')]);
+  f.platformRuns.set('node', [{ ...run('node', 50, 'Node runtime 26.15.1 baseline'), name: 'Node runtime 26.15.1 baseline', display_title: undefined }]);
   f.platformRuns.set('actions', [run('actions', 51, 'GitHub Actions review 1 ' + pr.head.sha)]);
   const proof = names => names.map((name, index) => ({ name, conclusion: 'success', steps: [
     { name: index === 1 ? 'Run complete isolated website, CMS and integration QA' : 'Record next owner review step', conclusion: 'success' },
