@@ -59,7 +59,6 @@ function updateCollectionRoute(root: HTMLElement) {
   if (allowed) root.querySelector('form input[name="search"][placeholder="Search..."]')?.setAttribute('aria-label', 'Search documents');
   const activeTool = activeEditorTool(hash);
   if (activeTool) showToolNavigation(root);
-  root.toggleAttribute('data-dalayon-policies-route', activeTool?.id === policiesEditor.id || activeTool?.id === privacyRetentionEditor.id);
   for (const [id, route] of editorRoutes) {
     const current = activeTool ? activeTool.id === id : hash.split('?', 1)[0] === '#/~' + route;
     for (const link of root.querySelectorAll(collectionLink(id))) {
