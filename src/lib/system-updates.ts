@@ -27,6 +27,7 @@ export type SystemUpdateBuild = {
   versions: Record<string, string[]>;
   coreVersions?: Record<string, string[]>;
   zodVersions: string[];
+  compiler?: { typescript: string; checkerVersion: string; checkerSpec: string; checkerPeer: string };
   branch?: string;
   commit?: string;
   context?: string;
@@ -50,8 +51,13 @@ export function gitCommit(value: unknown): string | undefined {
 }
 
 export function systemUpdateBuildFromLock(lock: unknown, context: { branch?: string; commit?: string; context?: string } = {}): SystemUpdateBuild {
-  const packages = (lock as { packages?: Record<string, { version?: string; dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> }> } | null)?.packages ?? {};
+  const packages = (lock as { packages?: Record<string, { version?: string; dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown>; peerDependencies?: Record<string, unknown> }> } | null)?.packages ?? {};
   const root = packages[''];
+  const typescript = stableVersion(packages['node_modules/typescript']?.version);
+  const checker = packages['node_modules/@astrojs/check'];
+  const checkerVersion = stableVersion(checker?.version);
+  const checkerSpec = root?.devDependencies?.['@astrojs/check'];
+  const checkerPeer = checker?.peerDependencies?.typescript;
   function versionsOf(name: string) {
     const versions = Object.entries(packages).flatMap(([path, data]) => {
       if (path !== `node_modules/${name}` && !path.endsWith(`/node_modules/${name}`)) return [];
@@ -69,6 +75,8 @@ export function systemUpdateBuildFromLock(lock: unknown, context: { branch?: str
       return [name, declared && typeof version === 'string' && /^[\w.+-]{1,80}$/.test(version) ? [version] : []];
     })),
     zodVersions: versionsOf('zod'),
+    ...(typescript && checkerVersion && typeof checkerSpec === 'string' && checkerSpec.length <= 150 &&
+      typeof checkerPeer === 'string' && checkerPeer.length <= 150 ? { compiler: { typescript, checkerVersion, checkerSpec, checkerPeer } } : {}),
     branch: context.branch && /^[\w./-]{1,150}$/.test(context.branch) ? context.branch : undefined,
     commit: gitCommit(context.commit),
     context: context.context && /^[\w-]{1,50}$/.test(context.context) ? context.context : undefined,

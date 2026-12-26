@@ -31,7 +31,7 @@ function run(id, sha, branch, event, conclusion = 'success', baseSha = previousS
 const ok = data => new Response(JSON.stringify(data), { status: 200 });
 const absent = () => new Response('Not found', { status: 404 });
 
-function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls = [], failedRegistry = false, failedGithub = false, latest = '1.0.0', scopedLatest = null, scopedUnavailable = false, behindBy = 0, candidateBehind = 0, mainAvailable = true, manifests = {} } = {}) {
+function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls = [], failedRegistry = false, failedGithub = false, latest = '1.0.0', scopedLatest = null, scopedUnavailable = false, checkerLatest, behindBy = 0, candidateBehind = 0, mainAvailable = true, manifests = {} } = {}) {
   return async raw => {
     const url = new URL(raw);
     const path = url.pathname;
@@ -42,6 +42,7 @@ function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls
         if (scopedUnavailable) return new Response('', { status: 503 });
         return scopedLatest ? ok({ name, version: scopedLatest }) : absent();
       }
+      if (name === '@astrojs/check') return checkerLatest ? ok(checkerLatest) : new Response('', { status: 503 });
       return ok({ name, version: name === 'tinacms' ? latest : '1.0.0' });
     }
     assert.equal(url.host, 'api.github.com');
@@ -295,6 +296,52 @@ test('all same-repository Dependabot requests are visible with Actions separatel
   assert.equal(status.openRequests[3].stageEligible, false);
   assert.match(status.openRequests[3].reviewReason, /GitHub Actions/);
   assert.deepEqual(status.history.map(pr => pr.number), [10, 11]);
+});
+
+test('TypeScript major waits for the installed and latest Astro checker compatibility while keeping the failed historical QA', async () => {
+  const build = { ...snapshot, ...systemUpdateBuildFromLock({ packages: {
+    '': { devDependencies: { typescript: '^6.0.3', '@astrojs/check': '^0.9.12' } },
+    'node_modules/typescript': { version: '6.0.3' },
+    'node_modules/@astrojs/check': { version: '0.9.12', peerDependencies: { typescript: '^5.0.0 || ^6.0.0' } },
+    'node_modules/@tinacms/cli/node_modules/typescript': { version: '5.9.3' },
+  } }) };
+  assert.deepEqual(build.compiler, { typescript: '6.0.3', checkerVersion: '0.9.12', checkerSpec: '^0.9.12', checkerPeer: '^5.0.0 || ^6.0.0' });
+  const branch = 'dependabot/npm_and_yarn/typescript-7.1.2';
+  const candidate = pull(8, { branch, title: 'Bump typescript from 6.0.3 to 7.1.2' });
+  const manifest = { devDependencies: { typescript: '^7.1.2', '@astrojs/check': '^0.9.12' } };
+  const checker = { name: '@astrojs/check', version: '0.9.12', peerDependencies: { typescript: '^5.0.0 || ^6.0.0' } };
+  const fixtures = { pulls: [candidate, pull(9, { title: 'Bump other from 1.0.0 to 2.0.0', sha: stagingSha })],
+    pullRuns: [run(108, candidateSha, branch, 'pull_request', 'failure')], manifests: { [candidateSha]: manifest } };
+
+  const waiting = (await loadSystemUpdateStatus(build, fakeFetch({ ...fixtures, checkerLatest: checker }))).openRequests;
+  assert.equal(waiting.length, 2);
+  assert.equal(waiting[0].compatibility.state, 'waiting');
+  assert.match(waiting[0].compatibility.reason, /Installed TypeScript 6\.0\.3\. @astrojs\/check 0\.9\.12.*latest stable checker.*TypeScript 7\.1\.2 awaits/);
+  assert.equal(waiting[0].qa.state, 'failed');
+  assert.match(waiting[0].qa.url, /\/actions\/runs\/108$/);
+  assert.equal(waiting[0].stageEligible, false);
+  assert.equal(waiting[1].compatibility, undefined);
+
+  const supported = (await loadSystemUpdateStatus(build, fakeFetch({ ...fixtures,
+    checkerLatest: { ...checker, version: '0.10.0', peerDependencies: { typescript: '^6.0.0 || ^7.0.0' } },
+  }))).openRequests[0];
+  assert.equal(supported.compatibility.state, 'review');
+  assert.match(supported.compatibility.reason, /0\.10\.0.*declares support for TypeScript 7\.1\.2.*rerun.*Netlify/);
+  assert.equal(supported.qa.state, 'failed');
+  assert.equal(supported.stageEligible, false);
+
+  for (const uncertain of [
+    { checkerLatest: undefined },
+    { checkerLatest: { ...checker, peerDependencies: { typescript: '>=5.0.0 <8.0.0' } } },
+    { checkerLatest: checker, manifests: { [candidateSha]: { devDependencies: { typescript: '^7.1.2', '@astrojs/check': '^0.10.0' } } } },
+    { checkerLatest: checker, manifests: { [candidateSha]: { devDependencies: { typescript: '^7.2.0', '@astrojs/check': '^0.9.12' } } } },
+  ]) {
+    const request = (await loadSystemUpdateStatus(build, fakeFetch({ ...fixtures, ...uncertain }))).openRequests[0];
+    assert.equal(request.compatibility.state, 'unknown');
+    assert.match(request.compatibility.reason, /rerun System Updates QA/);
+    assert.equal(request.stageEligible, false);
+    assert.equal(request.qa.state, 'failed');
+  }
 });
 
 test('earlier candidate or deploy status never verifies the new head', async () => {

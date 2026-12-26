@@ -124,6 +124,8 @@ export type UpdateRequest = {
   migrationReason?: string;
   requiresMigrationReview?: boolean;
   reviewReason?: string;
+  typescriptTarget?: string;
+  compatibility?: { state: 'waiting' | 'review' | 'unknown'; reason: string };
 };
 
 function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string): { state: 'available' | 'unavailable'; requests: UpdateRequest[] } {
@@ -143,6 +145,8 @@ function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string):
     const actionsUpdate = login === 'dependabot[bot]' && branch.startsWith('dependabot/github_actions/');
     const versions = /\bfrom\s+(\d+)\.\d+\.\d+\s+to\s+(\d+)\.\d+\.\d+/i.exec(title);
     const majorUpdate = npmUpdate && versions && versions[1] !== versions[2];
+    const typescriptTarget = majorUpdate && branch.startsWith('dependabot/npm_and_yarn/typescript-')
+      ? stableVersion(/^Bump typescript from \d+\.\d+\.\d+ to (\d+\.\d+\.\d+)$/i.exec(title)?.[1]) : undefined;
     const stageEligible = npmUpdate && !majorUpdate;
     const reviewReason = actionsUpdate ? 'GitHub Actions workflow change requires separate review.' : majorUpdate ? 'Major dependency update requires separate review.' : undefined;
     const migration = author.type === 'User' && typeof login === 'string' && /^[\w.-]{1,100}$/.test(login) &&
@@ -151,6 +155,7 @@ function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string):
     if (!ownRepository || !(npmUpdate || actionsUpdate || migration || branch === systemUpdateBranch || /^(?:cms-release|cms-recovery)\//.test(branch))) return [];
     const state: UpdateRequest['state'] = pull.state === 'open' ? 'open' : date(pull.merged_at) ? 'merged' : 'closed';
     return [{ number, title, state, url: `${github}/pull/${number}`, sha, branch, stageEligible, updatedAt: date(pull.updated_at), reviewReason,
+      ...(typescriptTarget ? { typescriptTarget } : {}),
       ...(migration ? { candidateType: 'tinacms-v4' as const, migrationEligible: false,
         migrationReason: pull.draft !== false ? 'The migration PR must be open and ready for owner review.' : undefined } : {}),
       qa: state === 'open' ? qaStatus(runs, sha, branch, { number, base: object(pull.base), mainSha }) : undefined }];
@@ -207,6 +212,53 @@ async function readCandidateManifest(request: UpdateRequest, read: Reader) {
   } catch {
     return undefined;
   }
+}
+
+// Recognize the stable caret unions declared by the current Astro checker. An
+// unfamiliar npm range is unknown and requires a fresh review, never approval.
+function checkerSupportsTypeScript(range: unknown, target: string): boolean | undefined {
+  if (typeof range !== 'string' || range.length > 150) return undefined;
+  const minimums = range.split('||').map(term => stableVersion(/^\^([1-9]\d{0,8}\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8}))$/.exec(term.trim())?.[1]));
+  if (minimums.some(minimum => !minimum)) return undefined;
+  return minimums.some(minimum => minimum && minimum.split('.')[0] === target.split('.')[0] && compareStableVersions(target, minimum) >= 0);
+}
+
+async function verifyTypeScriptCompatibility(requests: UpdateRequest[], build: SystemUpdateBuild, read: Reader): Promise<UpdateRequest[]> {
+  if (!requests.some(request => request.typescriptTarget)) return requests;
+  const compiler = build.compiler;
+  const registry = await read(`https://registry.npmjs.org/${encodeURIComponent('@astrojs/check')}/latest`);
+  const latest = registry.state === 'ok' ? object(registry.data) : {};
+  const latestVersion = latest.name === '@astrojs/check' ? stableVersion(latest.version) : undefined;
+  const latestPeer = latestVersion ? object(latest.peerDependencies).typescript : undefined;
+  return Promise.all(requests.map(async request => {
+    const target = request.typescriptTarget;
+    if (!target) return request;
+    const recheck = 'Review the exact dependency versions and rerun System Updates QA before preparing private staging.';
+    const installed = compiler ? `Installed TypeScript ${compiler.typescript}. @astrojs/check ${compiler.checkerVersion} declares TypeScript peer ${compiler.checkerPeer}. ` : '';
+    const unknown = (reason: string): UpdateRequest => ({ ...request, stageEligible: false,
+      compatibility: { state: 'unknown', reason: installed + reason + ' ' + recheck } });
+    if (!compiler || compareStableVersions(target, compiler.typescript) <= 0) return unknown('The current TypeScript and checker baseline could not be confirmed for this upgrade.');
+
+    const manifest = await readCandidateManifest(request, read);
+    if (!manifest) return unknown('The exact candidate manifest could not be verified.');
+    const devDependencies = object(manifest.devDependencies);
+    const dependencies = object(manifest.dependencies);
+    const proposedTypeScript = devDependencies.typescript;
+    if (typeof proposedTypeScript !== 'string' || ![target, `^${target}`, `~${target}`].includes(proposedTypeScript) ||
+        devDependencies['@astrojs/check'] !== compiler.checkerSpec || Object.hasOwn(dependencies, 'typescript') || Object.hasOwn(dependencies, '@astrojs/check')) {
+      return unknown('The exact candidate compiler or checker declaration differs from the verified baseline.');
+    }
+
+    const currentSupport = checkerSupportsTypeScript(compiler.checkerPeer, target);
+    const latestSupport = checkerSupportsTypeScript(latestPeer, target);
+    const latestDescription = latestVersion ? `The latest stable @astrojs/check ${latestVersion}${typeof latestPeer === 'string' && latestPeer.length <= 150 ? ` (TypeScript peer: ${latestPeer})` : ''}` : 'The latest stable Astro checker';
+    const sameChecker = latestVersion === compiler.checkerVersion && latestPeer === compiler.checkerPeer;
+    if (currentSupport === false && latestSupport === false) return { ...request, stageEligible: false,
+      compatibility: { state: 'waiting', reason: `${installed}${sameChecker ? 'This is the latest stable checker.' : `${latestDescription} also excludes TypeScript ${target}.`} TypeScript ${target} awaits a compatible checker release. Full website, TinaCMS and Netlify QA is required before staging.` } };
+    if (currentSupport === true || latestSupport === true) return { ...request, stageEligible: false,
+      compatibility: { state: 'review', reason: `${installed}${currentSupport ? 'The installed Astro checker' : latestDescription} now declares support for TypeScript ${target}. Review the compatible toolchain changes together and rerun the full website, TinaCMS and Netlify checks.` } };
+    return unknown(`${latestDescription} could not be confirmed compatible with TypeScript ${target}.`);
+  }));
 }
 
 async function verifyMigrationCandidates(requests: UpdateRequest[], v4: V4ReleaseStatus, build: SystemUpdateBuild, read: Reader) {
@@ -617,7 +669,8 @@ export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: 
   const [staging, openRequests] = await Promise.all([
     stagingStatus(branch, build, read, currentMain),
     verifyCandidateAncestry(updates.requests.filter(pr => pr.state === 'open'), currentMain, read)
-      .then(requests => verifyMigrationCandidates(requests, v4, build, read)),
+      .then(requests => verifyMigrationCandidates(requests, v4, build, read))
+      .then(requests => verifyTypeScriptCompatibility(requests, build, read)),
   ]);
   const affectedZodVersions = build.zodVersions.filter(version => {
     const stable = stableVersion(version);

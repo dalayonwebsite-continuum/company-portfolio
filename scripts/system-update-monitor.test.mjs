@@ -50,6 +50,23 @@ test('current review signals include v4 once, candidates, and urgent security wi
   assert.equal(getSystemUpdateAttention(status(), { state: 'unverified' }).incomplete, true);
 });
 
+test('the pending TypeScript compatibility signal alerts again when a supported checker becomes available', () => {
+  const request = { number: 8, sha, title: 'Major TypeScript update', state: 'open', stageEligible: false, qa: { state: 'failed' },
+    reviewReason: 'Major dependency update requires separate review.' };
+  const current = status({ packages: [], v4: { state: 'not-released' }, openRequests: [{ ...request,
+    compatibility: { state: 'waiting', reason: 'Astro checker excludes TypeScript 7.' } }] });
+  const supported = { ...current, openRequests: [{ ...request, compatibility: { state: 'review', reason: 'A checker declares support. Rerun full QA.' } }] };
+  const before = getSystemUpdateAttention(current);
+  const after = getSystemUpdateAttention(supported);
+  assert.equal(before.count, 1);
+  assert.equal(after.count, 1);
+  assert.equal(before.items[0].href, after.items[0].href);
+  assert.notEqual(before.items[0].key, after.items[0].key);
+  assert.match(before.items[0].detail, /excludes/);
+  assert.match(after.items[0].detail, /Rerun full QA/);
+  assert.equal(after.items[0].state, 'warning');
+});
+
 test('an exact passing combined batch replaces only its included compatible requests in the review count', () => {
   const main = 'b'.repeat(40);
   const candidate = 'c'.repeat(40);

@@ -78,9 +78,11 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
     if (request.stageEligible && !request.requiresMigrationReview && !request.reviewReason &&
       request.candidateType !== 'tinacms-v4' && included.has(`${request.number}:${request.sha}`)) continue;
     const eligible = request.candidateType === 'tinacms-v4' ? request.migrationEligible : request.stageEligible && !request.requiresMigrationReview;
-    const state = request.qa?.state === 'passed' && eligible ? 'ready' : request.qa?.state === 'failed' || request.qa?.state === 'stale' ? 'warning' : 'review';
-    items.push({ key: `pr:${request.number}:${request.sha}:${request.qa?.state ?? 'unverified'}`, label: `#${request.number} ${request.title}`, href: `#request-${request.number}`, state,
-      detail: state === 'ready' ? 'Exact candidate tests passed; review before staging.' : request.reviewReason ?? request.migrationReason ?? request.qa?.reason ?? 'Review the update and its test status.' });
+    const compatibility = request.compatibility;
+    const state = request.qa?.state === 'passed' && eligible ? 'ready' : request.qa?.state === 'failed' || request.qa?.state === 'stale' ||
+      compatibility?.state === 'waiting' || compatibility?.state === 'unknown' ? 'warning' : 'review';
+    items.push({ key: `pr:${request.number}:${request.sha}:${request.qa?.state ?? 'unverified'}${compatibility ? `:${compatibility.state}` : ''}`, label: `#${request.number} ${request.title}`, href: `#request-${request.number}`, state,
+      detail: state === 'ready' ? 'Exact candidate tests passed; review before staging.' : compatibility?.reason ?? request.reviewReason ?? request.migrationReason ?? request.qa?.reason ?? 'Review the update and its test status.' });
   }
   if (batch && ['ready', 'failed', 'blocked', 'stale'].includes(batch.state)) {
     items.push({ key: `batch:${batch.state}:${batch.sha ?? batch.preparationUrl ?? 'current'}`, label: `Update All: ${batch.state}`, href: '#batch-title',

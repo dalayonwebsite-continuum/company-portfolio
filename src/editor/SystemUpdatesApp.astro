@@ -73,6 +73,7 @@ const statusClass = (qa: QaStatus | undefined) => !qa ? 'neutral' : qa.state ===
 const updateCount = status?.packages.filter(pkg => pkg.state === 'available').length ?? 0;
 const unknownCount = status?.packages.filter(pkg => pkg.state === 'unknown').length ?? 0;
 const requestCount = status?.openRequests.length ?? 0;
+const waitingCompiler = requestCount === 1 && status?.openRequests[0].compatibility?.state === 'waiting' ? status.openRequests[0] : undefined;
 const readyCount = status?.openRequests.filter(request => request.qa?.state === 'passed' && ((request.stageEligible && !request.requiresMigrationReview) || (request.migrationEligible && request.migrationRelease))).length ?? 0;
 const coreVersions = build.coreVersions ?? build.versions;
 const tinaVersion = [...(coreVersions.tinacms ?? []), ...(coreVersions['@tinacms/tinacms'] ?? [])].join(', ') || 'Unavailable';
@@ -118,6 +119,9 @@ const nextAction = security?.state === 'blocked' ? {
   title: `${readyCount} ${readyCount === 1 ? 'update is' : 'updates are'} ready for staging review`,
   guidance: 'Review the changes and successful QA results, then open the trusted staging workflow for a selected request.',
   action: 'Review tested updates', href: '#updates-title', external: false,
+} : waitingCompiler ? {
+  title: 'TypeScript update waiting for compatibility',
+  guidance: 'The installed and latest stable Astro checker do not support the requested TypeScript version. Scheduled checks will look for compatible support.', action: 'Review TypeScript update', href: `#request-${waitingCompiler.number}`, external: false,
 } : requestCount ? {
   title: `${requestCount} ${requestCount === 1 ? 'update request' : 'update requests'} awaiting verification`,
   guidance: 'Open the requests below to see their test results and what needs to be resolved. Staging becomes available after a matching, successful QA run.',
@@ -311,7 +315,12 @@ const qaGuidance = {
             {status?.githubState !== 'available' ? <p role="status">GitHub update requests are unavailable. No release readiness has been assumed.</p> : !status.openRequests.length ? <p>No open dependency or v4 migration requests in the recent GitHub results.</p> : <ul class="request-list">
               {status.openRequests.map(request => <li id={`request-${request.number}`}>
                 <div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {request.sha.slice(0, 7)} · {formatted(request.updatedAt)}{request.candidateType === 'tinacms-v4' && ' · TinaCMS v4 migration'}</p></div>
-                <div class="request-actions"><span class:list={['badge', statusClass(request.qa)]}>{qaLabels[request.qa?.state ?? 'unknown']}</span>{request.requiresMigrationReview ? <span class="badge attention">Migration review required</span> : request.reviewReason && <span class="badge attention">Separate review</span>}{request.qa?.url && <a href={request.qa.url} target="_blank" rel="noopener noreferrer">View tests</a>}<a href={request.url} target="_blank" rel="noopener noreferrer">Review update</a></div>
+                <div class="request-actions">
+                  {request.compatibility?.state === 'waiting' && <span class="badge attention">Waiting for compatibility</span>}
+                  <span class:list={['badge', statusClass(request.qa)]}>{request.compatibility?.state === 'waiting' && request.qa?.state === 'failed' ? 'Last tests failed' : qaLabels[request.qa?.state ?? 'unknown']}</span>
+                  {request.requiresMigrationReview ? <span class="badge attention">Migration review required</span> : request.reviewReason && request.compatibility?.state !== 'waiting' && <span class="badge attention">Separate review</span>}
+                  {request.qa?.url && <a href={request.qa.url} target="_blank" rel="noopener noreferrer">View tests</a>}<a href={request.url} target="_blank" rel="noopener noreferrer">Review update</a>
+                </div>
                 {request.candidateType === 'tinacms-v4' ? (
                   request.migrationEligible && request.migrationRelease && request.qa?.state === 'passed' ? <section class="stage-candidate" aria-labelledby={`stage-title-${request.number}`}>
                     <h3 id={`stage-title-${request.number}`}>Prepare private v4 staging</h3>
@@ -320,7 +329,7 @@ const qaGuidance = {
                     <input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" />
                     <div class="link-buttons"><button type="button" class="button" data-copy-input={`stage-sha-${request.number}`}>Copy candidate SHA</button>{manageBatch ? <a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open v4 staging workflow</a> : <button class="button" type="button" disabled>Open v4 staging workflow</button>}<span class="secondary" data-copy-status role="status"></span></div>
                   </section> : <p class="request-notice">{request.migrationReason ?? request.qa?.reason ?? qaGuidance[request.qa?.state ?? 'unknown']}</p>
-                ) : request.stageEligible && !request.requiresMigrationReview && request.qa?.state === 'passed' ? <section class="stage-candidate" aria-labelledby={`stage-title-${request.number}`}><h3 id={`stage-title-${request.number}`}>Prepare private staging</h3><p>Review the changes, including any schema lock changes, then run the trusted staging workflow from main using pull request <strong>#{request.number}</strong> and the exact candidate SHA below.</p><label for={`stage-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><div class="link-buttons"><button type="button" class="button" data-copy-input={`stage-sha-${request.number}`}>Copy candidate SHA</button>{manageBatch ? <a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open staging workflow</a> : <button class="button" type="button" disabled>Open staging workflow</button>}<span class="secondary" data-copy-status role="status"></span></div></section> : <p class="request-notice">{request.reviewReason ?? request.migrationReason ?? request.qa?.reason ?? qaGuidance[request.qa?.state ?? 'unknown']}{!request.stageEligible && request.qa?.state === 'passed' && !request.migrationReason && !request.reviewReason ? ' This branch requires separate review.' : ''}</p>}
+                ) : request.stageEligible && !request.requiresMigrationReview && request.qa?.state === 'passed' ? <section class="stage-candidate" aria-labelledby={`stage-title-${request.number}`}><h3 id={`stage-title-${request.number}`}>Prepare private staging</h3><p>Review the changes, including any schema lock changes, then run the trusted staging workflow from main using pull request <strong>#{request.number}</strong> and the exact candidate SHA below.</p><label for={`stage-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><div class="link-buttons"><button type="button" class="button" data-copy-input={`stage-sha-${request.number}`}>Copy candidate SHA</button>{manageBatch ? <a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open staging workflow</a> : <button class="button" type="button" disabled>Open staging workflow</button>}<span class="secondary" data-copy-status role="status"></span></div></section> : <p class="request-notice">{request.compatibility?.reason ?? request.reviewReason ?? request.migrationReason ?? request.qa?.reason ?? qaGuidance[request.qa?.state ?? 'unknown']}{!request.stageEligible && request.qa?.state === 'passed' && !request.migrationReason && !request.reviewReason ? ' This branch requires separate review.' : ''}</p>}
               </li>)}
             </ul>}
           </section>
