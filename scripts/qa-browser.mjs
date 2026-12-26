@@ -642,20 +642,27 @@ async function editorChecks() {
       'Closing Global Settings should return focus to the selected category.');
     await page.locator('[data-dalayon-settings-panel]').waitFor({ state: 'detached' });
 
-    await page.setViewportSize({ width: 390, height: 844 });
-    const mobileViews = page.getByRole('navigation', { name: 'Mobile editor views' });
-    await mobileViews.getByRole('button', { name: 'Sections', exact: true }).click();
-    await page.locator('[data-dalayon-mobile-view="outline"]').waitFor({ state: 'attached' });
-    await verifyGlobalSettingsCategories(page, 38);
-    await categoryNav.getByRole('button', { name: 'Typography', exact: true }).click();
-    await page.locator('[data-dalayon-mobile-view="edit"]').waitFor({ state: 'attached' });
-    await page.getByLabel('Body font', { exact: true }).waitFor({ state: 'visible' });
-    await page.getByRole('button', { name: 'Close settings', exact: true }).click();
-    await page.locator('[data-dalayon-mobile-view="outline"]').waitFor({ state: 'attached' });
-    await categoryNav.getByRole('button', { name: 'Typography', exact: true }).waitFor({ state: 'visible' });
-    await page.locator('[data-dalayon-settings-panel]').waitFor({ state: 'detached' });
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.locator('[data-dalayon-mobile-view]').waitFor({ state: 'detached' });
+    // Start on a mobile viewport before Tina mounts its native responsive editor.
+    const mobileSettingsContext = await isolatedContext({ width: 390, height: 844 });
+    try {
+      const mobileSettings = await mobileSettingsContext.newPage();
+      await visit(mobileSettings, '/admin/index.html#/~/_cms/home');
+      await mobileSettings.getByRole('button', { name: 'Enter Edit Mode', exact: true }).click();
+      await mobileSettings.locator('#tina-iframe').waitFor({ state: 'attached' });
+      await mobileSettings.locator('[data-dalayon-mobile-view]').waitFor({ state: 'attached' });
+      await mobileSettings.getByRole('button', { name: 'Open navigation menu' }).click();
+      await mobileSettings.getByRole('link', { name: 'Global Settings', exact: true }).click();
+      const mobileViews = mobileSettings.getByRole('navigation', { name: 'Mobile editor views' });
+      await mobileViews.getByRole('button', { name: 'Sections', exact: true }).click();
+      await mobileSettings.locator('[data-dalayon-mobile-view="outline"]').waitFor({ state: 'attached' });
+      const mobileCategoryNav = await verifyGlobalSettingsCategories(mobileSettings, 38);
+      await mobileCategoryNav.getByRole('button', { name: 'Typography', exact: true }).click();
+      await mobileSettings.locator('[data-dalayon-mobile-view="edit"]').waitFor({ state: 'attached' });
+      await mobileSettings.getByLabel('Body font', { exact: true }).waitFor({ state: 'visible' });
+      await mobileSettings.getByRole('button', { name: 'Close settings', exact: true }).click();
+      await mobileSettings.locator('[data-dalayon-mobile-view="outline"]').waitFor({ state: 'attached' });
+      await mobileCategoryNav.getByRole('button', { name: 'Typography', exact: true }).waitFor({ state: 'visible' });
+    } finally { await mobileSettingsContext.close(); }
     console.log('[QA] All 12 Global Settings categories, compact desktop/mobile typography and icons, keyboard selection, and settings panel close verified.');
     if (!(await initialLink.isVisible())) await page.getByRole('button', { name: 'Open navigation menu' }).click();
     await initialLink.waitFor({ state: 'visible' });
