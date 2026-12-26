@@ -306,9 +306,8 @@ body:has([data-dalayon-preview-viewport]) :has(> a[href^="https://tina.io/docs/r
 :is([data-dalayon-global-tool-navigation], [data-dalayon-system-navigation], [data-dalayon-app-navigation]) { display: none; }
 [data-dalayon-app-route] [data-dalayon-app-empty] { display: block; padding: 16px; text-align: start; }
 [data-dalayon-app-route] [data-dalayon-app-empty] > p { display: none; }
-[data-dalayon-app-route] :is([data-dalayon-system-navigation], [data-dalayon-app-navigation]) { display: grid; gap: 8px; }
-[data-dalayon-policies-route] [data-dalayon-global-tool-navigation] { display: grid; gap: 8px; margin-block-end: 16px; }
-[data-dalayon-app-route] [data-dalayon-system-navigation] { margin-block-end: 16px; }
+[data-dalayon-app-route] :is([data-dalayon-global-tool-navigation], [data-dalayon-system-navigation], [data-dalayon-app-navigation]) { display: grid; gap: 8px; }
+[data-dalayon-app-route] :is([data-dalayon-global-tool-navigation], [data-dalayon-system-navigation]) { margin-block-end: 16px; }
 [data-dalayon-app-route] [data-dalayon-preview-toolbar] { display: none; }
 @media (max-width: 739px) {
   [data-dalayon-app-route] [data-dalayon-mobile-view] { padding-block: 0; }

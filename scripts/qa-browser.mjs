@@ -225,12 +225,12 @@ async function verifyMenuDrawer(page) {
   return drawer;
 }
 
-async function verifyToolMenuPanels(page, { global = false } = {}) {
+async function verifyToolMenuPanels(page) {
   const panels = [
+    ['global-tool', ['Global Settings', 'Policies', 'Privacy & retention']],
     ['system', ['System Updates']],
     ['app', ['Inquiries', 'Klaviyo', 'Netlify Forms', 'Bookings']],
   ];
-  if (global) panels.unshift(['global-tool', ['Global Settings', 'Policies', 'Privacy & retention']]);
   for (const [type, labels] of panels) {
     const panel = page.locator(`nav[data-dalayon-${type}-navigation]:visible`).first();
     await panel.waitFor();
@@ -471,12 +471,13 @@ async function editorChecks() {
       await page.locator('nav[data-dalayon-global-tool-navigation]:visible').locator(`a[aria-current="page"][href="${policiesHash}"]`).waitFor({ state: 'visible' });
     };
     await waitForPolicies();
-    await verifyToolMenuPanels(page, { global: true });
+    await verifyToolMenuPanels(page);
     await assertControlContrast(frame.getByRole('link', { name: 'Refresh status' }), 'Policies refresh', { boundary: true });
     const privacyLink = page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Privacy & retention', exact: true });
     await privacyLink.click();
     await frame.getByRole('heading', { name: 'Privacy & retention', exact: true }).waitFor();
     assert.equal(await privacyLink.getAttribute('aria-current'), 'page');
+    await verifyToolMenuPanels(page);
     await page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Policies', exact: true }).click();
     await waitForPolicies();
     const policyEntries = frame.locator('article.policy');
@@ -598,10 +599,10 @@ async function editorChecks() {
       await page.frameLocator('#tina-iframe').getByRole('heading', { name: 'System Updates', exact: true }).first().waitFor({ state: 'visible' });
       await systemNav.waitFor({ state: 'visible' });
       await systemNav.locator(`[aria-current="page"][href="${systemHash}"]`).waitFor({ state: 'visible' });
+      await verifyToolMenuPanels(page);
     };
     await waitForSystem();
     await appNav.waitFor({ state: 'visible' });
-    await verifyToolMenuPanels(page);
     assert.deepEqual(await appNav.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href'))), apps.map(([path]) => `#/~/_cms/apps/${path}`),
       'Only the four integration Apps should appear in Apps navigation.');
     assert.equal(await systemNav.locator('a').count(), 1, 'System navigation should contain its standalone System Updates entry.');
@@ -691,6 +692,7 @@ async function editorChecks() {
         await page.waitForFunction((target) => location.hash.split('?')[0] === target, hash);
         await page.frameLocator('#tina-iframe').getByRole('heading', { name: heading, exact: true }).first().waitFor({ state: 'visible' });
         await appNav.locator(`[aria-current="page"][href="${hash}"]`).waitFor({ state: 'visible' });
+        await verifyToolMenuPanels(page);
         if (cycle === 0) {
           const app = page.frameLocator('#tina-iframe');
           const main = app.locator('main');
@@ -715,9 +717,24 @@ async function editorChecks() {
     await page.waitForFunction(() => document.querySelector('#tina-iframe')?.contentDocument?.location.pathname === '/_cms/apps/system-updates');
     await page.frameLocator('#tina-iframe').getByRole('heading', { name: 'System Updates', exact: true }).first().waitFor({ state: 'visible' });
     await systemNav.locator(`[aria-current="page"][href="${systemHash}"]`).waitFor({ state: 'visible' });
+    await verifyToolMenuPanels(page);
     await systemLink.click();
     await waitForSystem();
     console.log('[QA] Previous System Updates link remains compatible and highlights the standalone navigation.');
+
+    // Global links must stay available when switching back from the System dashboard.
+    await page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Policies', exact: true }).click();
+    await waitForPolicies();
+    await verifyToolMenuPanels(page);
+    await systemLink.click();
+    await waitForSystem();
+    await privacyLink.click();
+    await frame.getByRole('heading', { name: 'Privacy & retention', exact: true }).waitFor({ state: 'visible' });
+    await page.locator('nav[data-dalayon-global-tool-navigation]:visible').locator('a[aria-current="page"]').filter({ hasText: 'Privacy & retention' }).waitFor({ state: 'visible' });
+    await verifyToolMenuPanels(page);
+    await systemLink.click();
+    await waitForSystem();
+    console.log('[QA] Global, System and Apps navigation remains visible on every tool and supports navigation across sections.');
 
     await visit(page, '/admin/index.html#/~/_cms/pages/qa-update-fixture');
     await page.frameLocator('#tina-iframe').locator('main').first().waitFor();
