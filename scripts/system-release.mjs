@@ -269,7 +269,7 @@ export function recoveryChanges(before, released, current) {
   return { paths, expected, changes };
 }
 
-export async function prepareRecovery(api, policy, inputs) {
+export async function prepareRecovery(api, _policy, inputs) {
   await verifyAdmins(api, inputs);
   const release = await readCommit(api, inputs.selectedSha);
   const record = receipt(release, releaseMarker);

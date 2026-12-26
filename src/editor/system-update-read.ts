@@ -40,3 +40,26 @@ export function githubSystemUpdateReadFetcher(fetcher: typeof fetch = fetch,
     return fetcher(input, { ...init, headers, redirect: 'error' });
   };
 }
+
+/** The sole authenticated redirect read: a verified, numeric repository Actions artifact ID. */
+export async function githubSystemUpdateArtifactLocation(id: number, fetcher: typeof fetch = fetch,
+  environment = fetcher === fetch ? process.env : {}): Promise<string | undefined> {
+  if (!Number.isSafeInteger(id) || id < 1) return undefined;
+  const endpoint = `https://api.github.com${repositoryPrefix}actions/artifacts/${id}/zip`;
+  const token = systemUpdateActionsToken(environment);
+  const request = (authorization?: string) => fetcher(endpoint, {
+    method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(5_000),
+    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'DALAYON-System-Updates', ...(authorization ? { Authorization: `Bearer ${authorization}` } : {}) },
+  });
+  try {
+    let response = await request(token);
+    if (token && [401, 403, 404].includes(response.status)) {
+      await response.body?.cancel().catch(() => undefined);
+      response = await request();
+    }
+    const location = response.status === 302 ? response.headers.get('Location') ?? undefined : undefined;
+    await response.body?.cancel().catch(() => undefined);
+    return location;
+  } catch { return undefined; }
+}
