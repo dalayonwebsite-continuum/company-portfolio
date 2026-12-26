@@ -11,6 +11,11 @@ if ([process.env.BRANCH, process.env.HEAD].some(branch => branch === 'cms-update
   process.exit(1);
 }
 
+if ([process.env.BRANCH, process.env.HEAD].some(branch => branch?.startsWith('cms-release/') || branch?.startsWith('cms-recovery/'))) {
+  console.error('Release and recovery candidates run GitHub QA before owner-reviewed main integration.');
+  process.exit(1);
+}
+
 const updatePreview = process.env.CONTEXT === 'branch-deploy' &&
   (process.env.BRANCH === 'cms-updates' || process.env.HEAD === 'cms-updates');
 const clientId = process.env.NEXT_PUBLIC_TINA_CLIENT_ID?.trim();

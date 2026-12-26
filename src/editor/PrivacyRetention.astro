@@ -1,6 +1,8 @@
 ---
 import { bookingsEditorRoute, klaviyoEditorRoute, netlifyFormsEditorRoute, policiesEditorRoute, privacyRetentionEditorRoute, websiteActivityEditorRoute } from '../lib/editor-pages';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
+import { enabledForHostedRun } from './privacy-retention-automation';
+import { isAppNotificationSamplePreview } from './app-notification-sample';
 
 export const prerender = false;
 
@@ -9,6 +11,9 @@ const qa = Astro.url.searchParams.get('qa') === '1';
 const session = Astro.cookies.get(previewCookie)?.value;
 const user = hosted && session ? await getPreviewUser('Bearer ' + session) : undefined;
 const authorized = !hosted || isEditorProjectAdmin(user);
+const ownerId = process.env.TINA_FOLDER_OWNER_ID?.trim();
+const showSampleNotification = Boolean(hosted && qa && enabledForHostedRun() && ownerId && user?.id === ownerId);
+const showAppSampleNotifications = Boolean(hosted && qa && authorized && ownerId && user?.verified && user.id === ownerId && user.enabled !== false && isAppNotificationSamplePreview(Astro.url.origin));
 Astro.response.headers.set('Cache-Control', 'private, no-store, no-transform');
 Astro.response.headers.set('X-Robots-Tag', 'noindex,nofollow');
 Astro.response.headers.set('Referrer-Policy', 'no-referrer');
@@ -70,12 +75,108 @@ const kinds = [
             </div>
             {hosted && <a class="button secondary" id="privacy-toggle-qa" href={privacyRetentionEditorRoute + (qa ? '' : '?qa=1')}>{qa ? 'Return to managed records' : 'Open synthetic test mode'}</a>}
           </aside>
-          <div class="summary-grid" aria-label="Workspace overview">
-            <div class="stat"><span id="metric-candidates">—</span><h2>Retention candidates</h2><p>Records flagged for review</p></div>
-            <div class="stat"><span id="metric-open">—</span><h2>Open cases</h2><p>Requests and retention reviews</p></div>
-            <div class="stat"><span id="metric-due">—</span><h2>Due for review</h2><p>Based on assigned review dates</p></div>
-            <div class="stat"><span id="metric-holds">—</span><h2>On hold</h2><p>Preservation remains in effect</p></div>
-          </div>
+          <section class="card attention-panel" id="privacy-review-attention" aria-labelledby="review-attention-title">
+            <div class="section-heading attention-heading">
+              <div class="attention-hero">
+                <strong id="review-attention-count" class="attention-total" aria-label="Review count unavailable">—</strong>
+                <div><h2 id="review-attention-title">Review notifications</h2><p id="review-attention-status" role="status">Checking records that need your attention…</p></div>
+              </div>
+              <span id="review-attention-coverage" class="badge neutral">Checking</span>
+            </div>
+            <div role="group" class="summary-grid" aria-label="Workspace overview">
+              <button class="stat attention-action" id="attention-candidates" type="button"><span id="metric-candidates">—</span><strong>Retention candidates</strong><small>Reviews to start</small></button>
+              <button class="stat attention-action" id="attention-open-cases" type="button"><span id="metric-open">—</span><strong>Open cases</strong><small>Requests and reviews in the register</small></button>
+              <button class="stat attention-action" id="attention-due-cases" type="button"><span id="metric-due">—</span><strong>Due for review</strong><small>Open cases at their review date</small></button>
+              <button class="stat attention-action" id="attention-hold-cases" type="button"><span id="metric-holds">—</span><strong>On hold</strong><small>Open cases requiring preservation</small></button>
+            </div>
+            <div role="group" class="attention-routes" aria-label="Review by connected system">
+              <button class="attention-action source-route" id="attention-source-inquiries" type="button"><strong>Contact inquiries</strong><span id="attention-source-inquiries-count">Checking…</span><span class="route-arrow" aria-hidden="true">↓</span></button>
+              <button class="attention-action source-route" id="attention-source-bookings" type="button"><strong>Bookings</strong><span id="attention-source-bookings-count">Checking…</span><span class="route-arrow" aria-hidden="true">↓</span></button>
+              <button class="attention-action source-route" id="attention-source-newsletter" type="button"><strong>Newsletter signups</strong><span id="attention-source-newsletter-count">Checking…</span><span class="route-arrow" aria-hidden="true">↓</span></button>
+            </div>
+            <div class="attention-warning" id="review-attention-warning" hidden>
+              <p id="review-attention-warnings"></p>
+              <button class="button secondary" id="attention-register-warning" type="button" hidden>Review register status</button>
+            </div>
+            <p class="attention-note">The total counts each untracked retention candidate and open case once. Due and on-hold cases are included in open cases. Review any incomplete sources separately.</p>
+          </section>
+          <section class="card" aria-labelledby="automation-title">
+            <div class="section-heading">
+              <div><h2 id="automation-title">Automatic retention checks</h2><p>Daily checks flag records for review and notify the DALAYON mailbox when new review signals appear.</p></div>
+              <span id="automation-badge" class="badge neutral">Loading</span>
+            </div>
+            <dl class="automation-details">
+              <div><dt>Daily schedule</dt><dd>8:00 AM Philippine time</dd></div>
+              <div><dt>Notification recipient</dt><dd><a href="mailto:dalayonwebsite@gmail.com">dalayonwebsite@gmail.com</a></dd></div>
+              <div><dt>Last automatic check</dt><dd id="automation-last-check">—</dd></div>
+              <div><dt>Last notification sent</dt><dd id="automation-last-notification">—</dd></div>
+            </dl>
+            <p id="automation-notification-status" class="muted" hidden></p>
+            <p class="status-line" id="automation-status" role="status">Loading automatic check status…</p>
+            <div id="automation-summary" hidden>
+              <h3>Latest automatic review</h3>
+              <p id="automation-summary-date" class="muted"></p>
+              <dl class="automation-counts">
+                <div><dt>Retention candidates</dt><dd id="automation-candidates"></dd><dd id="automation-new-candidates" class="automation-new"></dd></div>
+                <div><dt>Need date or activity verification</dt><dd id="automation-verification"></dd><dd id="automation-new-verification" class="automation-new"></dd></div>
+                <div><dt>Open cases due</dt><dd id="automation-due-cases"></dd><dd id="automation-new-cases" class="automation-new"></dd></div>
+              </dl>
+              <ul id="automation-coverage" class="automation-coverage" aria-label="Automatic scan source coverage"></ul>
+              <p id="automation-new-warnings" class="muted" hidden></p>
+              <p id="automation-register-notice" class="muted" hidden>The privacy register scan is incomplete. Review the register directly.</p>
+            </div>
+            <p class="contact">Refresh data updates the manual review queue without sending an alert. An owner or authorized administrator must approve any action after checking activity, consent and legal holds. Carry out approved changes in the connected provider and record the outcome here. Automatic checks never delete or alter customer records.</p>
+            {showSampleNotification && (
+              <div class="sample-notification">
+                <div class="section-heading">
+                  <div>
+                    <h3>Sample retention notification</h3>
+                    <p>Use fictional newsletter signup <strong>QA-newsletter-sample-01</strong> with a review date one day overdue under the 90-day schedule. The test email goes only to <strong>dalayonwebsite@gmail.com</strong>.</p>
+                  </div>
+                  <button type="button" class="button secondary" id="send-sample-notification" aria-expanded="false" aria-controls="sample-confirmation" disabled>Send sample notification</button>
+                </div>
+                <p class="muted">Sample delivery is recorded separately from the daily retention checks. The sample does not approve or change any records.</p>
+                <div id="sample-confirmation" class="completion-confirmation" role="group" aria-labelledby="sample-confirmation-title" hidden>
+                  <strong id="sample-confirmation-title">Send the fictional sample reminder?</strong>
+                  <p>One email labeled [TEST] will be sent to the DALAYON mailbox using the configured Gmail sender.</p>
+                  <button type="button" class="button primary" id="confirm-sample-notification">Confirm sample send</button>
+                  <button type="button" class="button secondary" id="cancel-sample-notification">Cancel</button>
+                </div>
+                <p class="status-line" id="sample-notification-status" role="status" tabindex="-1">Checking sample delivery status…</p>
+              </div>
+            )}
+            {showAppSampleNotifications && (
+              <section class="sample-notification" id="app-notification-samples" aria-labelledby="app-sample-title">
+                <div class="section-heading">
+                  <div>
+                    <h3 id="app-sample-title">Sample app notification emails</h3>
+                    <p>Test the designs and action buttons with fictional samples. Emails go only to <strong>dalayonwebsite@gmail.com</strong>.</p>
+                  </div>
+                  <button type="button" class="button secondary" id="send-app-sample-notifications" aria-expanded="false" aria-controls="app-sample-confirmation" disabled>Send app sample emails</button>
+                </div>
+                <ul class="app-sample-list" aria-label="App sample delivery status">
+                  {([
+                    ['inquiry', 'Inquiries'],
+                    ['booking', 'Bookings'],
+                    ['newsletter', 'Newsletter'],
+                  ] as const).map(([kind, label]) => (
+                    <li>
+                      <strong>{label}</strong>
+                      <span id={'app-sample-status-' + kind} class="badge neutral">Checking…</span>
+                      <span id={'app-sample-detail-' + kind} class="muted" hidden></span>
+                    </li>
+                  ))}
+                </ul>
+                <div id="app-sample-confirmation" class="completion-confirmation" role="group" aria-labelledby="app-sample-confirmation-title" hidden>
+                  <strong id="app-sample-confirmation-title">Send the available sample emails?</strong>
+                  <p id="app-sample-confirmation-detail">Each email is labeled [TEST] and links to the matching private app. Sample delivery is recorded separately.</p>
+                  <button type="button" class="button primary" id="confirm-app-sample-notifications">Confirm app sample send</button>
+                  <button type="button" class="button secondary" id="cancel-app-sample-notifications">Cancel</button>
+                </div>
+                <p class="status-line" id="app-sample-notification-status" role="status" tabindex="-1">Checking sample delivery status…</p>
+              </section>
+            )}
+          </section>
           <section class="card" aria-labelledby="privacy-workflow-title">
             <div class="section-heading">
               <div><h2 id="privacy-workflow-title">Privacy request procedure</h2><p>Monitor the privacy mailbox and review open cases regularly. Complete and verify actual actions directly in the relevant provider.</p></div>
@@ -97,25 +198,29 @@ const kinds = [
               {rules.map(([record, period, description]) => <div><dt>{record}</dt><dd><strong>{period}</strong><span>{description}</span></dd></div>)}
             </dl>
           </section>
-          <section class="card" aria-labelledby="retention-inventory-title">
+          <section class="card" id="retention-inventory" aria-labelledby="retention-inventory-title" tabindex="-1">
             <div class="section-heading"><div><h2 id="retention-inventory-title">Retention review queue</h2><p>Read-only signals from connected systems. Check related activity, consent, and legal obligations before approving disposal. Automated or cross-provider deletion is unavailable here.</p></div></div>
             <p class="status-line" id="inventory-status" role="status">Loading the retention inventory…</p>
             <div id="retention-sources" class="source-grid"></div>
           </section>
-          <section class="card" id="privacy-register" aria-labelledby="privacy-register-title">
+          <section class="card" id="privacy-register" aria-labelledby="privacy-register-title" tabindex="-1">
             <div class="section-heading">
               <div><h2 id="privacy-register-title">Privacy request register</h2><p>Maintain a restricted history of reviewed actions. Follow applicable response requirements for each request and choose review dates individually.</p></div>
               <button type="button" class="button primary" id="new-privacy-request" disabled>New privacy request</button>
             </div>
             <p class="status-line" id="register-status" role="status">Loading requests…</p>
             <p id="register-notice" class="muted" hidden></p>
+            <div class="register-filter">
+              <label for="privacy-record-filter">Show cases<select id="privacy-record-filter"><option value="all">All cases</option><option value="open">Open cases</option><option value="due">Due for review</option><option value="hold">On hold</option></select></label>
+              <p class="muted" id="privacy-record-filter-status" role="status"></p>
+            </div>
             <div id="privacy-records" class="record-list"></div>
 
             <form id="privacy-create-form" class="form-panel" method="post" hidden>
-              <div class="section-heading"><div><h3 id="create-title">New privacy request</h3><p>Use an opaque internal request or provider reference. Keep personal details, messages and identity documents in the appropriate restricted system.</p></div><button type="button" class="button secondary" id="cancel-create">Cancel</button></div>
+              <div class="section-heading"><div><h3 id="create-title">New privacy request</h3><p id="create-description">A unique request reference is assigned automatically. Keep personal details, messages and identity documents in the appropriate restricted system.</p></div><button type="button" class="button secondary" id="cancel-create">Cancel</button></div>
               <div class="form-grid">
                 <label for="case-kind">Request type<select id="case-kind" required>{kinds.map(([id,label]) => <option value={id}>{label}</option>)}</select></label>
-                <label for="case-reference">Record reference<input id="case-reference" type="text" autocomplete="off" maxlength="180" required placeholder="Internal reference" /></label>
+                <label for="case-reference">Record reference<input id="case-reference" type="text" autocomplete="off" maxlength="180" readonly placeholder="Automatically generated on creation" aria-describedby="create-description" /></label>
                 <label for="case-received">Received date<input id="case-received" type="date" required /></label>
                 <label for="case-review-date">Review date (optional)<input id="case-review-date" type="date" /></label>
               </div>
@@ -135,11 +240,11 @@ const kinds = [
                   <label for="edit-hold-reason">Preservation or legal hold reason<input id="edit-hold-reason" type="text" maxlength="400" autocomplete="off" placeholder="Empty when no active hold applies" /></label>
                   <label class="full-width" for="edit-decision-note">Decision note and authorized scope<textarea id="edit-decision-note" rows="3" maxlength="400" placeholder="Scope, justification and relevant opaque authorization reference"></textarea></label>
                 </div>
-                <h4>Connected system verification</h4>
+                <div class="system-verification-heading"><h4>Connected system verification</h4><span id="case-pending-task-count" class="badge attention" role="status" hidden></span></div>
                 <p class="muted">Record a verified outcome or justified inapplicability. Use an exception only for a documented justified outcome with an appropriate follow-up. Keep a task pending when the necessary action or verification remains unresolved.</p>
                 <div class="task-list">
                   {systemLinks.map((system) => <div class="task" data-system={system.id}>
-                    <div class="task-info"><h5>{system.label}</h5><p>{system.guide}</p>{(!system.url.startsWith('/') || (hosted && !qa)) && <a href={system.url} target={system.url.startsWith('/') ? '_top' : '_blank'} rel="noopener noreferrer">{system.url.startsWith('/') ? 'Open management app' : 'Open guide'} ↗</a>}</div>
+                    <div class="task-info"><div class="task-heading"><h5>{system.label}</h5><span class="badge attention task-pending-badge" hidden>Pending review</span></div><p>{system.guide}</p>{(!system.url.startsWith('/') || (hosted && !qa)) && <a href={system.url} target={system.url.startsWith('/') ? '_top' : '_blank'} rel="noopener noreferrer">{system.url.startsWith('/') ? 'Open management app' : 'Open guide'} ↗</a>}</div>
                     <label for={'task-status-' + system.id}>Outcome<span class="visually-hidden"> for {system.label}</span><select id={'task-status-' + system.id}><option value="pending">Pending</option><option value="completed">Verified completed</option><option value="not-applicable">Not applicable</option><option value="exception">Documented exception</option></select></label>
                     <label for={'task-evidence-' + system.id}>Evidence or justification<span class="visually-hidden"> for {system.label}</span><textarea id={'task-evidence-' + system.id} rows="2" maxlength="400" placeholder="Minimal verification reference or justification"></textarea></label>
                   </div>)}
@@ -167,8 +272,12 @@ const kinds = [
 
 <script>
   import type { PrivacyCase } from '../lib/privacy-records';
-  import type { RetentionCandidate, RetentionInventory } from '../lib/privacy-retention';
+  import { appNotificationSampleKinds, type AppNotificationSampleKind, type AppNotificationSamples } from '../lib/app-notification-sample-types';
+  import { retentionSourceLabels, type RetentionCandidate, type RetentionInventory, type RetentionSourceId } from '../lib/privacy-retention';
+  import type { RetentionAutomationStatus, RetentionSampleStatus } from '../lib/privacy-retention-automation-types';
   import { bookingsEditorRoute, klaviyoEditorRoute, privacyRetentionEditorRoute, websiteActivityEditorRoute } from '../lib/editor-pages';
+  import { getPrivacyReviewAttention, privacyCandidateReference, isUntrackedRetentionCandidate, isPrivacyCaseDue } from '../lib/privacy-review-attention';
+  import { isUpdatePreview } from '../lib/update-preview';
 
   const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const button = (id: string) => get<HTMLButtonElement>(id);
@@ -181,8 +290,10 @@ const kinds = [
   const qa = workspace?.dataset.qa === 'true';
   const hosted = workspace?.dataset.hosted === 'true';
   type Mode = 'hosted' | 'fixture' | 'qa' | 'isolated';
+  type CaseFilter = 'all' | 'open' | 'due' | 'hold';
   type RecordResponse = { records: PrivacyCase[]; mode: Mode; notice?: string };
   type MutationResponse = { record: PrivacyCase; mode: Mode };
+  type AutomationResponse = RetentionAutomationStatus & { mode: Mode };
   const kindLabels = new Map(Array.from(select('case-kind')?.options ?? [], option => [option.value, option.text]));
   const sourceLinks = { inquiries: websiteActivityEditorRoute, bookings: bookingsEditorRoute, newsletter: klaviyoEditorRoute };
   let records: PrivacyCase[] = [];
@@ -190,11 +301,21 @@ const kinds = [
   let recordReady = false;
   let inventoryReady = false;
   let recordMode: Mode | undefined;
+  let registerNotice: string | undefined;
+  let caseFilter: CaseFilter = 'all';
   let selectedId: string | undefined;
   let selectedVersion: number | undefined;
   let createAttemptId: string | undefined;
   let busy = false;
   let dirty = false;
+  let automationRequest = 0;
+  let sampleRequest = 0;
+  let sampleBusy = false;
+  let sampleAvailable = false;
+  let appSamples: AppNotificationSamples['samples'] | undefined;
+  let appSampleRequest = 0;
+  let appSamplesBusy = false;
+  const unconfirmedAppSamples = new Set<AppNotificationSampleKind>();
 
   function dateToday() {
     const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
@@ -207,6 +328,13 @@ const kinds = [
     const date = new Date(value.length === 10 ? value + 'T00:00:00+08:00' : value);
     if (!Number.isFinite(date.getTime())) return 'Unknown';
     return new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' }).format(date);
+  }
+
+  function timeLabel(value?: string) {
+    if (!value) return 'No recorded run';
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return 'Unavailable';
+    return new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(date);
   }
 
   function message(id: string, value: string, problem = false) {
@@ -236,9 +364,16 @@ const kinds = [
   }
 
   function candidateReference(candidate: RetentionCandidate) {
-    return inventory?.mode === 'hosted'
-      ? candidate.source + ':' + candidate.reference
-      : 'QA-' + candidate.source + '-' + candidate.reference;
+    return privacyCandidateReference(candidate, inventory?.mode ?? attentionMode());
+  }
+
+  function attentionMode(): Mode {
+    if (isUpdatePreview) return 'isolated';
+    // The explicitly requested local QA inventory is synthetic even when its register runs in fixture mode.
+    if (inventoryReady && inventory) return inventory.mode;
+    if (!hosted) return qa ? 'qa' : 'fixture';
+    if (qa) return 'qa';
+    return recordMode ?? inventory?.mode ?? 'hosted';
   }
 
   function canWrite() {
@@ -281,14 +416,112 @@ const kinds = [
   }
 
   function metrics() {
-    get('metric-candidates').textContent = inventoryReady && inventory ? String(inventory.sources.reduce((sum, source) => sum + source.candidates.length, 0)) : '—';
-    get('metric-open').textContent = recordReady ? String(records.filter(record => record.status === 'open').length) : '—';
-    get('metric-due').textContent = recordReady ? String(records.filter(record => record.status === 'open' && record.reviewOn && record.reviewOn <= dateToday()).length) : '—';
-    get('metric-holds').textContent = recordReady ? String(records.filter(record => record.status === 'open' && record.holdReason).length) : '—';
+    const summary = getPrivacyReviewAttention({
+      inventory: inventoryReady ? inventory : undefined,
+      records: recordReady ? records : undefined,
+      registerNotice,
+      mode: attentionMode(),
+    });
+    const total = get('review-attention-count');
+    total.textContent = summary.count === null ? '—' : String(summary.count);
+    total.setAttribute('aria-label', summary.count === null ? 'Review count unavailable' : `${summary.count} ${summary.incomplete ? 'known ' : ''}review item${summary.count === 1 ? '' : 's'}`);
+    total.classList.toggle('needs-review', Boolean(summary.count) || summary.incomplete);
+    const coverage = get('review-attention-coverage');
+    coverage.textContent = summary.count === null ? 'Unavailable' : summary.incomplete ? 'Incomplete scan' : summary.count ? 'Needs review' : 'Checked';
+    coverage.className = 'badge ' + (summary.incomplete || summary.count ? 'attention' : 'good');
+
+    const countDescription = summary.count === null
+      ? 'The review count is unavailable. Check the connected systems and refresh data.'
+      : summary.count === 0
+        ? summary.incomplete ? 'No review items were found in the available data. Some scans are incomplete.' : 'No review items currently need attention.'
+        : `${summary.count} ${summary.incomplete ? 'known ' : ''}item${summary.count === 1 ? '' : 's'} need${summary.count === 1 ? 's' : ''} your attention. Choose a category below to review.`;
+    message('review-attention-status', countDescription);
+
+    const metrics = [
+      ['candidates', inventoryReady ? summary.candidateCount : null],
+      ['open', recordReady ? summary.openCaseCount : null],
+      ['due', recordReady ? summary.dueCaseCount : null],
+      ['holds', recordReady ? summary.holdCaseCount : null],
+    ] as const;
+    for (const [metric, count] of metrics) {
+      const value = get('metric-' + metric);
+      value.textContent = count === null ? '—' : String(count);
+      value.parentElement?.classList.toggle('needs-review', Boolean(count));
+    }
+    for (const id of Object.keys(retentionSourceLabels) as RetentionSourceId[]) {
+      const source = summary.sources[id];
+      const label = get('attention-source-' + id + '-count');
+      const count = inventoryReady ? `${source.count} to start` : 'Count unavailable';
+      const verification = source.verificationCount ? ` · ${source.verificationCount} to verify` : '';
+      label.textContent = count + verification + (source.incomplete ? ' · Check coverage' : '');
+      button('attention-source-' + id).classList.toggle('needs-review', Boolean(source.count) || source.incomplete);
+    }
+
+    const warning = get('review-attention-warning');
+    warning.hidden = !summary.incomplete;
+    if (summary.incomplete) {
+      const sourceWarnings = Object.values(summary.sources).filter(source => source.incomplete).length;
+      const details = sourceWarnings ? [sourceWarnings + ' connected source' + (sourceWarnings === 1 ? ' needs' : 's need') + ' a coverage check'] : [];
+      if (summary.registerIncomplete) details.push('The privacy register needs checking');
+      get('review-attention-warnings').textContent = (details.join('. ') || 'Some review data could not be checked') + '. The available count may be incomplete.';
+    }
+    button('attention-register-warning').hidden = !summary.registerIncomplete;
+
+    get('privacy-review-attention').setAttribute('data-privacy-review-attention', summary.computedAt);
+    if (window.parent !== window) window.parent.postMessage({
+      type: 'dalayon:privacy-review-attention',
+      mode: summary.mode,
+      count: summary.count,
+      incomplete: summary.incomplete,
+      checkedAt: summary.checkedAt,
+      computedAt: summary.computedAt,
+    }, location.origin);
+  }
+
+  function jumpTo(target: HTMLElement) {
+    target.scrollIntoView({ block: 'start' });
+    target.focus({ preventScroll: true });
+  }
+
+  function jumpToSource(id: RetentionSourceId) {
+    jumpTo(get('retention-source-' + id) ?? get('retention-inventory'));
+  }
+
+  function matchesCaseFilter(record: PrivacyCase) {
+    if (caseFilter === 'all') return true;
+    if (record.status !== 'open') return false;
+    if (caseFilter === 'due') return isPrivacyCaseDue(record);
+    return caseFilter === 'hold' ? Boolean(record.holdReason) : true;
+  }
+
+  function jumpToCases(filter: CaseFilter) {
+    caseFilter = filter;
+    select('privacy-record-filter').value = filter;
+    renderRecords();
+    // Filtering the list leaves a case already being edited open, with its unsaved fields intact.
+    jumpTo(get('privacy-records').querySelector<HTMLElement>('.record-row') ?? get('privacy-register'));
   }
 
   function safeToNavigate() {
     return !dirty || window.confirm('Discard unsaved changes in the current case?');
+  }
+
+  function followPendingSyntheticLink() {
+    if (qa || window.parent === window) return false;
+    try {
+      const pending = window.parent.document.getElementById('root')?.hasAttribute('data-dalayon-retention-qa-pending');
+      if (!pending) {
+        // Tina compares only pathnames, so a return from synthetic mode may leave its outer hash stale.
+        const managedHash = '#/~' + privacyRetentionEditorRoute;
+        if (window.parent.location.hash === managedHash + '?qa=1') window.parent.location.hash = managedHash;
+        return false;
+      }
+      // Avoid querying managed records if a sample-email destination lost its query in Tina's preview router.
+      location.replace(privacyRetentionEditorRoute + '?qa=1');
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async function request<T>(path: string, payload?: object): Promise<T> {
@@ -322,9 +555,14 @@ const kinds = [
     if (!inventory) return;
     inventory.sources.forEach(source => {
       const card = make('article', '', 'source-card');
+      card.id = 'retention-source-' + source.id;
+      card.tabIndex = -1;
+      const untracked = inventoryReady && source.candidates.some(candidate => isUntrackedRetentionCandidate(candidate, inventory!, recordReady ? records : undefined));
+      if (untracked || source.status !== 'available' || !inventoryReady) card.dataset.sourceAttention = 'true';
       const heading = make('div', '', 'source-heading');
-      heading.append(make('h3', source.label), make('span', source.status === 'available' ? 'Available' : source.status === 'partial' ? 'Partial' : 'Unavailable', 'badge ' + (source.status === 'available' ? 'good' : 'attention')));
-      const scan = make('p', source.scanned + ' scanned · ' + source.candidates.length + ' candidate' + (source.candidates.length === 1 ? '' : 's'), 'scan-summary');
+      const sourceStatus = !inventoryReady ? 'Previous scan' : source.status === 'available' ? 'Available' : source.status === 'partial' ? 'Partial' : 'Unavailable';
+      heading.append(make('h3', source.label), make('span', sourceStatus, 'badge ' + (inventoryReady && source.status === 'available' ? 'good' : 'attention')));
+      const scan = make('p', (inventoryReady ? '' : 'Previous scan: ') + source.scanned + ' scanned · ' + source.candidates.length + ' candidate' + (source.candidates.length === 1 ? '' : 's'), 'scan-summary');
       const link = make('a', 'Open management app ↗');
       link.href = '/admin/index.html#/~' + sourceLinks[source.id];
       link.target = '_top';
@@ -336,13 +574,15 @@ const kinds = [
           const row = make('li', '', 'candidate');
           const details = make('div', '', 'candidate-info');
           const reference = candidateReference(candidate);
-          const existing = records.find(record => record.kind === 'retention-review' && record.reference === reference && record.status === 'open');
+          const existing = recordReady ? records.find(record => record.kind === 'retention-review' && record.reference === reference && record.status === 'open') : undefined;
+          const needsReview = inventoryReady && isUntrackedRetentionCandidate(candidate, inventory!, recordReady ? records : undefined);
+          if (needsReview) row.dataset.reviewAttention = 'true';
           details.append(
             make('strong', reference),
             make('span', 'Last activity ' + dateLabel(candidate.lastActivity)),
             make('span', 'Review date ' + dateLabel(candidate.reviewAt)),
             make('p', candidate.reason),
-            make('span', candidate.certainty === 'verify' ? 'Activity or eligibility needs verification' : 'Review candidate', 'badge attention'),
+            make('span', existing ? 'Review already in the register' : candidate.certainty === 'verify' ? 'Activity or eligibility needs verification' : 'Review candidate', 'badge ' + (needsReview ? 'attention' : 'neutral')),
           );
           row.append(details, action(existing ? 'Open existing review' : 'Start review', () => existing ? openRecord(existing.id) : openCreate(candidate), !canWrite() || !inventoryReady));
           list.append(row);
@@ -357,25 +597,304 @@ const kinds = [
 
   function renderRecords() {
     const container = get('privacy-records');
+    const filterStatus = get('privacy-record-filter-status');
     container.replaceChildren();
-    if (!records.length) {
-      if (recordReady) container.append(make('p', 'No privacy requests or retention reviews recorded.', 'empty'));
+    const filtered = records.filter(matchesCaseFilter);
+    filterStatus.textContent = recordReady ? `${filtered.length} of ${records.length} case${records.length === 1 ? '' : 's'} shown.` : 'Case count unavailable.';
+    if (!filtered.length) {
+      if (recordReady) container.append(make('p', caseFilter === 'all' ? 'No privacy requests or retention reviews recorded.' : 'No cases match this filter.', 'empty'));
       return;
     }
-    const ordered = [...records].sort((a, b) => Number(a.status === 'completed') - Number(b.status === 'completed') || b.updatedAt.localeCompare(a.updatedAt));
+    const ordered = filtered.sort((a, b) => Number(a.status === 'completed') - Number(b.status === 'completed') || Number(isPrivacyCaseDue(b)) - Number(isPrivacyCaseDue(a)) || b.updatedAt.localeCompare(a.updatedAt));
     ordered.forEach(record => {
       const row = make('div', '', 'record-row');
+      row.tabIndex = -1;
+      const due = isPrivacyCaseDue(record);
+      if (recordReady && record.status === 'open') {
+        row.dataset.caseAttention = record.holdReason ? 'hold' : due ? 'due' : 'open';
+        if (due) row.dataset.caseDue = 'true';
+      }
       const info = make('div', '', 'record-info');
       const summary = make('p', 'Received ' + dateLabel(record.receivedOn) + (record.reviewOn ? ' · Review ' + dateLabel(record.reviewOn) : ''), 'muted');
       const status = caseLabel(record);
       info.append(make('strong', record.reference), make('span', kindLabels.get(record.kind) ?? record.kind), summary);
-      row.append(info, make('span', status, 'badge ' + (status === 'Completed' ? 'good' : status === 'On hold' ? 'attention' : 'neutral')));
-      if (record.status === 'open' && record.reviewOn && record.reviewOn <= dateToday()) row.append(make('span', 'Due', 'badge attention'));
+      row.append(info, make('span', status, 'badge ' + (status === 'Completed' ? 'good' : 'attention')));
+      if (due) row.append(make('span', 'Due', 'badge attention'));
       const open = action(record.id === selectedId && !editForm.hidden ? 'Viewing case' : 'Open case', () => openRecord(record.id), busy);
       if (record.id === selectedId && !editForm.hidden) open.setAttribute('aria-current', 'true');
       row.append(open);
       container.append(row);
     });
+  }
+
+  function automationBadge(label: string, tone: 'neutral' | 'good' | 'attention') {
+    const badge = get('automation-badge');
+    badge.textContent = label;
+    badge.className = 'badge ' + tone;
+  }
+
+  function renderAutomation(status: AutomationResponse) {
+    const summaryPanel = get('automation-summary');
+    const notification = get('automation-notification-status');
+    summaryPanel.hidden = true;
+    notification.hidden = true;
+    if (status.mode !== 'hosted') {
+      automationBadge('Isolated test mode', 'neutral');
+      get('automation-last-check').textContent = 'Isolated';
+      get('automation-last-notification').textContent = 'Isolated';
+      message('automation-status', 'The production notification schedule and ledger are isolated from this test workspace. Refresh data to review synthetic records.');
+      return;
+    }
+
+    get('automation-last-check').textContent = timeLabel(status.lastCheckedAt);
+    get('automation-last-notification').textContent = timeLabel(status.lastNotificationAt);
+    if (!status.enabled) {
+      automationBadge('Awaiting activation', 'neutral');
+      message('automation-status', 'Automatic checks are prepared. Enable the production schedule when launch is approved.');
+    } else if (!status.senderConfigured) {
+      automationBadge('Sender setup required', 'attention');
+      message('automation-status', 'Connect the DALAYON Gmail sender before automatic notifications can run.', true);
+    } else {
+      const stateLabels = {
+        'not-run': ['Ready', 'Waiting for the first scheduled check.', 'good'],
+        checking: ['Checking', 'An automatic check is in progress.', 'neutral'],
+        ok: ['Checked', 'The latest check completed.', 'good'],
+        partial: ['Partial check', 'Some records or sources could not be fully checked. Review the connected systems directly.', 'attention'],
+        failed: ['Check or delivery failed', 'The latest automatic check or notification could not finish. Check the connected systems and notification status.', 'attention'],
+        'delivery-unknown': ['Delivery unconfirmed', 'The last notification delivery could not be confirmed. Check the DALAYON mailbox.', 'attention'],
+      } as const;
+      const [label, description, tone] = stateLabels[status.state];
+      automationBadge(label, tone);
+      message('automation-status', description, tone === 'attention');
+    }
+    const notificationLabels = {
+      'not-run': 'No notification has been attempted.',
+      'not-needed': 'The latest check found no new review signals requiring an alert.',
+      sent: 'The last alert was accepted by Gmail.',
+      failed: 'The last notification failed. Check the configured sender.',
+      unknown: 'Delivery could not be confirmed. Check the DALAYON mailbox.',
+    } as const;
+    notification.textContent = notificationLabels[status.notification];
+    notification.hidden = false;
+
+    if (status.summary) {
+      const { summary } = status;
+      get('automation-summary-date').textContent = 'Recorded ' + timeLabel(summary.checkedAt);
+      get('automation-candidates').textContent = String(summary.totalCandidates);
+      get('automation-verification').textContent = String(summary.totalVerification);
+      get('automation-due-cases').textContent = String(summary.totalCases);
+      get('automation-new-candidates').textContent = summary.newCandidates + ' new';
+      get('automation-new-verification').textContent = summary.newVerification + ' new';
+      get('automation-new-cases').textContent = summary.newCases + ' new';
+      const coverage = get('automation-coverage');
+      coverage.replaceChildren();
+      for (const source of summary.sources) {
+        const row = make('li');
+        row.append(
+          make('strong', retentionSourceLabels[source.id]),
+          make('span', source.scanned + ' scanned · ' + source.candidates + ' due · ' + source.verification + ' need verification'),
+          make('span', source.status === 'available' ? 'Available' : source.status === 'partial' ? 'Partial' : 'Unavailable', 'badge ' + (source.status === 'available' ? 'good' : 'attention')),
+        );
+        coverage.append(row);
+      }
+      const warnings = get('automation-new-warnings');
+      warnings.textContent = summary.newWarnings + ' new source or register coverage warning' + (summary.newWarnings === 1 ? '.' : 's.');
+      warnings.hidden = summary.newWarnings === 0;
+      get('automation-register-notice').hidden = !summary.registerIncomplete;
+      summaryPanel.hidden = false;
+    }
+  }
+
+  async function refreshAutomation() {
+    const attempt = ++automationRequest;
+    automationBadge('Loading', 'neutral');
+    message('automation-status', 'Loading automatic check status…');
+    try {
+      const status = await request<AutomationResponse>('/automation');
+      if (attempt === automationRequest) renderAutomation(status);
+    } catch {
+      if (attempt !== automationRequest) return;
+      automationBadge('Status unavailable', 'attention');
+      get('automation-last-check').textContent = 'Unavailable';
+      get('automation-last-notification').textContent = 'Unavailable';
+      get('automation-summary').hidden = true;
+      get('automation-notification-status').hidden = true;
+      message('automation-status', 'Automatic check status could not load. The manual review queue remains available.', true);
+    }
+  }
+
+  function resetSampleConfirmation() {
+    get('sample-confirmation').hidden = true;
+    button('send-sample-notification').setAttribute('aria-expanded', 'false');
+  }
+
+  function renderSampleNotification(status: RetentionSampleStatus) {
+    sampleAvailable = status.available && status.state !== 'sending';
+    button('send-sample-notification').disabled = sampleBusy || !sampleAvailable;
+    const states = {
+      available: [sampleAvailable ? 'Ready to send a fictional sample notification.' : 'Sample sending is unavailable.', !sampleAvailable],
+      sending: ['A sample send has been claimed. Refresh to check its status.', true],
+      sent: ['Gmail accepted the sample notification. Check the DALAYON mailbox for the [TEST] message.', false],
+      failed: ['Sample notification failed. Check the configured Gmail sender.', true],
+      unknown: ['Sample delivery could not be confirmed. Check the DALAYON mailbox before trying again.', true],
+    } as const;
+    const [description, problem] = states[status.state];
+    const attempted = status.attemptedAt ? ' Last attempted ' + timeLabel(status.attemptedAt) + '.' : '';
+    const timing = status.nextAvailableAt ? ' Next available ' + timeLabel(status.nextAvailableAt) + '.' : '';
+    const available = sampleAvailable && status.state !== 'available' ? ' You may send another sample.' : '';
+    message('sample-notification-status', (status.message || description) + attempted + timing + available, problem || Boolean(status.message));
+    if (!sampleAvailable) resetSampleConfirmation();
+  }
+
+  async function refreshSampleNotification() {
+    const send = button('send-sample-notification');
+    if (!send || sampleBusy) return;
+    const attempt = ++sampleRequest;
+    sampleAvailable = false;
+    send.disabled = true;
+    resetSampleConfirmation();
+    message('sample-notification-status', 'Checking sample delivery status…');
+    try {
+      const status = await request<RetentionSampleStatus>('/automation/sample');
+      if (attempt === sampleRequest) renderSampleNotification(status);
+    } catch {
+      if (attempt === sampleRequest) message('sample-notification-status', 'Sample status is unavailable. Refresh data after confirming owner access.', true);
+    }
+  }
+
+  async function sendSampleNotification() {
+    if (sampleBusy || !sampleAvailable || get('sample-confirmation').hidden) return;
+    ++sampleRequest;
+    sampleBusy = true;
+    sampleAvailable = false;
+    const send = button('send-sample-notification');
+    send.disabled = true;
+    send.textContent = 'Sending sample…';
+    resetSampleConfirmation();
+    message('sample-notification-status', 'Sending the fictional sample reminder…');
+    try {
+      const result = await request<RetentionSampleStatus>('/automation/sample', {});
+      renderSampleNotification(result);
+    } catch {
+      // An interrupted request may still have been accepted by the Gmail sender.
+      // Refresh the isolated status before another attempt; sending never retries from this page.
+      message('sample-notification-status', 'Sample delivery could not be confirmed. Check the DALAYON mailbox and refresh data to check the recorded status.', true);
+    } finally {
+      sampleBusy = false;
+      send.textContent = 'Send sample notification';
+      send.disabled = !sampleAvailable;
+      if (sampleAvailable) send.focus();
+      else get('sample-notification-status').focus();
+    }
+  }
+
+  function availableAppSampleKinds() {
+    return appNotificationSampleKinds.filter(kind => {
+      const status = appSamples?.[kind];
+      return status?.available && status.state !== 'sending' && !unconfirmedAppSamples.has(kind);
+    });
+  }
+
+  function resetAppSampleConfirmation() {
+    get('app-sample-confirmation').hidden = true;
+    button('send-app-sample-notifications').setAttribute('aria-expanded', 'false');
+  }
+
+  function renderAppSampleNotifications() {
+    const send = button('send-app-sample-notifications');
+    const available = availableAppSampleKinds().length;
+    send.disabled = appSamplesBusy || available === 0;
+    for (const kind of appNotificationSampleKinds) {
+      const status = appSamples?.[kind];
+      const uncertain = unconfirmedAppSamples.has(kind);
+      const badge = get('app-sample-status-' + kind);
+      const detail = get('app-sample-detail-' + kind);
+      let label = 'Unavailable';
+      let tone = 'attention';
+      if (uncertain) label = 'Check mailbox';
+      else if (status?.state === 'available' && status.available) { label = 'Ready'; tone = 'neutral'; }
+      else if (status?.state === 'sending') { label = 'Sending…'; tone = 'neutral'; }
+      else if (status?.state === 'sent') { label = 'Sent'; tone = 'good'; }
+      else if (status?.state === 'failed') label = 'Failed';
+      else if (status?.state === 'unknown') label = 'Check mailbox';
+      badge.textContent = label;
+      badge.className = 'badge ' + tone;
+      const details = [status?.message, status?.attemptedAt ? 'Last attempt: ' + timeLabel(status.attemptedAt) : '',
+        !status?.available && status?.nextAvailableAt ? 'Next eligible: ' + timeLabel(status.nextAvailableAt) : ''].filter(Boolean);
+      detail.textContent = details.join(' • ');
+      detail.hidden = !details.length;
+    }
+    if (appSamplesBusy) return;
+    if (!available) resetAppSampleConfirmation();
+    const allSent = appNotificationSampleKinds.every(kind => appSamples?.[kind]?.state === 'sent' && !unconfirmedAppSamples.has(kind));
+    const uncertain = unconfirmedAppSamples.size > 0 || appNotificationSampleKinds.some(kind => appSamples?.[kind]?.state === 'unknown');
+    if (!appSamples || uncertain) {
+      message('app-sample-notification-status', 'Check the DALAYON mailbox and refresh data to confirm sample delivery.', true);
+    } else if (available) {
+      message('app-sample-notification-status', `${available} sample email${available === 1 ? ' is' : 's are'} available to send.`);
+    } else if (allSent) {
+      message('app-sample-notification-status', 'Gmail accepted all three samples. Open DALAYON Gmail to check their designs and buttons.');
+    } else {
+      message('app-sample-notification-status', 'No samples are currently available. Check each delivery status.', true);
+    }
+  }
+
+  async function refreshAppSampleNotifications() {
+    const send = button('send-app-sample-notifications');
+    if (!send || appSamplesBusy) return;
+    const attempt = ++appSampleRequest;
+    appSamples = undefined;
+    send.disabled = true;
+    resetAppSampleConfirmation();
+    message('app-sample-notification-status', 'Checking sample delivery status…');
+    for (const kind of appNotificationSampleKinds) {
+      const badge = get('app-sample-status-' + kind);
+      badge.textContent = 'Checking…';
+      badge.className = 'badge neutral';
+      get('app-sample-detail-' + kind).hidden = true;
+    }
+    try {
+      const result = await request<AppNotificationSamples>('/automation/app-samples');
+      if (attempt !== appSampleRequest) return;
+      appSamples = result.samples;
+      unconfirmedAppSamples.clear();
+    } catch {
+      if (attempt !== appSampleRequest) return;
+    }
+    renderAppSampleNotifications();
+  }
+
+  async function sendAppSampleNotifications() {
+    const kinds = availableAppSampleKinds();
+    if (appSamplesBusy || !kinds.length || get('app-sample-confirmation').hidden) return;
+    ++appSampleRequest;
+    appSamplesBusy = true;
+    const send = button('send-app-sample-notifications');
+    send.disabled = true;
+    send.textContent = 'Sending samples…';
+    resetAppSampleConfirmation();
+    message('app-sample-notification-status', 'Sending the fictional sample emails…');
+    try {
+      for (const kind of kinds) {
+        // Each sample has its own claim. Skip any that became unavailable during the batch.
+        if (!appSamples || !availableAppSampleKinds().includes(kind)) continue;
+        appSamples[kind] = { ...appSamples[kind], available: false, state: 'sending' };
+        renderAppSampleNotifications();
+        try {
+          const result = await request<AppNotificationSamples>('/automation/app-samples', { kind });
+          appSamples = result.samples;
+        } catch {
+          // A lost response may have accepted the send. Never retry it automatically.
+          unconfirmedAppSamples.add(kind);
+        }
+        renderAppSampleNotifications();
+      }
+    } finally {
+      appSamplesBusy = false;
+      send.textContent = 'Send app sample emails';
+      renderAppSampleNotifications();
+      get('app-sample-notification-status').focus();
+    }
   }
 
   function openCreate(candidate?: RetentionCandidate) {
@@ -389,8 +908,8 @@ const kinds = [
     createForm.hidden = false;
     createForm.reset();
     select('case-kind').value = candidate ? 'retention-review' : 'access';
+    select('case-kind').disabled = Boolean(candidate);
     input('case-reference').value = candidate ? candidateReference(candidate) : '';
-    input('case-reference').placeholder = recordMode === 'qa' || recordMode === 'fixture' ? 'QA-EXAMPLE-01' : 'Internal reference';
     input('case-received').value = dateToday();
     input('case-review-date').min = input('case-received').value;
     input('case-review-date').value = candidate ? dateToday() : '';
@@ -403,9 +922,46 @@ const kinds = [
   }
 
   function updateCreateLabel() {
-    const review = select('case-kind').value === 'retention-review';
+    const kind = select('case-kind');
+    const review = kind.value === 'retention-review';
+    const synthetic = recordMode === 'qa' || recordMode === 'fixture';
+    const reference = input('case-reference');
+    reference.readOnly = !review || kind.disabled;
+    reference.required = review;
+    reference.placeholder = review ? (synthetic ? 'QA-EXAMPLE-01' : 'Internal or provider reference') : 'Automatically generated on creation';
+    if (!review) reference.value = '';
+    const description = review
+      ? (kind.disabled ? 'The reference links to the selected retention record.' : 'Use an opaque internal request or provider reference.')
+      : 'A unique ' + (synthetic ? 'QA-PRIV' : 'PRIV') + ' reference is assigned automatically when you create the request.';
+    get('create-description').textContent = description + ' Keep personal details, messages and identity documents in the appropriate restricted system.';
     get('create-title').textContent = review ? 'New retention review' : 'New privacy request';
     button('create-privacy-case').textContent = review ? 'Create review' : 'Create request';
+  }
+
+  function renderCaseAttention() {
+    const record = records.find(item => item.id === selectedId);
+    const open = recordReady && record?.status === 'open';
+    let pendingCount = 0;
+    for (const task of editForm.querySelectorAll<HTMLElement>('.task[data-system]')) {
+      const status = select('task-status-' + task.dataset.system).value;
+      const missingEvidence = !textarea('task-evidence-' + task.dataset.system).value.trim();
+      const needsAttention = Boolean(open && (status === 'pending' || missingEvidence));
+      task.toggleAttribute('data-task-attention', needsAttention);
+      const badge = task.querySelector<HTMLElement>('.task-pending-badge')!;
+      badge.hidden = !needsAttention;
+      badge.textContent = status === 'pending' ? 'Pending review' : 'Evidence needed';
+      if (needsAttention) pendingCount++;
+    }
+    for (const id of ['edit-identity', 'edit-decision']) {
+      const field = select(id);
+      field.closest('label')?.toggleAttribute('data-field-attention', Boolean(open && field.value === 'pending'));
+    }
+    const rationale = textarea('edit-decision-note');
+    rationale.closest('label')?.toggleAttribute('data-field-attention', Boolean(open && select('edit-decision').value !== 'pending' && !rationale.value.trim()));
+    const count = get('case-pending-task-count');
+    count.hidden = !open;
+    count.textContent = pendingCount ? `${pendingCount} pending system check${pendingCount === 1 ? '' : 's'}` : 'No pending system checks';
+    count.className = 'badge ' + (pendingCount ? 'attention' : 'good');
   }
 
   function openRecord(id: string, skipPrompt = false, scroll = true) {
@@ -443,6 +999,7 @@ const kinds = [
     record.events.forEach(event => events.append(make('li', dateLabel(event.at) + ' · ' + event.action + ' · ' + event.actor)));
     get('case-actions').hidden = record.status === 'completed';
     message('edit-status', record.status === 'completed' ? 'This case has been completed.' : '');
+    renderCaseAttention();
     updateActions();
     renderRecords();
     if (scroll) editForm.scrollIntoView({ block: 'nearest' });
@@ -454,6 +1011,9 @@ const kinds = [
     if (dirty && !createForm.hidden) createForm.hidden = true;
     dirty = false;
     setBusy(true);
+    void refreshAutomation();
+    void refreshSampleNotification();
+    void refreshAppSampleNotifications();
     message('inventory-status', 'Checking retention sources…');
     message('register-status', 'Loading requests…');
     const [inventoryResult, registerResult] = await Promise.allSettled([
@@ -475,6 +1035,7 @@ const kinds = [
       records = result.records;
       recordMode = result.mode;
       recordReady = true;
+      registerNotice = result.notice;
       const notice = get('register-notice');
       notice.textContent = result.notice ?? '';
       notice.hidden = !result.notice;
@@ -486,6 +1047,10 @@ const kinds = [
       }
     } else {
       recordReady = false;
+      registerNotice = undefined;
+      get('register-notice').textContent = '';
+      get('register-notice').hidden = true;
+      renderCaseAttention();
       message('register-status', 'Register unavailable. ' + (registerResult.reason instanceof Error ? registerResult.reason.message : 'Refresh and try again.'), true);
     }
     modeLabel();
@@ -504,17 +1069,19 @@ const kinds = [
     event.preventDefault();
     if (!canWrite()) return;
     const kind = select('case-kind').value;
-    const reference = input('case-reference').value.trim();
-    if ((recordMode === 'qa' || recordMode === 'fixture') && !/^QA-[a-z\d._-]{1,96}$/i.test(reference)) {
-      message('create-status', 'Use a fictional QA- reference with letters, numbers, dots, underscores or hyphens.', true);
-      return;
-    }
-    if (kind === 'retention-review' && records.some(record => record.reference === reference && record.kind === kind && record.status === 'open')) {
-      message('create-status', 'An open retention review already exists for this reference. Open the existing case from the register.', true);
-      return;
+    const reference = kind === 'retention-review' ? input('case-reference').value.trim() : undefined;
+    if (reference !== undefined) {
+      if ((recordMode === 'qa' || recordMode === 'fixture') && !/^QA-[a-z\d._-]{1,96}$/i.test(reference)) {
+        message('create-status', 'Use a fictional QA- reference with letters, numbers, dots, underscores or hyphens.', true);
+        return;
+      }
+      if (records.some(record => record.reference === reference && record.kind === kind && record.status === 'open')) {
+        message('create-status', 'An open retention review already exists for this reference. Open the existing case from the register.', true);
+        return;
+      }
     }
     const id = createAttemptId ??= crypto.randomUUID();
-    const payload = { action: 'create', id, kind, reference, receivedOn: input('case-received').value, reviewOn: input('case-review-date').value };
+    const payload = { action: 'create', id, kind, ...(reference === undefined ? {} : { reference }), receivedOn: input('case-received').value, reviewOn: input('case-review-date').value };
     setBusy(true);
     message('create-status', 'Creating case…');
     try {
@@ -564,9 +1131,27 @@ const kinds = [
     }
   }
 
-  if (createForm && editForm) {
+  if (createForm && editForm && !followPendingSyntheticLink()) {
+    get('privacy-toggle-qa')?.addEventListener('click', event => {
+      if (busy || sampleBusy || appSamplesBusy || !safeToNavigate()) event.preventDefault();
+    });
     button('new-privacy-request').addEventListener('click', () => openCreate());
     button('privacy-refresh').addEventListener('click', () => void refresh());
+    button('attention-candidates').addEventListener('click', () => {
+      const first = get('retention-sources').querySelector<HTMLElement>('[data-review-attention="true"]');
+      jumpTo(first?.closest<HTMLElement>('.source-card') ?? get('retention-inventory'));
+    });
+    button('attention-open-cases').addEventListener('click', () => jumpToCases('open'));
+    button('attention-due-cases').addEventListener('click', () => jumpToCases('due'));
+    button('attention-hold-cases').addEventListener('click', () => jumpToCases('hold'));
+    button('attention-register-warning').addEventListener('click', () => jumpTo(get('privacy-register')));
+    for (const id of Object.keys(retentionSourceLabels) as RetentionSourceId[]) {
+      button('attention-source-' + id).addEventListener('click', () => jumpToSource(id));
+    }
+    select('privacy-record-filter').addEventListener('change', () => {
+      caseFilter = select('privacy-record-filter').value as CaseFilter;
+      renderRecords();
+    });
     button('cancel-create').addEventListener('click', () => { createForm.hidden = true; dirty = false; createAttemptId = undefined; });
     select('case-kind').addEventListener('change', updateCreateLabel);
     createForm.addEventListener('input', () => {
@@ -575,7 +1160,13 @@ const kinds = [
       input('case-review-date').min = input('case-received').value;
     });
     createForm.addEventListener('submit', event => void createRecord(event));
-    editForm.addEventListener('input', () => { dirty = true; });
+    editForm.addEventListener('input', event => {
+      dirty = true;
+      if (event.target instanceof HTMLTextAreaElement && (event.target.id.startsWith('task-evidence-') || event.target.id === 'edit-decision-note')) renderCaseAttention();
+    });
+    editForm.addEventListener('change', event => {
+      if (event.target instanceof HTMLSelectElement) renderCaseAttention();
+    });
     editForm.addEventListener('submit', event => { event.preventDefault(); void saveRecord(false); });
     button('complete-privacy-case').addEventListener('click', promptCompletion);
     button('confirm-privacy-completion').addEventListener('click', () => void saveRecord(true));
@@ -583,6 +1174,36 @@ const kinds = [
       resetCompletion();
       button('complete-privacy-case').focus();
     });
+    const sampleButton = button('send-sample-notification');
+    if (sampleButton) {
+      sampleButton.addEventListener('click', () => {
+        if (sampleBusy || !sampleAvailable) return;
+        get('sample-confirmation').hidden = false;
+        sampleButton.setAttribute('aria-expanded', 'true');
+        button('confirm-sample-notification').focus();
+      });
+      button('confirm-sample-notification').addEventListener('click', () => void sendSampleNotification());
+      button('cancel-sample-notification').addEventListener('click', () => {
+        resetSampleConfirmation();
+        sampleButton.focus();
+      });
+    }
+    const appSampleButton = button('send-app-sample-notifications');
+    if (appSampleButton) {
+      appSampleButton.addEventListener('click', () => {
+        const available = availableAppSampleKinds().length;
+        if (appSamplesBusy || !available) return;
+        get('app-sample-confirmation-title').textContent = `Send ${available} sample email${available === 1 ? '' : 's'} to DALAYON?`;
+        get('app-sample-confirmation').hidden = false;
+        appSampleButton.setAttribute('aria-expanded', 'true');
+        button('confirm-app-sample-notifications').focus();
+      });
+      button('confirm-app-sample-notifications').addEventListener('click', () => void sendAppSampleNotifications());
+      button('cancel-app-sample-notifications').addEventListener('click', () => {
+        resetAppSampleConfirmation();
+        appSampleButton.focus();
+      });
+    }
     void refresh();
   }
 </script>
@@ -622,9 +1243,32 @@ const kinds = [
   .stat, .card { border: 1px solid #dbe1e8; border-radius: 11px; background: #fff; }
   .stat { padding: 15px 17px; }
   .stat > span { display: block; font-variant-numeric: tabular-nums; color: #234d8c; font-size: 27px; line-height: 1.15; font-weight: 675; margin-bottom: 5px; }
-  .stat h2 { font-size: 14px; }
-  .stat p, .muted { font-size: 13px; }
+  .stat > strong { display: block; font-size: 14px; }
+  .stat > small { display: block; font-size: 13px; color: #4c5b70; }
+  .muted { font-size: 13px; }
   .card { margin-top: 19px; padding: 20px; }
+  .attention-panel { margin-top: 0; }
+  .attention-heading { align-items: center; }
+  .attention-hero { display: flex; align-items: center; gap: 13px; min-width: 0; }
+  .attention-hero h2 { font-size: 19px; }
+  .attention-total { min-width: 58px; padding: 8px 13px; border-radius: 10px; text-align: center; font-size: 29px; line-height: 1.2; font-variant-numeric: tabular-nums; background: #e8edf3; color: #244f8f; }
+  .attention-total.needs-review { background: #fff1d9; color: #794600; }
+  .attention-action { color: #16243b; text-align: start; border-color: #7b8ba3; transition: background-color .15s ease; }
+  .attention-action:hover { background: #edf4fc; border-color: #7b8ba3; }
+  .attention-action.needs-review { background: #fff8e7; border-color: #a66c20; }
+  .attention-action.needs-review:hover { background: #fff0d2; border-color: #a66c20; }
+  .stat.needs-review > span { color: #794600; }
+  .attention-routes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+  .source-route { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 8px; padding: 10px 12px; border: 1px solid #7b8ba3; border-radius: 8px; background: #fbfcfe; }
+  .source-route > strong { font-size: 13px; }
+  .source-route > span:not(.route-arrow) { grid-column: 1; grid-row: 2; font-size: 12px; color: #4c5b70; }
+  .source-route.needs-review > span:not(.route-arrow) { color: #794600; }
+  .route-arrow { grid-column: 2; grid-row: 1 / 3; color: #244f8f; font-size: 16px; font-weight: 700; }
+  .attention-warning { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 12px; padding: 9px 12px; border: 1px solid #dbb36e; background: #fff8e7; border-radius: 7px; }
+  .attention-warning p { color: #794600; font-size: 13px; font-weight: 600; }
+  .attention-note { margin-top: 10px; font-size: 12px; }
+  #retention-inventory:focus, #privacy-register:focus, .source-card:focus, .record-row:focus { outline: 2px solid #2c6cc0; outline-offset: 3px; }
+  #retention-inventory, #privacy-register, .source-card, .record-row { scroll-margin-top: 14px; }
   .section-heading { margin-bottom: 17px; }
   .section-heading p { margin-top: 4px; }
   .heading-actions { flex-shrink: 0; font-size: 13px; }
@@ -633,6 +1277,23 @@ const kinds = [
   .workflow strong { display: block; color: #244f8f; margin-bottom: 4px; }
   .workflow span { font-size: 13px; color: #4c5b70; display: block; }
   .contact { margin-top: 16px; padding-top: 12px; border-top: 1px solid #edf0f4; font-size: 13px; }
+  .automation-details, .automation-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .automation-details > div, .automation-counts > div { border: 1px solid #e1e6ec; border-radius: 7px; padding: 10px 12px; background: #fbfcfe; min-width: 0; }
+  .automation-details dt, .automation-counts dt { font-size: 12px; font-weight: 600; color: #4c5b70; margin-bottom: 3px; }
+  .automation-details dd { font-size: 13px; color: #213b64; font-weight: 600; overflow-wrap: anywhere; }
+  .automation-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 9px 0; }
+  .automation-counts dd { font-size: 21px; line-height: 1.2; color: #234d8c; font-weight: 675; font-variant-numeric: tabular-nums; }
+  .automation-counts .automation-new { margin-top: 3px; font-size: 12px; color: #4c5b70; font-weight: 600; }
+  .automation-coverage { padding: 0; list-style: none; }
+  .automation-coverage li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto; gap: 10px; align-items: center; border-top: 1px solid #e9edf2; padding: 9px 0; font-size: 13px; color: #4c5b70; }
+  .sample-notification { margin-top: 16px; padding: 13px; border: 1px solid #cad8ea; border-radius: 8px; background: #f9fbfe; }
+  .sample-notification .section-heading { margin-bottom: 8px; }
+  .sample-notification .section-heading > div { min-width: 0; }
+  .sample-notification .completion-confirmation { margin-top: 12px; }
+  .sample-notification .status-line { margin-bottom: 0; }
+  .app-sample-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none; padding: 0; gap: 8px; }
+  .app-sample-list li { display: grid; align-content: start; gap: 5px; padding: 10px; min-width: 0; border: 1px solid #dbe1e8; border-radius: 7px; background: white; }
+  .app-sample-list .muted { overflow-wrap: anywhere; }
   .rules > div { display: grid; grid-template-columns: minmax(180px, .7fr) minmax(0, 1.5fr); gap: 10px; padding: 10px 0; border-top: 1px solid #e9edf2; }
   .rules dt { font-weight: 600; }
   .rules dd { display: grid; grid-template-columns: minmax(90px, .4fr) minmax(0, 1fr); gap: 12px; color: #4c5b70; font-size: 13px; }
@@ -642,6 +1303,7 @@ const kinds = [
   .problem { color: #a43138; font-weight: 600; }
   .source-grid { display: grid; gap: 11px; }
   .source-card { background: #fbfcfe; border: 1px solid #e1e6ec; border-radius: 8px; padding: 15px; }
+  .source-card[data-source-attention] { border-color: #dbb36e; border-inline-start: 4px solid #be8730; }
   .source-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
   .source-card > p { margin-top: 5px; }
   .source-card > a { display: inline-block; font-size: 13px; margin-top: 7px; }
@@ -653,10 +1315,16 @@ const kinds = [
   .candidate-list { padding: 0; list-style: none; margin-top: 11px; }
   .candidate { border-top: 1px solid #e1e6ec; padding: 10px 0 2px; display: flex; gap: 12px; justify-content: space-between; align-items: center; }
   .candidate + .candidate { margin-top: 8px; }
+  .candidate[data-review-attention="true"] { border: 1px solid #e4c98f; border-radius: 7px; padding: 10px; background: #fffaf0; }
   .candidate-info { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
   .candidate-info > span, .candidate-info > p { font-size: 12px; }
   .record-list { display: grid; gap: 7px; }
+  .register-filter { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 8px 15px; margin: 10px 0 12px; }
+  .register-filter label { min-width: min(100%, 185px); }
+  .register-filter p { margin-bottom: 7px; }
   .record-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid #e1e6ec; border-radius: 8px; padding: 10px 13px; }
+  .record-row[data-case-attention] { border-inline-start: 4px solid #dbb36e; background: #fffaf0; }
+  .record-row[data-case-attention="hold"], .record-row[data-case-due="true"] { border-color: #dbb36e; background: #fff8e7; }
   .record-info { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
   .record-info > span { font-size: 13px; }
   .record-row [aria-current]:not(:disabled) { border-color: #244f8f; background: #edf4fd; }
@@ -668,10 +1336,17 @@ const kinds = [
   input, textarea, select { border: 1px solid #7b8ba3; border-radius: 6px; padding: 8px 9px; min-height: 37px; width: 100%; min-width: 0; background: white; color: #16243b; }
   textarea { resize: vertical; min-height: 58px; }
   input::placeholder, textarea::placeholder { color: #526176; opacity: 1; }
+  input[readonly] { background: #eef2f7; color: #43516a; }
   input:disabled, textarea:disabled, select:disabled { cursor: not-allowed; opacity: 1; background: #eef2f7; color: #43516a; border-color: #7b8ba3; }
   .full-width { grid-column: 1 / -1; }
+  .form-grid label[data-field-attention] { color: #794600; }
+  .form-grid label[data-field-attention] > :is(select, textarea):not(:disabled) { background: #fff8e7; border-color: #a66c20; }
+  .system-verification-heading { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin: 21px 0 4px; }
+  .system-verification-heading h4 { margin: 0; }
   .task-list { display: grid; margin-top: 9px; gap: 8px; }
   .task { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, .7fr) minmax(0, 1fr); gap: 13px; border: 1px solid #e0e7ef; border-radius: 7px; background: white; padding: 12px; }
+  .task[data-task-attention] { border-color: #dbb36e; border-inline-start: 4px solid #be8730; background: #fffaf0; }
+  .task-heading { display: flex; flex-wrap: wrap; gap: 5px 8px; align-items: center; }
   .task-info p { font-size: 12px; margin: 4px 0; }
   .task-info a { font-size: 12px; }
   .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 17px; }
@@ -687,6 +1362,8 @@ const kinds = [
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
   @media (max-width: 800px) {
     .summary-grid, .workflow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .attention-routes { grid-template-columns: 1fr; }
+    .automation-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .task { grid-template-columns: 1fr 1fr; }
     .task-info { grid-column: 1 / -1; }
     .heading-actions { flex-shrink: 1; }
@@ -696,7 +1373,11 @@ const kinds = [
     .page-heading, .section-heading, .mode-notice { display: grid; gap: 10px; }
     .page-heading .button, .section-heading .button, .mode-notice .button { justify-self: start; }
     .card, .stat, .mode-notice { padding: 13px; }
+    .app-sample-list { grid-template-columns: 1fr; }
     .workflow { gap: 11px; }
+    .automation-details, .automation-counts { grid-template-columns: 1fr; gap: 8px; }
+    .automation-coverage li { grid-template-columns: 1fr auto; }
+    .automation-coverage li > span:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
     .rules > div, .rules dd { grid-template-columns: 1fr; gap: 3px; }
     .record-row, .candidate { flex-wrap: wrap; justify-content: flex-start; }
     .record-info, .candidate-info { flex-basis: 100%; }

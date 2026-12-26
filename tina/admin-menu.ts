@@ -6,7 +6,7 @@ import { navigateEditorPage } from './editor-pages';
 import { protectEditorNavigation } from './editor-navigation';
 import { installMediaAccessibility } from './media-accessibility';
 import { installCollectionListStyles } from './collection-list-styles';
-import { activeEditorApp, activeEditorTool, editorApps, editorTools, gmailEditorApp, gmailUnreadMessage, klaviyoEditorApp, klaviyoNewSubscribersMessage, policiesEditor, privacyRetentionEditor, systemUpdatesEditor } from '../src/lib/editor-pages';
+import { activeEditorApp, activeEditorTool, editorApps, editorTools, gmailEditorApp, gmailUnreadMessage, klaviyoEditorApp, klaviyoNewSubscribersMessage, policiesEditor, privacyRetentionEditor, privacyRetentionEditorRoute, privacyReviewAttentionMessage, systemUpdateAttentionMessage, systemUpdatesEditor } from '../src/lib/editor-pages';
 import { cloudPreviewReady, renewCloudPreviewSession } from './cloud-preview';
 import type { TinaCMS } from 'tinacms';
 
@@ -29,14 +29,16 @@ const groupLinks = [...new Set([...menuGroups.map(({ firstCollection }) => first
 let menuObserver: MutationObserver | undefined;
 let menuEvents: AbortController | undefined;
 type AppCounter = {
-  app: typeof editorApps[number];
+  app: typeof editorTools[number];
   attribute: string;
   endpoint: string;
   message: string;
   field: string;
-  count: number;
+  count: number | null;
   description: (count: number) => string;
   liveView?: string;
+  interval?: number;
+  review?: { incomplete: boolean; computedAt: number };
 };
 const appCounters: AppCounter[] = [
   {
@@ -46,6 +48,16 @@ const appCounters: AppCounter[] = [
   {
     app: klaviyoEditorApp, attribute: 'data-dalayon-klaviyo-count', endpoint: '/new-subscribers', message: klaviyoNewSubscribersMessage,
     field: 'newSubscribers', count: 0, description: (count) => `${count} new subscriber${count === 1 ? '' : 's'}`,
+  },
+  {
+    app: privacyRetentionEditor, attribute: 'data-dalayon-privacy-count', endpoint: '/review-attention', message: privacyReviewAttentionMessage,
+    field: 'count', count: null, description: (count) => `${count} ${count === 1 ? 'item needs' : 'items need'} review`,
+    liveView: '[data-privacy-review-attention]', interval: 5 * 60_000, review: { incomplete: false, computedAt: 0 },
+  },
+  {
+    app: systemUpdatesEditor, attribute: 'data-dalayon-system-update-count', endpoint: '/attention', message: systemUpdateAttentionMessage,
+    field: 'count', count: null, description: (count) => `${count} ${count === 1 ? 'update item needs' : 'update items need'} review`,
+    liveView: '[data-system-update-attention]', interval: 5 * 60_000, review: { incomplete: false, computedAt: 0 },
   },
 ];
 const searchableCollections = new Set(['sitePage', 'project', 'blog']);
@@ -132,6 +144,12 @@ function toolLink({ id, label, url }: typeof editorTools[number]) {
       marginInlineStart: 'auto', paddingInline: '0.45rem', borderRadius: '1rem',
       background: '#e1edfd', color: '#244f8f', fontSize: '0.75rem', fontVariantNumeric: 'tabular-nums',
     });
+    if (counter.review) {
+      Object.assign(badge.style, {
+        background: '#ffe7ba', color: '#713b08', fontWeight: '700', flexShrink: '0',
+        minWidth: '20px', textAlign: 'center',
+      });
+    }
     link.append(badge);
     updateAppCounter(counter, link, badge);
   }
@@ -139,61 +157,162 @@ function toolLink({ id, label, url }: typeof editorTools[number]) {
 }
 
 function updateAppCounter(counter: AppCounter, link: HTMLElement, badge: HTMLElement) {
-  badge.hidden = counter.count === 0;
-  badge.textContent = String(counter.count);
-  if (counter.count) link.setAttribute('aria-label', `${counter.app.label}, ${counter.description(counter.count)}`);
-  else link.removeAttribute('aria-label');
+  const count = counter.count ?? 0;
+  const incomplete = counter.review?.incomplete ?? false;
+  const visible = count > 0 || incomplete;
+  badge.hidden = !visible;
+  badge.textContent = count > 0 ? String(count) + (incomplete ? '+' : '') : incomplete ? '!' : '0';
+  if (counter.review) link.toggleAttribute('data-dalayon-review-attention', visible);
+  if (count > 0) {
+    const description = counter.description(count) + (incomplete ? ', review data incomplete' : '');
+    link.setAttribute('aria-label', `${counter.app.label}, ${description}`);
+  } else if (incomplete) {
+    link.setAttribute('aria-label', `${counter.app.label}, review count unavailable`);
+  } else link.removeAttribute('aria-label');
+  if (counter.review) {
+    if (visible) link.title = link.getAttribute('aria-label') ?? counter.app.label;
+    else link.removeAttribute('title');
+  }
 }
 
-function watchAppCounter(counter: AppCounter, root: HTMLElement, signal: AbortSignal) {
+function watchAppCounter(counter: AppCounter, root: HTMLElement, signal: AbortSignal, localMode = false) {
   let fetching = false;
   let version = 0;
+  let reviewRequest: AbortController | undefined;
+  let reviewSuspended = false;
+  let resumeReviewAfterRequest = false;
+  const privacyCounter = counter.app.id === privacyRetentionEditor.id;
   const frame = () => document.querySelector<HTMLIFrameElement>('#tina-iframe');
-  const show = (count: unknown) => {
-    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) return;
+  const active = () => (counter.review ? activeEditorTool(location.hash) : activeEditorApp(location.hash))?.id === counter.app.id;
+  const validCount = (count: unknown): count is number => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0;
+  const show = (count: number | null, incomplete = false) => {
     counter.count = count;
+    if (counter.review) counter.review.incomplete = incomplete;
     for (const badge of root.querySelectorAll<HTMLElement>(`[${counter.attribute}]`)) {
       if (badge.parentElement) updateAppCounter(counter, badge.parentElement, badge);
     }
   };
+  const syntheticReview = () => {
+    if (!privacyCounter) return false;
+    // Tina can mount a managed pathname before restoring the requested synthetic query.
+    // The outer deep link and the pending transition both forbid managed sidebar reads.
+    if (root.hasAttribute('data-dalayon-retention-qa-pending') ||
+      (active() && new URLSearchParams(location.hash.split('?')[1]).get('qa') === '1')) return true;
+    const document = frame()?.contentDocument;
+    const url = document && new URL(document.URL);
+    return Boolean(url && url.origin === location.origin && url.pathname.replace(/\/$/, '') === privacyRetentionEditorRoute && url.searchParams.get('qa') === '1');
+  };
+  const reviewFrame = () => {
+    const document = frame()?.contentDocument;
+    if (!document || syntheticReview()) return false;
+    const url = new URL(document.URL);
+    return url.origin === location.origin && url.pathname.replace(/\/$/, '') === counter.app.url;
+  };
+  const showResult = (result: Record<string, unknown> | undefined) => {
+    const count = result?.[counter.field];
+    if (!counter.review) {
+      if (validCount(count)) show(count);
+      return;
+    }
+    const mode = result?.mode;
+    if (privacyCounter && !(localMode ? mode === 'fixture' : mode === 'hosted' || mode === 'isolated')) return;
+    if (!(validCount(count) || count === null) || typeof result?.incomplete !== 'boolean') return;
+    const computedAt = typeof result.computedAt === 'string' ? Date.parse(result.computedAt) : Date.now();
+    // An inventory cached before a managed review was created or completed cannot replace its fresh dashboard count.
+    if (!Number.isFinite(computedAt) || computedAt < counter.review.computedAt) return;
+    counter.review.computedAt = computedAt;
+    show(count, result.incomplete || count === null);
+  };
+
+  if (counter.review) {
+    counter.review.computedAt = 0;
+    show(null);
+    reviewSuspended = syntheticReview();
+  }
+
+  function suspendReview() {
+    if (reviewSuspended) return;
+    reviewSuspended = true;
+    version++;
+    reviewRequest?.abort();
+  }
 
   async function refresh() {
+    if (syntheticReview()) {
+      suspendReview();
+      return;
+    }
     if (fetching || document.hidden || signal.aborted) return;
-    if (counter.liveView && activeEditorApp(location.hash)?.id === counter.app.id &&
-      frame()?.contentDocument?.querySelector(counter.liveView)) return;
+    if (counter.liveView && active() && (!counter.review || reviewFrame())) {
+      const view = frame()?.contentDocument?.querySelector(counter.liveView);
+      const timestampAttr = privacyCounter ? 'data-privacy-review-attention' : 'data-system-update-attention';
+      if (view && (!counter.review || Date.now() - Date.parse(view.getAttribute(timestampAttr) ?? '') < (counter.interval ?? 0))) return;
+    }
     const requestedVersion = version;
+    reviewRequest = counter.review ? new AbortController() : undefined;
+    const requestSignal = reviewRequest ? AbortSignal.any([signal, reviewRequest.signal]) : signal;
     fetching = true;
     try {
-      const getCount = () => fetch(counter.app.url + counter.endpoint, { cache: 'no-store', signal });
+      const getCount = () => fetch(counter.app.url + counter.endpoint, { cache: 'no-store', signal: requestSignal });
       let response = await getCount();
-      if (response.status === 401 && !signal.aborted) {
+      if (response.status === 401 && !localMode && !requestSignal.aborted && !syntheticReview()) {
         const session = await renewCloudPreviewSession();
-        if (session === 'unavailable' || signal.aborted) return;
+        if (session === 'unavailable' || requestSignal.aborted || syntheticReview()) {
+          if (counter.review && !requestSignal.aborted && !syntheticReview() && requestedVersion === version) show(null, true);
+          return;
+        }
         if (session === 'ready') response = await getCount();
       }
+      if (requestSignal.aborted || syntheticReview()) return;
       if (response.ok) {
         const result = await response.json();
-        if (requestedVersion === version) show(result[counter.field]);
+        if (requestedVersion === version && !requestSignal.aborted && !syntheticReview()) showResult(result);
       } else if (requestedVersion === version && [401, 403].includes(response.status)) {
+        if (counter.review) counter.review.computedAt = 0;
         show(0);
+      } else if (counter.review && requestedVersion === version && !requestSignal.aborted) {
+        show(null, true);
       }
     } catch {
-      // Preserve the most recent count during a connection failure.
+      // Inquiries and Klaviyo retain their last count; privacy coverage must be explicit when unavailable.
+      if (counter.review && requestedVersion === version && !requestSignal.aborted && !syntheticReview()) show(null, true);
     } finally {
       fetching = false;
+      reviewRequest = undefined;
+      if (resumeReviewAfterRequest) {
+        resumeReviewAfterRequest = false;
+        void refresh();
+      }
     }
+  }
+
+  if (privacyCounter) {
+    const reviewModeChanged = () => {
+      if (syntheticReview()) {
+        suspendReview();
+        return;
+      }
+      if (!reviewSuspended) return;
+      reviewSuspended = false;
+      if (fetching) resumeReviewAfterRequest = true;
+      else void refresh();
+    };
+    window.addEventListener('hashchange', reviewModeChanged, { signal });
+    root.addEventListener('load', (event) => {
+      if (event.target instanceof HTMLIFrameElement && event.target.id === 'tina-iframe') reviewModeChanged();
+    }, { capture: true, signal });
   }
 
   window.addEventListener('message', (event) => {
     if (event.origin !== location.origin || event.source !== frame()?.contentWindow ||
-      activeEditorApp(location.hash)?.id !== counter.app.id || event.data?.type !== counter.message) return;
+      !active() || event.data?.type !== counter.message || (counter.review && (!reviewFrame() || privacyCounter && event.data.mode === 'qa'))) return;
     version++;
-    show(event.data[counter.field]);
+    showResult(event.data);
   }, { signal });
   window.addEventListener(cloudPreviewReady, refresh, { signal });
   window.addEventListener('online', refresh, { signal });
   document.addEventListener('visibilitychange', refresh, { signal });
-  const timer = window.setInterval(refresh, 30_000);
+  const timer = window.setInterval(refresh, counter.interval ?? 30_000);
   signal.addEventListener('abort', () => window.clearInterval(timer), { once: true });
   void refresh();
 }
@@ -275,6 +394,51 @@ function groupMenus(root: HTMLElement) {
   updateCollectionRoute(root);
 }
 
+function preservePrivacyTestLink(root: HTMLElement, signal: AbortSignal) {
+  const managedHash = '#/~' + privacyRetentionEditorRoute;
+  const qaHash = managedHash + '?qa=1';
+  const pendingAttribute = 'data-dalayon-retention-qa-pending';
+  let lastHash = '';
+  let pending = false;
+
+  function sync() {
+    const hash = window.location.hash;
+    if (lastHash !== hash) {
+      lastHash = hash;
+      if (hash === qaHash) pending = true;
+      else if (hash !== managedHash) pending = false;
+    }
+    root.toggleAttribute(pendingAttribute, pending);
+    if (!pending) return;
+
+    const frame = root.querySelector<HTMLIFrameElement>('#tina-iframe');
+    if (!frame) return;
+    const url = new URL(frame.src, location.origin);
+    if (url.origin !== location.origin || url.pathname !== privacyRetentionEditorRoute) return;
+    const loadedUrl = frame.contentDocument && new URL(frame.contentDocument.URL);
+    if (frame.contentDocument?.readyState === 'complete' && loadedUrl &&
+      loadedUrl.pathname === privacyRetentionEditorRoute && loadedUrl.searchParams.get('qa') === '1') {
+      pending = false;
+      root.removeAttribute(pendingAttribute);
+      return;
+    }
+    // Tina's preview pathname omits URL queries on first navigation.
+    if (url.searchParams.get('qa') !== '1') frame.src = privacyRetentionEditorRoute + '?qa=1';
+  }
+
+  const observer = new MutationObserver(sync);
+  observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+  window.addEventListener('hashchange', sync, { signal });
+  root.addEventListener('load', (event) => {
+    if (event.target instanceof HTMLIFrameElement && event.target.id === 'tina-iframe') sync();
+  }, { capture: true, signal });
+  signal.addEventListener('abort', () => {
+    observer.disconnect();
+    root.removeAttribute(pendingAttribute);
+  }, { once: true });
+  sync();
+}
+
 export function organizeAdminMenu(cms: TinaCMS) {
   if (typeof document === 'undefined') return;
   const root = document.getElementById('root');
@@ -286,6 +450,7 @@ export function organizeAdminMenu(cms: TinaCMS) {
   installAdminMenuLayoutStyles();
   menuEvents?.abort();
   menuEvents = new AbortController();
+  preservePrivacyTestLink(root, menuEvents.signal);
   const updateCollectionList = createCollectionListUpdater(root, cms, menuEvents.signal);
   const syncLocation = protectEditorNavigation(root, cms, menuEvents.signal);
   const updateMedia = installMediaAccessibility(root, menuEvents.signal);
@@ -337,8 +502,11 @@ export function organizeAdminMenu(cms: TinaCMS) {
   menuObserver.observe(root, { childList: true, subtree: true });
   clearSettledToolForms();
   groupMenus(root);
-  if (cms.api.tina && !cms.api.tina.isLocalMode) {
-    for (const counter of appCounters) watchAppCounter(counter, root, menuEvents.signal);
+  if (cms.api.tina) {
+    const localMode = cms.api.tina.isLocalMode;
+    for (const counter of appCounters) {
+      if (!localMode || counter.review) watchAppCounter(counter, root, menuEvents.signal, localMode);
+    }
   }
   updateCollectionList();
 }

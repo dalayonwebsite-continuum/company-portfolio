@@ -7,18 +7,18 @@
   },
   "sections": [
     {
-      "_template": "hero",
       "eyebrow": "Legal / Privacy\n",
       "heading": "Privacy Policy\n",
       "body": "This notice explains how DALAYON handles personal information when you visit the website, get in touch, book a discovery call or subscribe to our updates.\n",
+      "supportingText": "Draft for approval. The effective date needs to be confirmed before publication.\n",
       "layout": {
+        "frame": "inset",
+        "alignment": "left",
         "sectionWidth": "wide",
         "headingSize": "large",
         "mobileHeadingSize": "medium",
         "topSpacing": "default",
         "bottomSpacing": "default",
-        "frame": "inset",
-        "alignment": "left",
         "marginTop": 80,
         "mobileMarginTop": 40
       },
@@ -26,24 +26,23 @@
         "background": "brand",
         "text": "onBrand"
       },
-      "supportingText": "Draft for approval. The effective date needs to be confirmed before publication.\n"
+      "_template": "hero"
     },
     {
-      "_template": "jumplinks",
       "layout": {
         "sectionWidth": "wide"
-      }
+      },
+      "_template": "jumplinks"
     },
     {
-      "_template": "text",
       "blocks": [
         {
-          "_template": "heading",
-          "heading": "1. Who we are and what this notice covers\n"
+          "heading": "1. Who we are and what this notice covers\n",
+          "_template": "heading"
         },
         {
-          "_template": "text",
-          "text": "DALAYON is the public-facing name of Dalayon Continuum OPC, a Philippines-based business providing Shopify development, storefront optimization and ongoing technical support to Philippine and international business clients. This notice explains how we handle personal information when you visit our website, make an enquiry, request a discovery call or subscribe to our newsletter.\n\nClient projects are governed by separate service agreements. If we handle shopper or other client-store information on a merchant's behalf, our respective responsibilities depend on that agreement and its data processing arrangements. Shoppers should refer to the merchant's privacy notice.\n\n**Owner review required:** Confirm the official business address and the data processing arrangements for client-store information.\n"
+          "text": "DALAYON is the public-facing name of Dalayon Continuum OPC, a Philippines-based business providing Shopify development, storefront optimization and ongoing technical support to Philippine and international business clients. This notice explains how we handle personal information when you visit our website, make an enquiry, request a discovery call or subscribe to our newsletter.\n\nClient projects are governed by separate service agreements. If we handle shopper or other client-store information on a merchant's behalf, our respective responsibilities depend on that agreement and its data processing arrangements. Shoppers should refer to the merchant's privacy notice.\n\n**Owner review required:** Confirm the official business address and the data processing arrangements for client-store information.\n",
+          "_template": "text"
         }
       ],
       "layout": {
@@ -55,21 +54,25 @@
         "textSize": "small",
         "contentGap": "regular",
         "topSpacing": "custom",
-        "bottomSpacing": "custom",
         "topSpacingPixels": 24,
+        "bottomSpacing": "custom",
         "bottomSpacingPixels": 24
-      }
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     },
     {
-      "_template": "text",
       "blocks": [
         {
-          "_template": "heading",
-          "heading": "2. Personal information we collect\n"
+          "heading": "1. Personal information we collect\n",
+          "_template": "heading"
         },
         {
-          "_template": "text",
-          "text": "Our website collects:\n\n- **Contact enquiries:** Your name, work email, Shopify store URL and message, with an optional phone number. General enquiry forms may have fewer required fields.\n- **Discovery calls:** Contact details, the selected time and time zone, and other booking information you provide through Cal.com.\n- **Newsletter:** Your email address, confirmation and subscription preferences.\n- **Correspondence:** Information and attachments you choose to share with us.\n\nHosting and service providers may also process technical information such as IP addresses, browser information and access logs. Use an agreed secure channel for passwords, credentials and sensitive information.\n\n**Owner review required:** Confirm any additional collection, booking fields or optional provider tracking.\n"
+          "text": "Our website collects:\n\n* **Contact enquiries:** Your name, work email, Shopify store URL and message, with an optional phone number. General enquiry forms may have fewer required fields.\n* **Discovery calls:** Contact details, the selected time and time zone, and other booking information you provide through Cal.com.\n* **Newsletter:** Your email address, confirmation and subscription preferences.\n* **Correspondence:** Information and attachments you choose to share with us.\n\nHosting and service providers may also process technical information such as IP addresses, browser information and access logs. Use an agreed secure channel for passwords, credentials and sensitive information.\n\n**Owner review required:** Confirm any additional collection, booking fields or optional provider tracking.\n",
+          "_template": "text"
         }
       ],
       "layout": {
@@ -81,21 +84,25 @@
         "textSize": "small",
         "contentGap": "regular",
         "topSpacing": "custom",
-        "bottomSpacing": "custom",
         "topSpacingPixels": 24,
+        "bottomSpacing": "custom",
         "bottomSpacingPixels": 24
-      }
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     },
     {
-      "_template": "text",
       "blocks": [
         {
-          "_template": "heading",
-          "heading": "3. How and why information is used\n"
+          "heading": "1. How and why information is used\n",
+          "_template": "heading"
         },
         {
-          "_template": "text",
-          "text": "We use personal information to operate and protect our website, respond to enquiries, arrange meetings, assess or deliver requested services, manage newsletter preferences and maintain relevant records.\n\nUnder the Philippine [Data Privacy Act of 2012](https://privacy.gov.ph/data-privacy-act/), the applicable grounds may include consent, requested steps before an agreement, performance of an agreement, compliance with law and properly assessed legitimate interests. Newsletter marketing is based on consent and email confirmation.\n\n**Owner review required:** Confirm the lawful ground for each activity, including assessments needed for legitimate interests.\n"
+          "text": "We use personal information to operate and protect our website, respond to enquiries, arrange meetings, assess or deliver requested services, manage newsletter preferences and maintain relevant records.\n\nUnder the Philippine [Data Privacy Act of 2012](https://privacy.gov.ph/data-privacy-act/), the applicable grounds may include consent, requested steps before an agreement, performance of an agreement, compliance with law and properly assessed legitimate interests. Newsletter marketing is based on consent and email confirmation.\n\n**Owner review required:** Confirm the lawful ground for each activity, including assessments needed for legitimate interests.\n",
+          "_template": "text"
         }
       ],
       "layout": {
@@ -107,21 +114,25 @@
         "textSize": "small",
         "contentGap": "regular",
         "topSpacing": "custom",
-        "bottomSpacing": "custom",
         "topSpacingPixels": 24,
+        "bottomSpacing": "custom",
         "bottomSpacingPixels": 24
-      }
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     },
     {
-      "_template": "text",
       "blocks": [
         {
-          "_template": "heading",
-          "heading": "4. Project enquiries and meeting requests\n"
+          "heading": "1. Project enquiries and meeting requests\n",
+          "_template": "heading"
         },
         {
-          "_template": "text",
-          "text": "Website enquiries are received through Netlify Forms, reviewed in restricted administration tools and followed up through the DALAYON business email account. Related correspondence and administrative records may be stored in those systems.\n\nCal.com provides the discovery-call calendar. Meeting requests are reviewed before confirmation, and approved appointments may include a Google Meet invitation. We use booking information to arrange and manage the requested meeting. An enquiry or booking does not automatically subscribe you to the newsletter.\n"
+          "text": "Website enquiries are received through Netlify Forms, reviewed in restricted administration tools and followed up through the DALAYON business email account. Related correspondence and administrative records may be stored in those systems.\n\nCal.com provides the discovery-call calendar. Meeting requests are reviewed before confirmation, and approved appointments may include a Google Meet invitation. We use booking information to arrange and manage the requested meeting. An enquiry or booking does not automatically subscribe you to the newsletter.\n",
+          "_template": "text"
         }
       ],
       "layout": {
@@ -133,21 +144,25 @@
         "textSize": "small",
         "contentGap": "regular",
         "topSpacing": "custom",
-        "bottomSpacing": "custom",
         "topSpacingPixels": 24,
+        "bottomSpacing": "custom",
         "bottomSpacingPixels": 24
-      }
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     },
     {
-      "_template": "text",
       "blocks": [
         {
-          "_template": "heading",
-          "heading": "5. Newsletter and marketing preferences\n"
+          "heading": "1. Newsletter and marketing preferences\n",
+          "_template": "heading"
         },
         {
-          "_template": "text",
-          "text": "Newsletter signups are handled through Netlify and Klaviyo using double opt-in. We use your email address and related subscription information to deliver requested updates, manage confirmations, avoid duplicate requests and respect marketing preferences.\n\nKlaviyo is configured to measure email opens and link clicks. This information may include whether and when a message was opened or a link was clicked. The account also has an email-to-website activity tracking setting enabled, which requires a website analytics integration. No Klaviyo Analytics snippet is present in the current website code.\n\nYou can withdraw your newsletter consent through the applicable unsubscribe process or by contacting DALAYON. Our retention policy provides for retaining the minimum suppression information necessary to honor opt-outs.\n\n**Owner review required:** Confirm the launch sender and unsubscribe process. Verify the tracking disclosures, any externally added analytics integration, and applicable consent controls or international requirements.\n"
+          "text": "Newsletter signups are handled through Netlify and Klaviyo using double opt-in. We use your email address and related subscription information to deliver requested updates, manage confirmations, avoid duplicate requests and respect marketing preferences.\n\nKlaviyo is configured to measure email opens and link clicks. This information may include whether and when a message was opened or a link was clicked. The account also has an email-to-website activity tracking setting enabled, which requires a website analytics integration. No Klaviyo Analytics snippet is present in the current website code.\n\nYou can withdraw your newsletter consent through the applicable unsubscribe process or by contacting DALAYON. Our retention policy provides for retaining the minimum suppression information necessary to honor opt-outs.\n\n**Owner review required:** Confirm the launch sender and unsubscribe process. Verify the tracking disclosures, any externally added analytics integration, and applicable consent controls or international requirements.\n",
+          "_template": "text"
         }
       ],
       "layout": {
@@ -159,21 +174,25 @@
         "textSize": "small",
         "contentGap": "regular",
         "topSpacing": "custom",
-        "bottomSpacing": "custom",
         "topSpacingPixels": 24,
+        "bottomSpacing": "custom",
         "bottomSpacingPixels": 24
-      }
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     },
     {
-      "_template": "text",
       "blocks": [
         {
-          "_template": "heading",
-          "heading": "6. Service providers and sharing\n"
+          "heading": "1. Service providers and sharing\n",
+          "_template": "heading"
         },
         {
-          "_template": "text",
-          "text": "We use service providers to operate the website and communicate with you:\n\n- **Netlify:** Website hosting, forms, functions and related storage.\n- **Google:** Business email, scheduling communications and meetings.\n- **Cal.com:** Discovery-call scheduling and management.\n- **Klaviyo:** Newsletter confirmations, delivery and subscription preferences.\n\nInformation is available to authorized team members and providers as needed for their work. Relevant information may also be shared where lawfully required. We work with international business clients, and some providers may process data outside the Philippines. DALAYON remains accountable for information under its control, including when providers handle it on our behalf.\n\n**Owner review required:** Confirm provider agreements, processing locations, transfer safeguards and additional recipients.\n"
+          "text": "We use service providers to operate the website and communicate with you:\n\n* **Netlify:** Website hosting, forms, functions and related storage.\n* **Google:** Business email, scheduling communications and meetings.\n* **Cal.com:** Discovery-call scheduling and management.\n* **Klaviyo:** Newsletter confirmations, delivery and subscription preferences.\n\nInformation is available to authorized team members and providers as needed for their work. Relevant information may also be shared where lawfully required. We work with international business clients, and some providers may process data outside the Philippines. DALAYON remains accountable for information under its control, including when providers handle it on our behalf.\n\n**Owner review required:** Confirm provider agreements, processing locations, transfer safeguards and additional recipients.\n",
+          "_template": "text"
         }
       ],
       "layout": {
@@ -185,21 +204,25 @@
         "textSize": "small",
         "contentGap": "regular",
         "topSpacing": "custom",
-        "bottomSpacing": "custom",
         "topSpacingPixels": 24,
+        "bottomSpacing": "custom",
         "bottomSpacingPixels": 24
-      }
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     },
     {
-      "_template": "text",
       "blocks": [
         {
-          "_template": "heading",
-          "heading": "7. Cookies, local storage and third-party features\n"
+          "heading": "1. Cookies, local storage and third-party features\n",
+          "_template": "heading"
         },
         {
-          "_template": "text",
-          "text": "The website uses browser local storage to remember your preferred light or dark appearance. Integrated services such as the booking calendar may use cookies or similar technologies to function and protect their services. You can manage browser storage and cookies using your browser settings. Some features may be affected. Newsletter measurement is described in the newsletter section.\n\n**Owner review required:** Confirm provider cookie use, externally configured website tracking and any applicable consent controls.\n"
+          "text": "The website uses browser local storage to remember your preferred light or dark appearance. Integrated services such as the booking calendar may use cookies or similar technologies to function and protect their services. You can manage browser storage and cookies using your browser settings. Some features may be affected. Newsletter measurement is described in the newsletter section.\n\n**Owner review required:** Confirm provider cookie use, externally configured website tracking and any applicable consent controls.\n",
+          "_template": "text"
         }
       ],
       "layout": {
@@ -211,21 +234,25 @@
         "textSize": "small",
         "contentGap": "regular",
         "topSpacing": "custom",
-        "bottomSpacing": "custom",
         "topSpacingPixels": 24,
+        "bottomSpacing": "custom",
         "bottomSpacingPixels": 24
-      }
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     },
     {
-      "_template": "text",
       "blocks": [
         {
-          "_template": "heading",
-          "heading": "8. Retention, safeguards and responsible handling\n"
+          "heading": "1. Retention, safeguards and responsible handling\n",
+          "_template": "heading"
         },
         {
-          "_template": "text",
-          "text": "Our retention policy follows these periods and criteria:\n\n- **Unsuccessful enquiries and inactive bookings:** Up to 12 months from the last activity.\n- **Unconfirmed newsletter signups:** Review records after 90 days and remove records no longer needed.\n- **Confirmed newsletter subscribers:** Retain subscription records while consent remains active. Keep the minimum suppression information needed to respect opt-outs.\n- **Other records:** Retain information for client agreements, legal requirements or other necessary purposes, taking account of relevant security incidents and legal holds.\n\nEligible information should be securely deleted or de-identified across the systems that hold it. We use restricted administration access and server-managed service credentials. Our retention policy is informed by the Philippine [Data Privacy Act implementing rules](https://privacy.gov.ph/implementing-rules-regulations-data-privacy-act-2012/).\n\n**Owner review required:** The approved retention review and privacy-request workflow is managed in restricted administration. Assign the responsible operator and confirm provider-level manual disposal permissions, client work, financial/legal records, provider logs, backups and security-incident retention before publishing. Archiving alone does not remove records from connected systems.\n"
+          "text": "Our retention policy follows these periods and criteria:\n\n* **Unsuccessful enquiries and inactive bookings:** Up to 12 months from the last activity.\n* **Unconfirmed newsletter signups:** Review records after 90 days and remove records no longer needed.\n* **Confirmed newsletter subscribers:** Retain subscription records while consent remains active. Keep the minimum suppression information needed to respect opt-outs.\n* **Other records:** Retain information for client agreements, legal requirements or other necessary purposes, taking account of relevant security incidents and legal holds.\n\nEligible information should be securely deleted or de-identified across the systems that hold it. We use restricted administration access and server-managed service credentials. Our retention policy is informed by the Philippine [Data Privacy Act implementing rules](https://privacy.gov.ph/implementing-rules-regulations-data-privacy-act-2012/).\n\n**Owner review required:** The approved retention review and privacy-request workflow is managed in restricted administration. Assign the responsible operator and confirm provider-level manual disposal permissions, client work, financial/legal records, provider logs, backups and security-incident retention before publishing. Archiving alone does not remove records from connected systems.\n",
+          "_template": "text"
         }
       ],
       "layout": {
@@ -237,21 +264,25 @@
         "textSize": "small",
         "contentGap": "regular",
         "topSpacing": "custom",
-        "bottomSpacing": "custom",
         "topSpacingPixels": 24,
+        "bottomSpacing": "custom",
         "bottomSpacingPixels": 24
-      }
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     },
     {
-      "_template": "text",
       "blocks": [
         {
-          "_template": "heading",
-          "heading": "9. Your privacy rights\n"
+          "heading": "1. Your privacy rights\n",
+          "_template": "heading"
         },
         {
-          "_template": "text",
-          "text": "Subject to applicable law, you may have rights to information, access, correction, objection, erasure or blocking, data portability, withdrawal of consent, complaints and remedies.\n\nTo exercise your rights, email our privacy contact listed below. We may need to verify your identity or authorization. You may also raise a concern with the Philippine National Privacy Commission through its [complaint process](https://privacy.gov.ph/file-a-complaint-2/).\n\n**Owner review required:** Confirm the person responsible for handling privacy requests, the internal request process and applicable response timelines.\n"
+          "text": "Subject to applicable law, you may have rights to information, access, correction, objection, erasure or blocking, data portability, withdrawal of consent, complaints and remedies.\n\nTo exercise your rights, email our privacy contact listed below. We may need to verify your identity or authorization. You may also raise a concern with the Philippine National Privacy Commission through its [complaint process](https://privacy.gov.ph/file-a-complaint-2/).\n\n**Owner review required:** Confirm the person responsible for handling privacy requests, the internal request process and applicable response timelines.\n",
+          "_template": "text"
         }
       ],
       "layout": {
@@ -263,21 +294,25 @@
         "textSize": "small",
         "contentGap": "regular",
         "topSpacing": "custom",
-        "bottomSpacing": "custom",
         "topSpacingPixels": 24,
+        "bottomSpacing": "custom",
         "bottomSpacingPixels": 24
-      }
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     },
     {
-      "_template": "text",
       "blocks": [
         {
-          "_template": "heading",
-          "heading": "10. Updates to this notice and contact information\n"
+          "heading": "1. Updates to this notice and contact information\n",
+          "_template": "heading"
         },
         {
-          "_template": "text",
-          "text": "Dalayon Continuum OPC's company details and privacy contact are listed below. The effective date and last-reviewed date will be displayed when confirmed. We will update this notice as needed and communicate material changes where appropriate under applicable law.\n\n**Owner review required:** Confirm the remaining business address, policy dates and process for material updates.\n"
+          "text": "Dalayon Continuum OPC's company details and privacy contact are listed below. The effective date and last-reviewed date will be displayed when confirmed. We will update this notice as needed and communicate material changes where appropriate under applicable law.\n\n**Owner review required:** Confirm the remaining business address, policy dates and process for material updates.\n",
+          "_template": "text"
         }
       ],
       "layout": {
@@ -289,27 +324,31 @@
         "textSize": "small",
         "contentGap": "regular",
         "topSpacing": "custom",
-        "bottomSpacing": "custom",
         "topSpacingPixels": 24,
+        "bottomSpacing": "custom",
         "bottomSpacingPixels": 24
-      }
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     },
     {
-      "_template": "text",
       "blocks": [
         {
-          "_template": "heading",
-          "heading": "General website enquiries\n"
+          "heading": "General website enquiries\n",
+          "_template": "heading"
         },
         {
-          "_template": "text",
-          "text": "Use the contact page for questions about DALAYON or a project enquiry. Use the privacy contact in this notice for privacy requests.\n"
+          "text": "Use the contact page for questions about DALAYON or a project enquiry. Use the privacy contact in this notice for privacy requests.\n",
+          "_template": "text"
         },
         {
-          "_template": "button",
           "label": "Contact DALAYON",
           "href": "/contact/",
-          "buttonStyle": "link"
+          "buttonStyle": "link",
+          "_template": "button"
         }
       ],
       "layout": {
@@ -326,7 +365,12 @@
       "colors": {
         "background": "brand",
         "text": "onBrand"
-      }
+      },
+      "heading": "",
+      "body": "",
+      "eyebrow": "",
+      "supportingText": "",
+      "_template": "text"
     }
   ]
 }

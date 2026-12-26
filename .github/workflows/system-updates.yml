@@ -43,12 +43,23 @@ jobs:
         env:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           REQUESTED_SHA: ${{ inputs.expected_head_sha }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if [[ -n "$REQUESTED_SHA" && "$REQUESTED_SHA" != "$EXPECTED_SHA" ]]; then
             echo 'The requested staging commit is no longer the branch head.'
             exit 1
           fi
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          case "$PR_HEAD_REF" in
+            cms-release/*|cms-recovery/*)
+              # The candidate's single parent must still be the exact PR base.
+              # Do not approve merging a prepared candidate after main advances.
+              test "$PR_BASE_REF" = 'main'
+              test "$(git cat-file -p HEAD | sed -n 's/^parent //p')" = "$PR_BASE_SHA"
+              ;;
+          esac
 
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -66,7 +77,7 @@ jobs:
 
       - name: Test the staging policy
         id: stage_tests
-        run: node --test scripts/stage-system-update.test.mjs scripts/prepare-tinacms-v4.test.mjs scripts/update-all.test.mjs
+        run: node --test scripts/stage-system-update.test.mjs scripts/prepare-tinacms-v4.test.mjs scripts/update-all.test.mjs scripts/system-release.test.mjs
 
       - name: Evaluate production and development advisories
         id: audit

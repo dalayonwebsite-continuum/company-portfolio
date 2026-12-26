@@ -185,7 +185,11 @@ async function verifyMenuDrawer(page) {
   const expected = ['Homepage', 'Pages', 'Case studies', 'Blogs', 'Header', 'Footer', 'Global Settings', 'Policies',
     'Privacy & retention', 'System Updates', 'Inquiries', 'Klaviyo', 'Netlify Forms', 'Bookings'];
   const commonRows = collectionList.locator(':scope > li > a');
-  assert.deepEqual(await commonRows.evaluateAll(links => links.map(link => link.innerText.trim())), expected,
+  assert.deepEqual(await commonRows.evaluateAll(links => links.map(link => {
+    const label = link.cloneNode(true);
+    label.querySelectorAll('[aria-hidden="true"]').forEach(decoration => decoration.remove());
+    return label.textContent.trim();
+  })), expected,
     'Main menu collection and utility labels or order changed.');
   const iconNames = [];
   for (const row of await commonRows.all()) iconNames.push(await assertCompactMenuRow(row));
@@ -235,7 +239,11 @@ async function verifyToolMenuPanels(page) {
     const panel = page.locator(`nav[data-dalayon-${type}-navigation]:visible`).first();
     await panel.waitFor();
     const rows = panel.locator(':scope > a');
-    assert.deepEqual(await rows.evaluateAll(links => links.map(link => link.innerText.trim())), labels,
+    assert.deepEqual(await rows.evaluateAll(links => links.map(link => {
+      const label = link.cloneNode(true);
+      label.querySelectorAll('[aria-hidden="true"]').forEach(decoration => decoration.remove());
+      return label.textContent.trim();
+    })), labels,
       'Dedicated tool menu structure changed.');
     for (const row of await rows.all()) await assertCompactMenuRow(row);
   }
@@ -450,6 +458,36 @@ async function editorChecks() {
     await page.locator('#tina-iframe').waitFor();
     const frame = page.frameLocator('#tina-iframe');
     await frame.locator('main').first().waitFor();
+    const deepLinkPage = await context.newPage();
+    try {
+      const route = '/_cms/privacy-retention';
+      const managedHash = '#/~' + route;
+      const endpointRequests = [];
+      deepLinkPage.on('request', request => {
+        const url = new URL(request.url());
+        if (url.pathname.startsWith(route + '/')) endpointRequests.push(url);
+      });
+      await visit(deepLinkPage, '/admin/index.html' + managedHash + '?qa=1');
+      const deepLinkFrame = deepLinkPage.frameLocator('#tina-iframe');
+      const syntheticWorkspace = deepLinkFrame.locator('#privacy-workspace[data-qa="true"]');
+      await syntheticWorkspace.waitFor();
+      await deepLinkFrame.getByText('Isolated test mode', { exact: true }).waitFor();
+      await deepLinkPage.waitForFunction(hash => location.hash === hash, managedHash + '?qa=1');
+      assert.equal(await syntheticWorkspace.evaluate(() => location.search), '?qa=1');
+      assert.ok(endpointRequests.length > 0 && endpointRequests.every(url => url.searchParams.get('qa') === '1'),
+        'A direct synthetic email link made a managed privacy request.');
+
+      // The actual mode switch is only rendered on hosted builds; reproduce its navigation in local QA.
+      await syntheticWorkspace.evaluate((_, destination) => location.assign(destination), route);
+      const managedWorkspace = deepLinkFrame.locator('#privacy-workspace[data-qa="false"]');
+      await managedWorkspace.waitFor();
+      await deepLinkFrame.getByText('Isolated test mode', { exact: true }).waitFor();
+      await deepLinkPage.waitForFunction(hash => location.hash === hash, managedHash);
+      assert.equal(await managedWorkspace.evaluate(() => location.search), '', 'Returning to managed records retained the synthetic query.');
+      console.log('[QA] Synthetic privacy email deep link and return to managed route verified.');
+    } finally {
+      await deepLinkPage.close();
+    }
     await page.locator('[data-dalayon-preview-modes]').waitFor();
     await page.locator('[data-dalayon-preview-modes]').getByRole('button', { name: 'Mobile', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('[data-dalayon-preview-viewport]')?.getAttribute('data-dalayon-preview-viewport') === 'mobile');
@@ -503,10 +541,20 @@ async function editorChecks() {
     await waitForPolicies();
     await verifyToolMenuPanels(page);
     await assertControlContrast(frame.getByRole('link', { name: 'Refresh status' }), 'Policies refresh', { boundary: true });
-    const privacyLink = page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Privacy & retention', exact: true });
+    const privacyLink = page.locator('nav[data-dalayon-global-tool-navigation]:visible a[data-dalayon-editor-collection="privacyRetention"]');
+    const reviewBadge = privacyLink.locator('[data-dalayon-privacy-count]');
+    await reviewBadge.waitFor({ state: 'visible' });
+    assert.match(await reviewBadge.innerText(), /^\d+\+?$/, 'The fixture sidebar must show the review notification count.');
+    assert.match(await privacyLink.getAttribute('aria-label') ?? '', /Privacy & retention, .*need review/);
+    await assertControlContrast(reviewBadge, 'Privacy review notification count');
     await privacyLink.click();
     await frame.getByRole('heading', { name: 'Privacy & retention', exact: true }).waitFor();
     assert.equal(await privacyLink.getAttribute('aria-current'), 'page');
+    const dashboardCount = frame.locator('#review-attention-count');
+    await dashboardCount.filter({ hasText: /\d+/ }).waitFor();
+    const loadedCount = (await dashboardCount.innerText()).trim();
+    assert.equal((await reviewBadge.innerText()).replace(/\+$/, ''), loadedCount,
+      'The managed editor sidebar and dashboard must show the same review count.');
     await verifyToolMenuPanels(page);
     await page.locator('nav[data-dalayon-global-tool-navigation]:visible').getByRole('link', { name: 'Policies', exact: true }).click();
     await waitForPolicies();
@@ -685,6 +733,36 @@ async function editorChecks() {
     assert.deepEqual(await appNav.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href'))), apps.map(([path]) => `#/~/_cms/apps/${path}`),
       'Only the four integration Apps should appear in Apps navigation.');
     assert.equal(await systemNav.locator('a').count(), 1, 'System navigation should contain its standalone System Updates entry.');
+    assert.equal(await systemLink.locator('[data-dalayon-system-update-count]').count(), 1, 'System Updates must show a shared review notification badge.');
+    const attentionSection = frame.getByRole('region', { name: 'Needs your attention' });
+    await attentionSection.waitFor({ state: 'visible' });
+    for (const target of await attentionSection.locator('a[href^="#"]').evaluateAll(links => links.map(link => link.getAttribute('href')))) {
+      assert.ok((await frame.locator(target).count()) > 0, `Review queue points to a missing update section: ${target}`);
+    }
+    await frame.getByRole('list', { name: 'Release preparation checklist' }).waitFor({ state: 'visible' });
+    const attentionEndpoint = origin + '/_cms/system-updates/attention';
+    const attentionResponse = await context.request.get(attentionEndpoint);
+    assert.equal(attentionResponse.status(), 200);
+    assert.match(attentionResponse.headers()['cache-control'], /private.*no-store/);
+    const updateAttention = await attentionResponse.json();
+    assert.ok(updateAttention.count === null || Number.isSafeInteger(updateAttention.count));
+    assert.equal(typeof updateAttention.incomplete, 'boolean');
+    if (updateAttention.computedAt === await attentionSection.getAttribute('data-system-update-attention')) {
+      assert.equal(await attentionSection.getAttribute('data-attention-count'), updateAttention.count === null ? '' : String(updateAttention.count));
+      assert.equal(await attentionSection.getAttribute('data-attention-incomplete'), String(updateAttention.incomplete));
+    }
+    assert.equal((await context.request.get(attentionEndpoint, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status(), 403);
+    assert.equal(await frame.locator('[data-update-action]').count(), 0, 'Unconfigured local editor must use GitHub workflow links.');
+    assert.equal((await context.request.post(origin + '/_cms/system-updates/action', { data: { action: 'prepare' }, headers: { Origin: origin } })).status(), 403,
+      'Isolated QA must never dispatch a real update workflow.');
+    const releaseSection = frame.getByRole('region', { name: 'Release and recovery' });
+    const releaseEligible = await releaseSection.getAttribute('data-release-eligible');
+    if (releaseEligible === 'true') {
+      assert.match(await releaseSection.getByRole('link', { name: 'Prepare release candidate' }).getAttribute('href'), /\/actions\/workflows\/prepare-system-release\.yml$/);
+    } else {
+      assert.ok(await releaseSection.getByRole('button', { name: 'Prepare release candidate' }).isDisabled(), 'Unverified or stale stage must not enable release preparation.');
+    }
+    assert.match(await releaseSection.getByRole('link', { name: 'Prepare recovery candidate' }).getAttribute('href'), /\/actions\/workflows\/prepare-system-recovery\.yml$/);
     const v4Section = frame.locator('section[data-v4-release-state]');
     await v4Section.getByRole('heading', { name: 'TinaCMS v4 readiness', exact: true }).waitFor({ state: 'visible' });
     const v4State = await v4Section.getAttribute('data-v4-release-state');
@@ -702,7 +780,11 @@ async function editorChecks() {
     await batchSection.getByRole('heading', { name: 'Update All', exact: true }).waitFor({ state: 'visible' });
     const batchState = await batchSection.getAttribute('data-batch-update-state');
     assert.ok(['not-run', 'preparing', 'awaiting-tests', 'testing', 'failed', 'blocked', 'stale', 'unverified', 'ready', 'staged', 'no-updates'].includes(batchState), 'Unknown combined update status.');
-    assert.match(await batchSection.getByRole('link', { name: 'Update All', exact: true }).getAttribute('href'), /\/actions\/workflows\/update-all\.yml$/);
+    if (['preparing', 'awaiting-tests', 'testing'].includes(batchState)) {
+      assert.ok(await batchSection.getByRole('button', { name: 'Update All', exact: true }).isDisabled(), 'Active combined tests must disable a second preparation.');
+    } else {
+      assert.match(await batchSection.getByRole('link', { name: 'Update All', exact: true }).getAttribute('href'), /\/actions\/workflows\/update-all\.yml$/);
+    }
     if (batchState === 'ready') {
       assert.match(await batchSection.getByRole('link', { name: 'Approve tested batch', exact: true }).getAttribute('href'), /\/actions\/workflows\/approve-update-all\.yml$/);
     } else {
@@ -844,8 +926,15 @@ async function editorChecks() {
     }
     const previewDeadline = Date.now() + 20_000;
     for (;;) {
-      await visit(page, '/_cms/pages/qa-update-fixture?standalone');
-      if (await page.title() === `${title} | DALAYON`) break;
+      try {
+        await visit(page, '/_cms/pages/qa-update-fixture?standalone');
+        if (await page.title() === `${title} | DALAYON`) break;
+      } catch (error) {
+        // Vite may reload this same preview while Tina's saved document is indexed.
+        // Keep the bounded verification window, and surface unrelated navigation failures.
+        const target = origin + '/_cms/pages/qa-update-fixture?standalone';
+        if (!String(error).includes(`interrupted by another navigation to "${target}"`)) throw error;
+      }
       if (Date.now() >= previewDeadline) throw new Error('The saved fixture did not appear in the standalone preview after content indexing.');
       await new Promise((resolve) => setTimeout(resolve, 600));
     }
@@ -869,6 +958,10 @@ async function privacyChecks() {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(String(error)));
+  let sampleRequests = 0;
+  page.on('request', request => {
+    if ([route + '/automation/sample', route + '/automation/app-samples'].includes(new URL(request.url()).pathname)) sampleRequests++;
+  });
   try {
     await visit(page, route + '?qa=1');
     await page.getByRole('heading', { name: 'Privacy & retention', exact: true }).waitFor();
@@ -885,19 +978,148 @@ async function privacyChecks() {
     assert.ok(['qa', 'fixture'].includes(inventory.mode));
     assert.deepEqual(inventory.sources.map(source => source.id).sort(), ['bookings', 'inquiries', 'newsletter']);
     assert.ok(inventory.sources.every(source => source.candidates.length > 0));
+    const attentionEndpoint = origin + route + '/review-attention';
+    const attentionResponse = await context.request.get(attentionEndpoint);
+    assert.equal(attentionResponse.status(), 200);
+    assert.match(attentionResponse.headers()['cache-control'], /no-store/);
+    const attention = await attentionResponse.json();
+    assert.equal(attention.mode, 'fixture');
+    assert.ok(Number.isSafeInteger(attention.count) && attention.count > 0);
+    assert.equal(attention.incomplete, true, 'The synthetic partial booking source must keep the review count marked incomplete.');
+    assert.ok(attention.warningCount >= 1);
+    assert.ok(!JSON.stringify(attention).includes('example-inquiry'), 'The sidebar endpoint must only return aggregate data.');
+    assert.equal((await context.request.get(attentionEndpoint, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status(), 403);
+    const reviewPanel = page.locator('#privacy-review-attention');
+    await reviewPanel.waitFor({ state: 'visible' });
+    await page.waitForFunction(() => /\d/.test(document.querySelector('#review-attention-count')?.textContent ?? ''));
+    assert.match(await page.locator('#review-attention-count').innerText(), new RegExp('^' + attention.count + '\\+?$'));
+    await page.locator('#attention-source-bookings').click();
+    const bookingAttention = page.locator('#retention-source-bookings');
+    await bookingAttention.waitFor({ state: 'visible' });
+    assert.ok(await bookingAttention.getAttribute('data-source-attention') !== null, 'Incomplete source must have a visible review marker.');
+    await page.locator('#attention-source-inquiries').click();
+    assert.ok(await page.locator('#retention-source-inquiries [data-review-attention="true"]').count() > 0, 'Untracked inquiry candidate must be highlighted.');
+    await page.locator('#attention-open-cases').click();
+    await page.locator('#privacy-register').waitFor({ state: 'visible' });
+    assert.ok(await page.locator('[data-case-attention]').count() > 0, 'Open register case must be highlighted.');
+    await page.locator('#privacy-record-filter').selectOption('all');
+    const inventoryRoute = '**/_cms/privacy-retention/inventory?qa=1';
+    await page.route(inventoryRoute, intercepted => intercepted.fulfill({ status: 503, json: { message: 'Synthetic inventory failure.' } }));
+    await page.locator('#privacy-refresh').click();
+    await page.getByText(/Inventory unavailable/).waitFor();
+    await page.waitForFunction(() => document.querySelector('#review-attention-coverage')?.textContent === 'Incomplete scan');
+    assert.equal(await page.locator('#review-attention-count').innerText(), await page.locator('#metric-open').innerText(),
+      'An unavailable inventory must preserve the known open-case count and identify incomplete coverage.');
+    await page.unroute(inventoryRoute);
+    await page.locator('#privacy-refresh').click();
+    await page.waitForFunction(expected => document.querySelector('#review-attention-count')?.textContent === String(expected), attention.count);
+    const automationPanel = page.locator('section[aria-labelledby="automation-title"]');
+    await automationPanel.getByRole('heading', { name: 'Automatic retention checks' }).waitFor();
+    await automationPanel.getByText('Isolated test mode', { exact: true }).waitFor();
+    assert.ok((await automationPanel.innerText()).includes('8:00 AM Philippine time'));
+    assert.ok((await automationPanel.innerText()).includes('dalayonwebsite@gmail.com'));
+    const automationEndpoint = origin + route + '/automation?qa=1';
+    const automationResponse = await context.request.get(automationEndpoint);
+    assert.equal(automationResponse.status(), 200);
+    assert.match(automationResponse.headers()['cache-control'], /no-store/);
+    const automation = await automationResponse.json();
+    assert.ok(['qa', 'fixture'].includes(automation.mode));
+    assert.equal(automation.enabled, false);
+    assert.equal(automation.configured, false);
+    assert.equal(automation.state, 'not-run');
+    assert.equal(automation.notification, 'not-run');
+    assert.equal(automation.summary, undefined);
+    assert.equal(await automationPanel.getByRole('button', { name: 'Send sample notification', exact: true }).count(), 0);
+    assert.equal(await page.locator('#app-notification-samples').count(), 0, 'Local mode must hide app sample email controls.');
+    const sampleEndpoint = origin + route + '/automation/sample?qa=1';
+    const sampleStatus = await context.request.get(sampleEndpoint);
+    assert.equal(sampleStatus.status(), 403, 'Local synthetic mode must not expose the owner sample sender.');
+    const sampleSend = await context.request.post(sampleEndpoint, { data: {}, headers: { Origin: origin } });
+    assert.equal(sampleSend.status(), 403, 'Local synthetic mode must reject a sample send.');
+    const appSampleEndpoint = origin + route + '/automation/app-samples?qa=1';
+    assert.equal((await context.request.get(appSampleEndpoint)).status(), 403, 'Local mode must never expose the app sample sender.');
+    assert.equal((await context.request.post(appSampleEndpoint, { data: { kind: 'inquiry' }, headers: { Origin: origin } })).status(), 403,
+      'Local mode must reject branded app sample email delivery.');
+    const blockedAutomation = await context.request.get(automationEndpoint, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
+    assert.equal(blockedAutomation.status(), 403);
+    const automationRoute = '**/_cms/privacy-retention/automation?qa=1';
+    await page.route(automationRoute, intercepted => intercepted.fulfill({ json: {
+      mode: 'hosted', enabled: true, senderConfigured: true, configured: true,
+      state: 'partial', notification: 'sent', lastCheckedAt: '2026-12-26T00:00:00Z',
+      lastNotificationAt: '2026-12-26T00:01:00Z',
+      summary: {
+        checkedAt: '2026-12-26T00:00:00Z', totalCandidates: 2, totalVerification: 1, totalCases: 3,
+        newCandidates: 1, newVerification: 1, newCases: 2, newWarnings: 1, registerIncomplete: true,
+        sources: [
+          { id: 'inquiries', status: 'available', scanned: 3, candidates: 2, verification: 0 },
+          { id: 'bookings', status: 'partial', scanned: 1, candidates: 0, verification: 1 },
+          { id: 'newsletter', status: 'unavailable', scanned: 0, candidates: 0, verification: 0 },
+        ],
+      },
+    } }));
+    await page.locator('#privacy-refresh').click();
+    await automationPanel.getByText('Partial check', { exact: true }).waitFor();
+    assert.equal(await automationPanel.getByRole('button', { name: 'Send sample notification', exact: true }).count(), 0,
+      'A mocked hosted automation status cannot expose the hosted owner sample controls in local mode.');
+    assert.equal(await page.locator('#automation-candidates').innerText(), '2');
+    assert.equal(await page.locator('#automation-verification').innerText(), '1');
+    assert.equal(await page.locator('#automation-due-cases').innerText(), '3');
+    assert.equal(await automationPanel.getByText('Unavailable', { exact: true }).count(), 1);
+    assert.equal(await page.locator('#automation-register-notice').isVisible(), true);
+    await page.unroute(automationRoute);
+    await page.route(automationRoute, intercepted => intercepted.fulfill({ status: 503, json: { message: 'Synthetic status failure.' } }));
+    await page.locator('#privacy-refresh').click();
+    await automationPanel.getByText('Status unavailable', { exact: true }).waitFor();
+    await page.waitForFunction(() => {
+      const control = document.querySelector('#new-privacy-request');
+      return control instanceof HTMLButtonElement && !control.disabled;
+    });
+    await page.unroute(automationRoute);
+    await page.locator('#privacy-refresh').click();
+    await automationPanel.getByText('Isolated test mode', { exact: true }).waitFor();
+    assert.equal(sampleRequests, 0, 'Local browser must never request sample delivery status or make a send.');
     const endpoint = origin + route + '/records?qa=1';
     const post = async (data, status = 200, requestOrigin = origin) => {
       const response = await context.request.post(endpoint, { data, headers: { Origin: requestOrigin } });
       assert.equal(response.status(), status, await response.text());
       return response.json();
     };
-    const id = randomUUID();
-    const create = { action: 'create', id, kind: 'erasure', reference: 'QA-browser-' + id, receivedOn: '2026-12-01', reviewOn: '2026-12-25' };
-    await post(create, 403, 'https://example.invalid');
-    await post({ ...create, reference: 'ordinary-reference' }, 400);
-    const created = (await post(create)).record;
+    const blockedCreate = { action: 'create', id: randomUUID(), kind: 'erasure', receivedOn: '2026-12-01', reviewOn: '2026-12-25' };
+    await post(blockedCreate, 403, 'https://example.invalid');
+    await post({ ...blockedCreate, reference: 'ordinary-reference' }, 400);
+    await post({ ...blockedCreate, reference: 'QA-manual-reference' }, 400);
+
+    const createButton = page.locator('#create-privacy-case');
+    const referenceField = page.locator('#case-reference');
+    const kindField = page.locator('#case-kind');
+    await page.locator('#new-privacy-request').click();
+    await page.locator('#privacy-create-form').waitFor({ state: 'visible' });
+    await kindField.selectOption('retention-review');
+    assert.equal(await referenceField.isEditable(), true, 'Manually opened retention reviews must still accept an opaque provider reference.');
+    await referenceField.fill('QA-manual-retention-reference');
+    await kindField.selectOption('erasure');
+    assert.equal(await referenceField.isEditable(), false, 'New privacy requests must automatically generate their references.');
+    assert.equal(await referenceField.inputValue(), '', 'A retention reference must not carry into a new privacy request.');
+    assert.equal(await referenceField.getAttribute('placeholder'), 'Automatically generated on creation');
+    await assertControlContrast(referenceField, 'Automatic privacy reference field', { boundary: true, placeholder: true });
+    await page.locator('#case-received').fill(blockedCreate.receivedOn);
+    await page.locator('#case-review-date').fill(blockedCreate.reviewOn);
+    const [createdResponse] = await Promise.all([
+      page.waitForResponse(response => response.url() === endpoint && response.request().method() === 'POST'),
+      createButton.click(),
+    ]);
+    assert.equal(createdResponse.status(), 200, await createdResponse.text());
+    const create = createdResponse.request().postDataJSON();
+    assert.equal(Object.hasOwn(create, 'reference'), false, 'The browser must not choose a privacy request reference.');
+    const id = create.id;
+    const created = (await createdResponse.json()).record;
+    assert.equal(created.reference, 'QA-PRIV-001');
+    await page.getByText('Case created.', { exact: true }).waitFor();
+    assert.match(await page.locator('#case-title').innerText(), /QA-PRIV-001/);
     assert.equal(created.version, 1);
     assert.deepEqual((await post(create)).record, created);
+    assert.equal((await (await context.request.get(attentionEndpoint)).json()).count, attention.count + 1,
+      'An independently opened privacy case must raise the review count.');
     const update = { action: 'update', id, version: created.version, reviewOn: created.reviewOn, identity: 'verified', holdReason: 'Synthetic hold', decision: 'approved', decisionNote: 'Synthetic authorized review', tasks: created.tasks, status: 'open' };
     const held = (await post(update)).record;
     assert.equal(held.holdReason, 'Synthetic hold');
@@ -906,18 +1128,63 @@ async function privacyChecks() {
     await post({ ...update, version: held.version, holdReason: '', status: 'completed' }, 400);
     const closed = (await post({ ...update, version: held.version, holdReason: '', tasks: completedTasks, status: 'completed' })).record;
     assert.equal(closed.status, 'completed');
+    assert.equal((await (await context.request.get(attentionEndpoint)).json()).count, attention.count,
+      'Completing a separate privacy request must lower the review count again.');
     await post({ ...update, version: closed.version, holdReason: 'Reopen attempt' }, 409);
     const persisted = await (await context.request.get(endpoint)).json();
     assert.deepEqual(persisted.records.find(record => record.id === id), closed);
     await page.locator('#privacy-refresh').click();
-    await page.getByText(create.reference, { exact: true }).first().waitFor();
+    await page.getByText(created.reference, { exact: true }).first().waitFor();
+
+    await page.locator('#new-privacy-request').click();
+    assert.equal(await referenceField.isEditable(), false);
+    assert.equal(await referenceField.inputValue(), '', 'Starting another request must not reuse the prior generated reference.');
+    const [secondResponse] = await Promise.all([
+      page.waitForResponse(response => response.url() === endpoint && response.request().method() === 'POST'),
+      createButton.click(),
+    ]);
+    assert.equal(secondResponse.status(), 200, await secondResponse.text());
+    const second = (await secondResponse.json()).record;
+    assert.equal(second.reference, 'QA-PRIV-002', 'The next privacy request must receive the next automatic reference.');
+    await page.getByText('Case created.', { exact: true }).waitFor();
+    assert.match(await page.locator('#case-title').innerText(), /QA-PRIV-002/);
+    const secondTasks = second.tasks.map(task => ({ ...task, status: 'not-applicable', evidence: 'Synthetic fixture verification' }));
+    await post({ action: 'update', id: second.id, version: second.version, reviewOn: second.reviewOn, identity: 'verified', holdReason: '',
+      decision: 'retain', decisionNote: 'Synthetic fixture review', tasks: secondTasks, status: 'completed' });
+    await page.locator('#privacy-refresh').click();
+    await page.waitForFunction(expected => document.querySelector('#review-attention-count')?.textContent === String(expected), attention.count);
+
+    const countBeforeReview = await page.locator('#review-attention-count').innerText();
     await page.getByRole('button', { name: 'Start review', exact: true }).first().click();
     const candidateReference = await page.locator('#case-reference').inputValue();
     assert.match(candidateReference, /^QA-/);
+    assert.equal(await page.locator('#case-reference').isEditable(), false, 'A source-linked retention review must preserve the provider reference.');
     await assertControlContrast(page.locator('#case-reference'), 'Privacy reference field', { boundary: true });
     assert.equal(await page.locator('#case-kind').inputValue(), 'retention-review');
+    assert.equal(await page.locator('#case-kind').isDisabled(), true, 'A source-linked retention review must retain its request type.');
     await page.locator('#create-privacy-case').click();
     await page.getByText('Case created.', { exact: true }).waitFor();
+    assert.equal(await page.locator('#review-attention-count').innerText(), countBeforeReview,
+      'Starting a case for a flagged record must not inflate the notification count.');
+    assert.equal(await page.locator('.candidate[data-review-attention="true"]').filter({ hasText: candidateReference }).count(), 0,
+      'The source row should link to its existing open review instead of being highlighted as a new untracked item.');
+    assert.equal(await page.locator('.record-row[data-case-attention]').filter({ hasText: candidateReference }).count(), 1);
+    assert.equal(await page.locator('.task[data-task-attention]').count(), created.tasks.length,
+      'Every unresolved provider verification task must be highlighted when a case opens.');
+    const firstTaskStatus = page.locator('#task-status-' + created.tasks[0].system);
+    await firstTaskStatus.selectOption('not-applicable');
+    assert.equal(await page.locator('.task[data-task-attention]').count(), created.tasks.length,
+      'Selecting an outcome without required evidence must keep the task highlighted.');
+    const firstTaskEvidence = page.locator('#task-evidence-' + created.tasks[0].system);
+    await firstTaskEvidence.fill('Synthetic evidence for highlight test');
+    assert.equal(await page.locator('.task[data-task-attention]').count(), created.tasks.length - 1,
+      'The highlight must respond to the case field without recording an automatic decision.');
+    await page.locator('#attention-open-cases').click();
+    assert.equal(await firstTaskEvidence.inputValue(), 'Synthetic evidence for highlight test',
+      'Jumping to a review filter must preserve any unsaved case fields.');
+    await page.locator('#privacy-record-filter').selectOption('all');
+    await firstTaskStatus.selectOption('pending');
+    await firstTaskEvidence.fill('');
     assert.equal(await page.locator('#edit-hold-reason').inputValue(), '');
     await assertControlContrast(page.locator('#edit-hold-reason'), 'Privacy hold field placeholder', { boundary: true, placeholder: true });
     await page.locator('#edit-hold-reason').fill('Synthetic preservation check');
@@ -945,6 +1212,9 @@ async function privacyChecks() {
     assert.equal(result.status(), 200, await result.text());
     await page.getByText('Case completed and recorded.', { exact: true }).waitFor();
     assert.equal(await page.locator('#case-state').innerText(), 'Completed');
+    assert.equal(await page.locator('.record-row[data-case-attention]').filter({ hasText: candidateReference }).count(), 0,
+      'Completed cases must no longer appear as open review alerts.');
+    assert.equal(await page.locator('.task[data-task-attention]').count(), 0, 'A completed case must clear pending-task indicators.');
     assert.equal(await page.locator('#case-actions').isVisible(), false);
     await assertControlContrast(page.locator('#edit-hold-reason'), 'Completed privacy hold field', { boundary: true, disabled: true });
     await assertControlContrast(page.locator('#edit-identity'), 'Completed privacy identity field', { boundary: true, disabled: true });
@@ -953,7 +1223,7 @@ async function privacyChecks() {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2);
       assert.equal(overflow, false, 'Privacy & retention dashboard overflows at ' + width + 'px.');
     }
-    console.log('[QA] Privacy inventory, synthetic case persistence, same-origin guard, legal hold, required evidence, completion and responsive dashboard verified.');
+    console.log('[QA] Privacy inventory, isolated automatic check status, automatic request references, source-linked retention reviews, independent status failure recovery, synthetic case persistence, same-origin guard, legal hold, required evidence, completion and responsive dashboard verified.');
   } catch (error) {
     console.error('[QA] Privacy dashboard diagnostic:', {
       errors,

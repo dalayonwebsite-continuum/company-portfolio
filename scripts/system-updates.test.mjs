@@ -47,6 +47,7 @@ function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls
     assert.equal(url.host, 'api.github.com');
     if (failedGithub) return new Response('', { status: 403 });
     if (path.endsWith('/pulls')) return ok(pulls);
+    if (path.endsWith('/actions/runs')) return ok({ workflow_runs: [] });
     if (path.endsWith('/branches/cms-updates')) return branch ? ok({ name: 'cms-updates', commit: { sha: stagingSha } }) : absent();
     if (path.endsWith('/branches/main')) return mainAvailable ? ok({ name: 'main', commit: { sha: previousSha } }) : absent();
     if (path.endsWith('/branches/cms-update-all')) return absent();
@@ -180,21 +181,24 @@ test('matches real candidate checks by SHA, shows update history, and verifies m
   assert.deepEqual(status.affectedZodVersions, ['3.25.76']);
 });
 
-test('all same-repository npm Dependabot updates are included, while Actions and unrelated updates are excluded', async () => {
+test('all same-repository Dependabot requests are visible with Actions separately reviewed', async () => {
   const status = await loadSystemUpdateStatus(snapshot, fakeFetch({ pulls: [
     pull(6, { branch: 'dependabot/npm_and_yarn/astro-abc', title: 'Bump the astro group' }),
     pull(7, { branch: 'dependabot/npm_and_yarn/compatible-dependencies-abc', title: 'Bump compatible dependencies' }),
-    pull(8, { branch: 'dependabot/npm_and_yarn/typescript-6.0.4', title: 'Bump TypeScript' }),
+    pull(8, { branch: 'dependabot/npm_and_yarn/typescript-7.1.2', title: 'Bump typescript from 6.0.3 to 7.1.2' }),
     pull(9, { branch: 'dependabot/github_actions/actions-abc', title: 'Bump GitHub Actions' }),
     pull(10, { branch: 'dependabot/npm_and_yarn/astro-old', title: 'Bump Astro', state: 'closed', mergedAt: '2026-12-20T00:00:00Z' }),
     pull(11, { branch: 'dependabot/github_actions/actions-old', title: 'Bump Actions', state: 'closed' }),
     pull(12, { branch: 'cms-updates', title: 'Review staged update', login: 'person' }),
     { ...pull(13), head: { ...pull(13).head, repo: { full_name: 'unrelated/fork' } } },
   ], branch: false }));
-  assert.deepEqual(status.openRequests.map(pr => pr.number), [6, 7, 8, 12]);
-  assert.ok(status.openRequests.slice(0, 3).every(pr => pr.stageEligible));
+  assert.deepEqual(status.openRequests.map(pr => pr.number), [6, 7, 8, 9, 12]);
+  assert.ok(status.openRequests.slice(0, 2).every(pr => pr.stageEligible));
+  assert.equal(status.openRequests[2].stageEligible, false);
+  assert.match(status.openRequests[2].reviewReason, /Major/);
   assert.equal(status.openRequests[3].stageEligible, false);
-  assert.deepEqual(status.history.map(pr => pr.number), [10]);
+  assert.match(status.openRequests[3].reviewReason, /GitHub Actions/);
+  assert.deepEqual(status.history.map(pr => pr.number), [10, 11]);
 });
 
 test('earlier candidate or deploy status never verifies the new head', async () => {
@@ -242,14 +246,14 @@ test('a failed QA run blocks verification even on the exact staging commit', asy
   assert.equal(passing.staging.preview, 'verified');
 });
 
-test('main freshness is independent of verified staging compatibility, and missing confirmation stays unknown', async () => {
+test('outdated or unverifiable main invalidates current staging preview readiness', async () => {
   const build = { ...snapshot, commit: stagingSha, branch: 'cms-updates', context: 'branch-deploy' };
   const behind = await loadSystemUpdateStatus(build, fakeFetch({ stagingRun: run(102, stagingSha, 'cms-updates', 'push'), behindBy: 2 }));
-  assert.equal(behind.staging.preview, 'verified');
+  assert.equal(behind.staging.preview, 'unverified');
   assert.equal(behind.staging.mainFreshness, 'behind');
   assert.equal(behind.staging.mainSha, previousSha);
   const unknown = await loadSystemUpdateStatus(build, fakeFetch({ stagingRun: run(102, stagingSha, 'cms-updates', 'push'), behindBy: null }));
-  assert.equal(unknown.staging.preview, 'verified');
+  assert.equal(unknown.staging.preview, 'unverified');
   assert.equal(unknown.staging.mainFreshness, 'unknown');
   assert.equal(unknown.staging.mainSha, undefined);
 });

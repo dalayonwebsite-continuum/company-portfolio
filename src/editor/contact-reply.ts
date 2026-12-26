@@ -5,6 +5,7 @@ import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-pre
 import { findGmailReplyParent, gmailId, type GmailReplyParent } from './contact-gmail-thread';
 import { contactReplyEmail, contactReplyLimit, contactReplyMailbox, contactReplySettings, contactReplySubject, gmailAccessToken, gmailReadScope } from './contact-reply-settings';
 import { contactConversation, contactReplyKey, linkedContactThread, type ContactReply } from './contact-reply-thread';
+import { contactReplyRaw } from './contact-reply-email';
 import { getVerifiedContact } from './website-activity';
 import { contactFolderEntry } from './contact-folders';
 
@@ -31,20 +32,7 @@ function uncertain() {
 }
 
 async function deliverReply(accessToken: string, recipient: string, subject: string, reply: ContactReply, threadId?: string, parent?: GmailReplyParent) {
-  const normalizedText = reply.message.replace(/\r\n|\r|\n/g, '\r\n');
-  const encodedText = Buffer.from(normalizedText, 'utf8').toString('base64').replace(/.{76}(?=.)/g, '$&\r\n');
-  const raw = Buffer.from([
-    `From: DALAYON <${contactReplyMailbox}>`,
-    `To: ${recipient}`,
-    `Subject: ${subject}`,
-    `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
-    ...(parent ? [`In-Reply-To: ${parent.messageId}`, `References: ${[...parent.references, parent.messageId].join('\r\n ')}`] : []),
-    'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
-    '',
-    encodedText,
-  ].join('\r\n')).toString('base64url');
+  const raw = contactReplyRaw(recipient, subject, reply.message, new Date(), parent, import.meta.env.SITE);
 
   return fetch(`https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(contactReplyMailbox)}/messages/send`, {
     method: 'POST',
