@@ -1082,9 +1082,12 @@ export async function loadPlatformReviewStatus(kind: 'node-runtime' | 'github-ac
   if (response.state !== 'ok' || !Array.isArray(object(response.data).workflow_runs) ||
       !Number.isSafeInteger(object(response.data).total_count) || Number(object(response.data).total_count) > 100) return { state: 'unknown' };
   const runs = list(object(response.data).workflow_runs).map(object).filter(run => {
-    if (run.event !== 'workflow_dispatch' || run.name !== specification.name || run.head_branch !== 'main' ||
+    if (run.event !== 'workflow_dispatch' || run.head_branch !== 'main' ||
         gitCommit(run.head_sha) !== currentMain || object(run.head_repository).full_name !== systemUpdateRepository) return false;
-    const title = String(run.display_title ?? '');
+    // GitHub may expose the configured workflow name or the dynamic run-name.
+    // Both still have to match the exact platform target on this workflow.
+    const title = typeof run.display_title === 'string' ? run.display_title : String(run.name ?? '');
+    if (run.name !== specification.name && run.name !== title) return false;
     if (kind === 'github-actions') return title === `GitHub Actions review ${request?.number ?? 'baseline'} ${request?.sha ?? 'baseline'}`;
     if (target) return title === `Node runtime ${target} ${request?.sha ?? 'baseline'}`;
     const match = /^Node runtime (\d+\.\d+\.\d+) ([a-f0-9]{40}|baseline)$/.exec(title);

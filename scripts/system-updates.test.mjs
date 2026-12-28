@@ -49,10 +49,39 @@ test('dedicated platform review matches exact main, candidate title and required
   const reader = (targetRuns, targetJobs = jobs) => async url => ({ state: 'ok', data: String(url).includes('/jobs?') ? { jobs: targetJobs } : { total_count: targetRuns.length, workflow_runs: targetRuns } });
   const request = { number: 17, sha: candidateSha };
   assert.equal((await loadPlatformReviewStatus('github-actions', previousSha, reader([run]), undefined, request)).state, 'passed');
+  const dynamic = { ...run, name: run.display_title };
+  assert.equal((await loadPlatformReviewStatus('github-actions', previousSha, reader([dynamic]), undefined, request)).state, 'passed');
+  assert.equal((await loadPlatformReviewStatus('github-actions', previousSha, reader([{ ...dynamic, display_title: undefined }]), undefined, request)).state, 'passed');
+  assert.equal((await loadPlatformReviewStatus('github-actions', previousSha, reader([{ ...dynamic, name: `GitHub Actions review 18 ${candidateSha}` }]), undefined, request)).state, 'not-run');
+  assert.equal((await loadPlatformReviewStatus('github-actions', previousSha, reader([{ ...dynamic, status: 'in_progress' }]), undefined, request)).state, 'running');
   assert.equal((await loadPlatformReviewStatus('github-actions', previousSha, reader([{ ...run, head_sha: stagingSha }]), undefined, request)).state, 'not-run');
   assert.equal((await loadPlatformReviewStatus('github-actions', previousSha, reader([{ ...run, display_title: `GitHub Actions review 18 ${candidateSha}` }]), undefined, request)).state, 'not-run');
   assert.equal((await loadPlatformReviewStatus('github-actions', previousSha, reader([run], jobs.slice(0, 2)), undefined, request)).state, 'unknown');
   assert.equal((await loadPlatformReviewStatus('github-actions', previousSha, reader([{ ...run, created_at: new Date(Date.now() - 73 * 60 * 60_000).toISOString() }]), undefined, request)).state, 'stale');
+});
+
+test('dedicated Node review recognizes dynamic baseline and candidate names and keeps incompatible results visible', async () => {
+  const baselineTitle = 'Node runtime 26.15.1 baseline';
+  const run = { id: 124, run_attempt: 1, event: 'workflow_dispatch', name: baselineTitle, head_branch: 'main',
+    head_sha: previousSha, head_repository: { full_name: 'dalayonwebsite-continuum/company-portfolio' },
+    display_title: baselineTitle, status: 'completed', conclusion: 'failure',
+    created_at: new Date(Date.now() - 60_000).toISOString(), updated_at: new Date().toISOString() };
+  const jobs = [{ name: 'Verify trusted runtime and candidate scope', conclusion: 'success' },
+    { name: 'Exact Node runtime website and integration compatibility', conclusion: 'failure', steps: [{ name: 'Install locked dependencies', conclusion: 'failure' }] },
+    { name: 'Confirm exact successful runtime review', conclusion: 'skipped' }];
+  const reader = (targetRuns, targetJobs = jobs) => async url => ({ state: 'ok', data: String(url).includes('/jobs?') ? { jobs: targetJobs } : { total_count: targetRuns.length, workflow_runs: targetRuns } });
+  const baseline = await loadPlatformReviewStatus('node-runtime', previousSha, reader([run]), '26.15.1');
+  assert.equal(baseline.state, 'failed');
+  assert.equal(baseline.runId, run.id);
+  assert.match(baseline.reason, /Install locked dependencies/);
+  assert.equal((await loadPlatformReviewStatus('node-runtime', previousSha, reader([run]), '26.15.2')).state, 'not-run');
+  const candidateTitle = `Node runtime 26.15.1 ${candidateSha}`;
+  const candidate = { ...run, name: candidateTitle, display_title: candidateTitle, conclusion: 'success' };
+  const passingJobs = jobs.map(job => ({ ...job, conclusion: 'success' }));
+  const request = { number: 18, sha: candidateSha };
+  assert.equal((await loadPlatformReviewStatus('node-runtime', previousSha, reader([candidate], passingJobs), undefined, request)).state, 'passed');
+  assert.equal((await loadPlatformReviewStatus('node-runtime', previousSha, reader([candidate], passingJobs), undefined, { ...request, sha: stagingSha })).state, 'not-run');
+  assert.equal((await loadPlatformReviewStatus('node-runtime', previousSha, reader([{ ...candidate, name: baselineTitle }], passingJobs), undefined, request)).state, 'not-run');
 });
 
 function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls = [], failedRegistry = false, failedGithub = false, latest = '1.0.0', scopedLatest = null, scopedUnavailable = false, checkerLatest, toolchainLatest = {}, issueStates = {}, behindBy = 0, candidateBehind = 0, mainAvailable = true, manifests = {}, candidateFiles = [], qaSteps = [] } = {}) {
