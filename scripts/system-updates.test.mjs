@@ -258,6 +258,21 @@ test('Update All blockers prevent approval even after combined QA passes and rep
   assert.equal(noUpdates.state, 'no-updates');
 });
 
+test('Update All recognizes manual and automatic dynamic run names from GitHub', async () => {
+  const old = { ...preparationRun, id: batchRunId - 1, head_sha: stagingSha };
+  const report = { ...preparedReport, included: [] };
+  for (const name of ['Prepare DALAYON Update All manual', `Prepare DALAYON Update All ${'a'.repeat(64)}`]) {
+    const latest = { ...preparationRun, name, display_title: name };
+    const status = await batchFixture({ report, open: [excludedProposal], preparation: [latest, old] });
+    assert.equal(status.state, 'no-updates');
+    assert.equal(status.report.runId, batchRunId);
+    assert.match(status.preparationUrl, new RegExp(`/runs/${batchRunId}$`));
+    assert.equal((await batchFixture({ preparation: [{ ...latest, status: 'in_progress' }, old] })).state, 'preparing');
+    assert.equal((await batchFixture({ preparation: [{ ...latest, conclusion: 'failure' }, old] })).state, 'failed');
+  }
+  assert.equal((await batchFixture({ preparation: [{ ...preparationRun, name: 'Prepare DALAYON Update All unexpected' }, old] })).state, 'stale');
+});
+
 test('Update All approval status fails closed for stale candidates, new open requests, and mismatched reports', async () => {
   assert.equal((await batchFixture({ current: stagingSha })).state, 'stale');
   assert.equal((await batchFixture({ open: [pull(1, { sha: stagingSha }), excludedProposal] })).state, 'stale');

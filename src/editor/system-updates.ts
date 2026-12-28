@@ -501,13 +501,14 @@ export type SystemUpdateBatchStatus = {
   qa?: QaStatus;
 };
 
-function workflowRuns(result: JsonResult, name: string, branch: string, history = false): Record<string, unknown>[] | undefined {
+function workflowRuns(result: JsonResult, name: string | RegExp, branch: string, history = false): Record<string, unknown>[] | undefined {
   if (result.state !== 'ok') return undefined;
   const data = object(result.data);
   const count = data.total_count;
   if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 || !Array.isArray(data.workflow_runs) ||
     data.workflow_runs.length < Math.min(count, 100) || (!history && count > 100)) return undefined;
-  return data.workflow_runs.map(object).filter(run => run.event === 'workflow_dispatch' && run.name === name &&
+  return data.workflow_runs.map(object).filter(run => run.event === 'workflow_dispatch' &&
+    (typeof name === 'string' ? run.name === name : typeof run.name === 'string' && name.test(run.name)) &&
     run.head_branch === branch && object(run.head_repository).full_name === systemUpdateRepository && integer(run.id)).sort((a, b) =>
       (Date.parse(date(b.created_at) ?? '') || 0) - (Date.parse(date(a.created_at) ?? '') || 0) || (integer(b.id) ?? 0) - (integer(a.id) ?? 0));
 }
@@ -805,7 +806,9 @@ export async function loadSystemUpdateBatchStatus(currentMain: string | undefine
     read(`${githubApi}/actions/workflows/${systemUpdateBatchWorkflow}/runs?branch=main&event=workflow_dispatch&per_page=100`),
     read(`${githubApi}/branches/${systemUpdateBatchBranch}`),
   ]);
-  const runs = workflowRuns(prepareRuns, 'Update All - Prepare', 'main', true);
+  // GitHub's workflow-scoped endpoint can return the dynamic run-name in
+  // place of the configured workflow name. Recognize both trusted formats.
+  const runs = workflowRuns(prepareRuns, /^(?:Update All - Prepare|Prepare DALAYON Update All (?:manual|[a-f0-9]{64}))$/, 'main', true);
   if (!runs) return { state: 'unverified', reason: 'The Update All workflow status could not be verified.' };
   const run = runs[0];
   if (!run) return branch.state === 'missing' ? { state: 'not-run' } : { state: 'unverified', reason: 'No matching preparation run could be confirmed.' };
