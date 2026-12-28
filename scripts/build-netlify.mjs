@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 if ([process.env.BRANCH, process.env.HEAD].some(branch => branch?.startsWith('cms-migration/'))) {
   console.error('Major migration candidates run GitHub QA before deployment. Stage a reviewed candidate through cms-updates.');
@@ -29,6 +30,13 @@ if (updatePreview && (!clientId || !token || token === 'disabled')) {
 if (Boolean(clientId) !== Boolean(token)) {
   console.error('Set both NEXT_PUBLIC_TINA_CLIENT_ID and TINA_TOKEN to build the hosted editor.');
   process.exit(1);
+}
+
+console.log('[DALAYON build evidence] Node.js ' + process.version +
+  ', npm ' + (process.env.npm_config_user_agent?.match(/^npm\/(\d+\.\d+\.\d+)/)?.[1] ?? 'version unavailable'));
+for (const file of ['package.json', 'package-lock.json', 'netlify.toml', 'infra/gmail-push/Dockerfile']) {
+  console.log('[DALAYON build evidence] ' + file + ' SHA-256 ' +
+    createHash('sha256').update(readFileSync(file)).digest('hex'));
 }
 
 function run(entry, args, env = process.env) {

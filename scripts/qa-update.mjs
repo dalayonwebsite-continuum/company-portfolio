@@ -126,7 +126,7 @@ try {
   }, null, 2) + '\n');
   console.log('[QA] Created isolated checkout with no production credentials.');
   if (!editorOnly && !simulateFailure) {
-    run('System Updates release, staging and monitoring fixtures', '--test', ['scripts/system-updates.test.mjs', 'scripts/stage-system-update.test.mjs', 'scripts/prepare-tinacms-v4.test.mjs', 'scripts/prepare-typescript-7.test.mjs', 'scripts/auto-typescript-7-candidate.test.mjs', 'scripts/auto-typescript-7.test.mjs', 'scripts/typescript-diagnostics.test.mjs', 'scripts/update-all.test.mjs', 'scripts/system-release.test.mjs', 'scripts/system-update-actions.test.mjs', 'scripts/system-update-monitor.test.mjs', 'scripts/technology-stack.test.mjs', 'scripts/technology-platform-review.test.mjs']);
+    run('System Updates release, staging and monitoring fixtures', '--test', ['scripts/system-updates.test.mjs', 'scripts/stage-system-update.test.mjs', 'scripts/prepare-tinacms-v4.test.mjs', 'scripts/prepare-typescript-7.test.mjs', 'scripts/auto-typescript-7-candidate.test.mjs', 'scripts/auto-typescript-7.test.mjs', 'scripts/typescript-diagnostics.test.mjs', 'scripts/update-all.test.mjs', 'scripts/system-release.test.mjs', 'scripts/system-update-actions.test.mjs', 'scripts/system-update-monitor.test.mjs', 'scripts/technology-stack.test.mjs', 'scripts/technology-platform-review.test.mjs', 'scripts/provider-compatibility.test.mjs']);
     run('Policy approval and validation fixtures', '--test', ['scripts/policies.test.mjs']);
     run('Privacy retention, notification and request workflow fixtures', '--test', ['scripts/privacy-retention.test.mjs', 'scripts/privacy-records.test.mjs', 'scripts/privacy-retention-reminders.test.mjs', 'scripts/privacy-retention-automation.test.mjs', 'scripts/privacy-retention-sample.test.mjs', 'scripts/privacy-review-attention.test.mjs']);
     run('Branded app notifications and threaded replies', '--test', ['scripts/branded-inquiry.test.mjs', 'scripts/branded-booking.test.mjs', 'scripts/branded-newsletter.test.mjs', 'scripts/contact-reply-email.test.mjs', 'scripts/app-notification-sample.test.mjs']);
@@ -157,6 +157,12 @@ try {
     const preview = start('public build preview', astro, ['preview', '--host', '127.0.0.1', '--port', String(previewPort)]);
     await waitFor(preview, previewOrigin, /DALAYON/i);
     run('Public website and responsive regression checks', 'scripts/qa-browser.mjs', ['public', previewOrigin]);
+    if (process.env.QA_CROSS_BROWSER === '1' && !simulateFailure) {
+      for (const engine of ['firefox', 'webkit']) {
+        run('Public desktop/mobile ' + engine + ' smoke checks', 'scripts/qa-browser.mjs', ['public-smoke', previewOrigin],
+          { QA_BROWSER: engine });
+      }
+    }
     await stop(preview.child);
     assert.ok(!simulateFailure, 'The deliberate bad-link regression escaped the browser gate.');
 

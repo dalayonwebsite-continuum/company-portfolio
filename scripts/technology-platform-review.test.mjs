@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import {
-  readReviewInputs, verifyNodeRelease, readNetlifyNodePin, verifyNodeCandidate,
+  readReviewInputs, verifyNodeRelease, readNetlifyNodePin, verifyNodeCandidate, buildNodeRuntimeProposal,
   verifyActionCandidate, verifyOfficialAction, reviewPlatform, verifyAutomaticSource, repositoryApi,
 } from './technology-platform-review.mjs';
 
@@ -24,6 +24,18 @@ const normalRuntimeFiles = () => new Map([
   ['netlify.toml', delta(currentConfig, proposedConfig)],
   ['.github/workflows/system-updates.yml', delta(currentWorkflow, proposedWorkflow)],
 ]);
+
+test('automatic runtime preparation only changes exact supported pins and rejects unknown selectors', () => {
+  const files = new Map([['netlify.toml', currentConfig], ['.github/workflows/system-updates.yml', currentWorkflow],
+    ['infra/gmail-push/Dockerfile', 'FROM node:24-slim\nUSER node\n']]);
+  const proposal = buildNodeRuntimeProposal(files, version);
+  assert.equal(proposal.get('netlify.toml').after, proposedConfig);
+  assert.equal(proposal.get('.github/workflows/system-updates.yml').after, proposedWorkflow);
+  assert.equal(proposal.get('infra/gmail-push/Dockerfile').after, `FROM node:${version}-slim\nUSER node\n`);
+  assert.throws(() => buildNodeRuntimeProposal(files, '22.2.0'), /cannot downgrade/);
+  files.set('.github/workflows/unsafe.yml', 'node-version: ${{ inputs.runtime }}');
+  assert.throws(() => buildNodeRuntimeProposal(files, version), /selector requires individual review/);
+});
 
 test('requires the trusted current-main owner dispatch, and optional PR data must be paired', () => {
   const env = { REVIEW_KIND: 'node', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: repository,

@@ -30,7 +30,11 @@ export function securityCheckReport(report, { sha, runId, runAttempt }) {
     }
   }
   if (findings.length > 250 || (report.passed !== !findings.some(finding => ['production', 'blocking'].includes(finding.category)))) return unavailable;
-  const result = { ...identity, state: report.passed ? 'passed' : 'blocked', exception: report.exception.status, findings };
+  const due = typeof report.exception.reviewDueAt === 'string' && Number.isFinite(Date.parse(report.exception.reviewDueAt))
+    ? new Date(report.exception.reviewDueAt).toISOString() : undefined;
+  const review = due ? { reviewDueAt: due, reviewOverdue: report.exception.status === 'active' &&
+    Date.parse(checkedAt) >= Date.parse(due) } : {};
+  const result = { ...identity, state: report.passed ? 'passed' : 'blocked', exception: report.exception.status, findings, ...review };
   return JSON.stringify(result).length <= 55_000 ? result : unavailable;
 }
 
@@ -48,6 +52,7 @@ export function checkPayload(report) {
       summary: report.findings ? [
         `Verified npm advisory audit for commit ${report.sha}.`,
         `Accepted advisory exception: ${report.exception}.`,
+        ...(report.reviewDueAt ? [`Owner review: ${report.reviewDueAt.slice(0, 10)} (${report.reviewOverdue ? 'due' : 'upcoming'}).`] : []),
         ...['production', 'accepted', 'blocking', 'other'].map(category => `${category}: ${report.findings.filter(finding => finding.category === category).length}`),
         `See the [trusted workflow run](${runUrl}) for the audit output.`,
       ].join('\n\n') : 'The npm advisory result could not be verified. Review the trusted workflow run.',

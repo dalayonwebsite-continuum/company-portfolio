@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evaluateAudits, renderAuditSummary } from './qa-audit.mjs';
+import { evaluateAudits, renderAuditSummary, acceptedAdvisory } from './qa-audit.mjs';
+import { securityCheckReport, checkPayload } from './publish-security-audit.mjs';
 
 function finding(name, via, options = {}) {
   return { name, severity: 'high', via, nodes: ['node_modules/' + name], ...options };
@@ -54,6 +55,23 @@ test('accepts the current eight development findings and names the advisory', ()
   assert.equal(result.exception.status, 'active');
   assert.match(renderAuditSummary(result), /GHSA-mrhx-c7xc-m3w5/);
   assert.match(renderAuditSummary(result), /Temporarily accepted development findings: 8/);
+});
+
+test('reports the scoped advisory review checkpoint without treating it as a new authorization', () => {
+  const due = Date.parse(acceptedAdvisory.reviewDueAt);
+  const before = evaluateAudits(npmReport(currentFindings()), npmReport(), new Date(due - 1000));
+  const after = evaluateAudits(npmReport(currentFindings()), npmReport(), new Date(due));
+  assert.equal(before.exception.reviewOverdue, false);
+  assert.equal(after.exception.reviewOverdue, true);
+  assert.equal(after.exception.status, 'active');
+  assert.equal(after.passed, true);
+  assert.match(renderAuditSummary(after), /review due/);
+  const report = securityCheckReport(after, { sha: 'a'.repeat(40), runId: 1, runAttempt: 1 });
+  assert.equal(report.reviewDueAt, acceptedAdvisory.reviewDueAt);
+  assert.equal(report.reviewOverdue, true);
+  assert.match(checkPayload(report).output.summary, /Owner review: 2027-01-27 \(due\)/);
+  const resolved = evaluateAudits(npmReport(), npmReport(), new Date(due));
+  assert.equal(resolved.exception.reviewOverdue, false);
 });
 
 test('reports the exception as resolved when the advisory disappears', () => {

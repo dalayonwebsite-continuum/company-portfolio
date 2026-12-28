@@ -1,0 +1,71 @@
+name: Apply System Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      pull_request_number:
+        description: Exact prepared release pull request number
+        required: true
+        type: string
+      expected_head_sha:
+        description: Full exact tested cms-release pull request head SHA
+        required: true
+        type: string
+      expected_base_sha:
+        description: Full exact current main SHA reviewed as the release base
+        required: true
+        type: string
+      approve_apply:
+        description: I approve applying this exact verified release to main. Website publication remains a separate action.
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: stage-system-update
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: Apply only the exact approved release PR
+    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+      checks: read
+      statuses: read
+      deployments: read
+    steps:
+      - name: Verify trusted release receipt, checks and exact expected-head merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_PR: ${{ inputs.pull_request_number }}
+          EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
+          EXPECTED_BASE_SHA: ${{ inputs.expected_base_sha }}
+          APPROVE_APPLY: ${{ inputs.approve_apply }}
+        run: |
+          node --input-type=module <<'NODE'
+          // Run only policy loaded from immutable trusted main.
+          const sha = process.env.GITHUB_SHA;
+          if (process.env.GITHUB_REF !== 'refs/heads/main' ||
+              process.env.GITHUB_REPOSITORY !== 'dalayonwebsite-continuum/company-portfolio' ||
+              !/^[a-f0-9]{40}$/.test(sha ?? '')) throw new Error('Dispatch from DALAYON main only.');
+          async function load(file) {
+            const response = await fetch('https://api.github.com/repos/dalayonwebsite-continuum/company-portfolio/contents/scripts/' + file + '?ref=' + sha, {
+              headers: { Authorization: 'Bearer ' + process.env.GH_TOKEN, Accept: 'application/vnd.github.raw+json',
+                'X-GitHub-Api-Version': '2022-11-28' }, redirect: 'error', signal: AbortSignal.timeout(30000),
+            });
+            if (!response.ok) throw new Error('Unable to retrieve trusted main policy: HTTP ' + response.status);
+            const source = await response.text();
+            if (!source.length || source.length > 100000) throw new Error('Invalid trusted policy response.');
+            return import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+          }
+          const policy = await load('stage-system-update.mjs');
+          const { runApplyRelease } = await load('system-release.mjs');
+          await runApplyRelease(policy);
+          NODE

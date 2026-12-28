@@ -3,6 +3,7 @@ import { isContactFormName } from '../lib/site-forms';
 import { isNewsletterFormName } from '../lib/newsletter-form.mjs';
 import { newsletterConsentDisposition, retentionDate, retentionReferencePattern, type NewsletterConsent, type RetentionStatus } from '../lib/privacy-retention';
 import { klaviyoListSettings } from './klaviyo-status';
+import { providerApiVersions } from '../lib/provider-compatibility.mjs';
 
 const pageSize = 25;
 const overviewPageSize = 100;
@@ -96,7 +97,7 @@ async function getNewsletterPage({ apiKey, listId }: NewsletterList, cursor?: st
   const { body } = await getJson(url, {
     Authorization: 'Klaviyo-API-Key ' + apiKey,
     Accept: 'application/vnd.api+json',
-    revision: '2026-10-15',
+    revision: providerApiVersions.klaviyo,
   }, options?.signal);
   const { data, links } = klaviyoPage.parse(body);
   const records = data.flatMap(({ attributes: profile }) => {
@@ -259,7 +260,7 @@ export async function getRetentionNewsletterConsent(email: string, signal: Abort
     url.search = new URLSearchParams({ filter: `equals(email,${JSON.stringify(normalized)})`,
       'fields[profile]': 'email,subscriptions', 'additional-fields[profile]': 'subscriptions' }).toString();
     const { body } = await getJson(url, {
-      Authorization: 'Klaviyo-API-Key ' + settings.apiKey, Accept: 'application/vnd.api+json', revision: '2026-10-15',
+      Authorization: 'Klaviyo-API-Key ' + settings.apiKey, Accept: 'application/vnd.api+json', revision: providerApiVersions.klaviyo,
     }, signal);
     const { data, links } = klaviyoPage.parse(body);
     const exact = data.filter(({ attributes }) => attributes.email?.trim().toLowerCase() === normalized);

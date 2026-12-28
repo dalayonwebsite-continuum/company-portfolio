@@ -16,6 +16,7 @@ const dependencyFields = new Set(['dependencies', 'devDependencies', 'optionalDe
 const directDependencyFields = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 const corePackages = ['tinacms', '@tinacms/tinacms'];
 const maxMigrationFiles = 200;
+export const maximumQaAgeMs = 72 * 60 * 60 * 1000;
 const migrationEditorPaths = new Set([
   'src/editor/BlogPreview.astro', 'src/editor/EditorArticle.astro', 'src/editor/HomePreview.astro',
   'src/editor/PagePreview.astro', 'src/editor/ProjectPreview.astro', 'src/editor/SettingsBody.astro',
@@ -573,7 +574,18 @@ export function selectLatestQaRun(runs, pr, workflowId, mainSha) {
   requireCondition(latest.pull_requests.some(link => link.number === pr.number &&
     link.head.sha === pr.head.sha && link.base?.ref === mainBranch && link.base.sha === mainSha),
     'The successful run tested a different main commit. Refresh the candidate and run QA again.');
+  assertFreshQaRun(latest);
   return latest;
+}
+
+// A passing result does not remain indefinitely valid if official advisories or
+// the build environment change. Use the run start, not a mutable update timestamp.
+export function assertFreshQaRun(run, now = Date.now()) {
+  const startedAt = Date.parse(run?.run_started_at || run?.created_at);
+  requireCondition(Number.isFinite(startedAt) && Number.isFinite(now) &&
+    startedAt <= now + 5 * 60 * 1000 && now - startedAt <= maximumQaAgeMs,
+  'Candidate QA or its security audit is older than 72 hours or has an unverifiable timestamp. Run fresh QA on this exact candidate.');
+  return new Date(startedAt).toISOString();
 }
 
 export function verifyQaJobs(jobs) {
@@ -688,6 +700,7 @@ export function selectLatestAutomaticQaRun(runs, headSha, branch, workflowId) {
   requireCondition(latest?.name === 'System Updates QA' && latest.status === 'completed' && latest.conclusion === 'success' &&
     Number.isSafeInteger(latest.id) && Number.isInteger(latest.run_attempt) && latest.run_attempt > 0,
     'The latest System Updates QA dispatch for this exact automatic candidate must complete successfully.');
+  assertFreshQaRun(latest);
   return latest;
 }
 
@@ -785,7 +798,8 @@ async function verifyTypeScriptObservation(observeTypeScript, lock, version) {
 }
 
 export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScript, readPublication = async (...args) =>
-  (await import('./auto-typescript-7-artifact.mjs')).readPublicationArtifact(...args)) {
+  (await import('./auto-typescript-7-artifact.mjs')).readPublicationArtifact(...args), verifyRegistryArtifacts = async (...args) =>
+  (await import('./registry-release-evidence.mjs')).verifyRoutineRegistryArtifacts(...args)) {
   await verifyAdministrators(api, inputs.actors);
   const mainSha = await readRef(api, mainBranch);
   requireCondition(mainSha === inputs.workflowSha, 'Main advanced after dispatch. Run staging from the latest main branch.');
@@ -812,11 +826,13 @@ export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScrip
   const previousManifest = await readManifest(api, mainSha);
   const proposedManifest = await readManifest(api, inputs.headSha);
   let officialRelease, technologyPlan, technologyLock;
+  let baseRegistryLock, candidateRegistryLock;
   if (typescriptMigration) {
     await verifyMigrationFileTypes(api, candidateCommit, mainSha, files);
     verifyTypeScriptMigrationManifest(previousManifest, proposedManifest, migration);
     typescriptBaseline ??= await readLockfile(api, mainSha);
     const candidateLock = await readLockfile(api, inputs.headSha);
+    [baseRegistryLock, candidateRegistryLock] = [typescriptBaseline, candidateLock];
     const previousConfig = await readJsonFile(api, 'tsconfig.json', mainSha, 64 * 1024);
     const candidateConfig = await readJsonFile(api, 'tsconfig.json', inputs.headSha, 64 * 1024);
     verifyTypeScriptMigrationConfig(previousConfig, candidateConfig, proposedManifest);
@@ -828,22 +844,26 @@ export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScrip
     await verifyManifestFiles(api, candidateCommit, files);
     verifyTechnologyMajorManifest(previousManifest, proposedManifest, migration);
     technologyLock = await readLockfile(api, inputs.headSha);
-    technologyPlan = verifyTechnologyMajorLock(previousManifest, proposedManifest, await readLockfile(api, mainSha), technologyLock, pr);
+    [baseRegistryLock, candidateRegistryLock] = [await readLockfile(api, mainSha), technologyLock];
+    technologyPlan = verifyTechnologyMajorLock(previousManifest, proposedManifest, baseRegistryLock, technologyLock, pr);
     officialRelease = await verifyOfficialTechnologyReleases(technologyPlan.changes, technologyLock, fetcher);
   } else if (migration) {
     await verifyMigrationFileTypes(api, candidateCommit, mainSha, files);
     verifyMigrationManifest(previousManifest, proposedManifest, migration);
     officialRelease = await verifyOfficialV4Release(migration, fetcher);
     const candidateLock = await readLockfile(api, inputs.headSha);
+    [baseRegistryLock, candidateRegistryLock] = [await readLockfile(api, mainSha), candidateLock];
     verifyMigrationLock(proposedManifest, candidateLock, migration, officialRelease);
-    verifyRoutineTypeScriptUpdate(await readLockfile(api, mainSha), candidateLock);
+    verifyRoutineTypeScriptUpdate(baseRegistryLock, candidateLock);
   } else {
     await verifyManifestFiles(api, candidateCommit, files);
     verifyManifest(previousManifest, proposedManifest);
     const [previousLock, proposedLock] = await Promise.all([readLockfile(api, mainSha), readLockfile(api, inputs.headSha)]);
+    [baseRegistryLock, candidateRegistryLock] = [previousLock, proposedLock];
     verifyRoutineCoreUpdate(previousLock, proposedLock, previousManifest, proposedManifest);
     verifyRoutineTechnologyMajorUpdate(previousManifest, proposedManifest, previousLock, proposedLock);
   }
+  const registryArtifacts = await verifyRegistryArtifacts(baseRegistryLock, candidateRegistryLock);
   const qa = await readLatestQa(api, pr, mainSha, automaticBranch, inputs.headSha);
 
   const previousStaging = await readRef(api, stagingBranch, true);
@@ -855,7 +875,8 @@ export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScrip
       migration ? '\nReviewed core release: ' + migration.packageName + '@' + migration.version : '';
   const kind = typescriptMigration ? 'typescript-7' : technologyMajor ? 'technology-major' : migration ? 'tinacms-v4' : 'routine';
   const message = title + '\n\nCandidate: ' + inputs.headSha + reviewedRelease +
-    '\nVerified QA run: ' + qa.id + ' (attempt ' + qa.run_attempt + ')\n' +
+    '\nVerified QA run: ' + qa.id + ' (attempt ' + qa.run_attempt + ')' +
+    '\nVerified changed registry artifacts: ' + registryArtifacts + '\n' +
     stageApprovalReceipt(inputs, kind, inputs.headSha, technologyPlan?.majors);
   let stagedSha;
   let alreadyStaged = false;
@@ -901,6 +922,8 @@ export async function stageUpdate(api, inputs, fetcher = fetch, observeTypeScrip
     requireCondition(isDeepStrictEqual(await verifyOfficialV4Release(migration, fetcher), officialRelease),
       'Official TinaCMS v4 release metadata changed during staging. Review the release and candidate again.');
   }
+  requireCondition(await verifyRegistryArtifacts(baseRegistryLock, candidateRegistryLock) === registryArtifacts,
+    'Changed official registry release evidence no longer matches the reviewed candidate.');
   await verifyCurrentCandidate(api, inputs, mainSha, qa, automaticBranch);
   requireCondition(await readRef(api, stagingBranch, true) === previousStaging,
     'Another staging update advanced the branch. Review the current stage and try again.');

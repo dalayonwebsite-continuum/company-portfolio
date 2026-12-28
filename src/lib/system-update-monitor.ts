@@ -21,6 +21,8 @@ export type SecurityAuditStatus = {
   blocking?: number;
   other?: number;
   exception?: 'active' | 'resolved' | 'review-required' | 'unknown';
+  reviewDueAt?: string;
+  reviewOverdue?: boolean;
   findings?: SecurityFinding[];
 };
 
@@ -94,12 +96,13 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
     if (compilerRequest && (automaticReview || request !== compilerPrimary)) continue;
     if (request.stageEligible && !request.requiresMigrationReview && !request.reviewReason &&
       !request.candidateType && included.has(`${request.number}:${request.sha}`)) continue;
-    const eligible = request.candidateType ? request.migrationEligible : request.stageEligible && !request.requiresMigrationReview;
+    const eligible = request.candidateType ? request.migrationEligible : request.releaseCandidate?.baseSha === currentMain && Boolean(request.releaseCandidate) || request.stageEligible && !request.requiresMigrationReview;
     const compatibility = request.compatibility;
-    const state = request.qa?.state === 'passed' && eligible ? 'ready' : request.qa?.state === 'failed' || request.qa?.state === 'stale' ||
+    const qa = request.reviewPath ? request.platformQa : request.qa;
+    const state = qa?.state === 'passed' && (eligible || request.reviewPath) ? 'ready' : qa?.state === 'failed' || qa?.state === 'stale' ||
       compatibility?.state === 'waiting' || compatibility?.state === 'unknown' ? 'warning' : 'review';
-    items.push({ key: `pr:${request.number}:${request.sha}:${request.qa?.state ?? 'unverified'}${compatibility ? `:${compatibility.state}` : ''}${compilerRequest && compiler ? `:${compiler.revision}` : ''}`, label: `#${request.number} ${request.title}`, href: `#request-${request.number}`, state,
-      detail: state === 'ready' ? 'Exact candidate tests passed; review before staging.' : compatibility?.reason ?? request.migrationReason ?? request.reviewReason ?? request.qa?.reason ?? (compilerRequest ? compiler?.guidance : undefined) ?? 'Review the update and its test status.' });
+    items.push({ key: `pr:${request.number}:${request.sha}:${qa?.state ?? 'unverified'}${compatibility ? `:${compatibility.state}` : ''}${compilerRequest && compiler ? `:${compiler.revision}` : ''}`, label: `#${request.number} ${request.title}`, href: `#request-${request.number}`, state,
+      detail: state === 'ready' ? request.releaseCandidate ? 'Exact release candidate tests passed; review before applying to main.' : 'Exact candidate tests passed; review before staging.' : request.releaseReason ?? compatibility?.reason ?? request.migrationReason ?? qa?.reason ?? request.reviewReason ?? (compilerRequest ? compiler?.guidance : undefined) ?? 'Review the update and its test status.' });
   }
   if (automaticReview && automaticCompiler) {
     const ready = automaticCompiler.state === 'ready' || Boolean(automaticStage && stageReady);
@@ -114,31 +117,20 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
   const stack = status?.technologyStack;
   if (stack) {
     const requests = (status?.openRequests ?? []).filter(request => request.state === 'open');
-    const represented = (name: string, path: string, latest?: string) => requests.some(request => {
-      const direct = /^Bump (.+?) from \d+\.\d+\.\d+ to (\d+\.\d+\.\d+)$/i.exec(request.title);
-      if (direct?.[1] === name && direct[2] === latest) return true;
-      if (path === 'major' && request.candidateType === 'technology-major') {
-        if (/\bfontsource-major group\b/i.test(request.title)) return name.startsWith('@fontsource/') || name.startsWith('@fontsource-variable/');
-        if (/\breact-major group\b/i.test(request.title)) return ['react', 'react-dom', '@types/react', '@types/react-dom'].includes(name);
-        if (/\bastro-major group\b/i.test(request.title)) return name === 'astro' || name.startsWith('@astrojs/');
-      }
-      if (path === 'batch' && /\b(?:group)\b/i.test(request.title)) {
-        if (/\bcompatible-dependencies\b/i.test(request.title)) return !request.candidateType;
-        if (/\bastro group\b/i.test(request.title)) return name === 'astro' || name.startsWith('@astrojs/');
-        if (/\btinacms group\b/i.test(request.title)) return name === 'tinacms' || name.startsWith('@tinacms/');
-      }
-      return false;
-    });
+    const represented = (name: string, latest?: string) => Boolean(currentMain && requests.some(request =>
+      request.dependencyScopeState === 'verified' && request.dependencyScope?.baseSha === currentMain &&
+      request.dependencyScope.changes.some(change => change.name === name && change.to === latest)));
     const uncovered = stack.dependencies.filter(dependency => dependency.state === 'available' && dependency.latest &&
       !['typescript', 'tina'].includes(dependency.path) &&
       !(status?.packages ?? []).some(pkg => pkg.name === dependency.name && pkg.latest === dependency.latest && pkg.state === 'available') &&
-      !represented(dependency.name, dependency.path, dependency.latest));
+      !represented(dependency.name, dependency.latest));
     for (const path of ['batch', 'major'] as const) {
       const updates = uncovered.filter(dependency => dependency.path === path);
       if (!updates.length) continue;
       const versions = updates.map(update => `${update.name}@${update.latest}`).sort();
-      items.push({ key: `stack:${path}:${versions.join(',')}`, label: `${updates.length} stable npm ${path === 'major' ? 'major upgrade' : 'update'}${updates.length === 1 ? '' : 's'} to review`,
-        href: '#technology-stack-title', state: 'review', detail: `${versions.slice(0, 5).join(', ')}${versions.length > 5 ? ` and ${versions.length - 5} more` : ''}. ${path === 'major' ? 'Each major requires individual migration and compatibility review.' : 'Scheduled dependency requests and Update All prepare compatible changes for testing.'}` });
+      const cooling = updates.filter(dependency => dependency.cooldownState === 'waiting').length;
+      items.push({ key: `stack:${path}:${versions.join(',')}:${cooling}`, label: `${updates.length} stable npm ${path === 'major' ? 'major upgrade' : 'update'}${updates.length === 1 ? '' : 's'} to review`,
+        href: '#technology-stack-title', state: 'review', detail: `${versions.slice(0, 5).join(', ')}${versions.length > 5 ? ` and ${versions.length - 5} more` : ''}. ${cooling ? `${cooling} still within the release cooldown. ` : ''}${path === 'major' ? 'Each major requires individual migration and compatibility review.' : 'Scheduled dependency requests and Update All prepare compatible changes for testing.'}` });
     }
     if ((stack.node.state === 'available' || stack.node.supported === false) && !requests.some(request => request.reviewPath === 'node-runtime')) {
       items.push({ key: `stack:node:${stack.node.latest ?? 'support-ended'}:${stack.node.configured.join(',')}`, label: 'Review Node.js runtime',
@@ -177,7 +169,9 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
     summarized.add(identity);
     items.push({ key: `security:${finding.category}:${finding.name}:${finding.severity}`, label: `${finding.name} · ${finding.severity}`, href: '#security-title', state: finding.category === 'other' ? 'review' : 'warning', detail: `${finding.category === 'production' ? 'Production' : 'Development'} dependency advisory.` });
   }
-  if (security?.exception === 'resolved' || security?.exception === 'review-required') {
+  if (security?.exception === 'active' && security.reviewDueAt && (security.reviewOverdue || Date.parse(security.reviewDueAt) <= Date.now())) {
+    items.push({ key: `exception:review-due:${security.reviewDueAt}`, label: 'Temporary advisory exception review is due', href: '#security-title', state: 'warning', detail: 'Review the previously accepted development risk and upstream compatibility evidence.' });
+  } else if (security?.exception === 'resolved' || security?.exception === 'review-required') {
     items.push({ key: `exception:${security.exception}`, label: 'Review the temporary advisory exception', href: '#security-title', state: 'review', detail: 'The latest audit changed the status of the accepted exception.' });
   }
   const incomplete = !status || status.packages.some(pkg => pkg.state === 'unknown') || status.v4.state === 'unknown' ||
@@ -185,6 +179,7 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
     || Boolean(batch && ['ready', 'staged'].includes(batch.state) && !verifiedReport)
     || Boolean(needsCompilerReview && (compiler?.incomplete || automaticCompiler?.state === 'unverified'))
     || Boolean(stack?.incomplete)
+    || Boolean(status?.openRequests.some(request => request.dependencyScopeState === 'unverified'))
     || !security || security.state === 'unverified';
   return { count: status || (security && security.state !== 'unverified') ? items.length : null, incomplete, items };
 }

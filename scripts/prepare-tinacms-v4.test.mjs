@@ -22,6 +22,9 @@ function fakeApi(options = {}) {
     async request(path, config = {}) {
       calls.push({ path, ...config });
       if (path === '/collaborators/owner/permission') return { permission: options.permission ?? 'admin' };
+      if (path === '/actions/workflows/auto-review-technology.yml') return { id: 42, name: 'Technology stack automatic review', path: '.github/workflows/auto-review-technology.yml' };
+      if (path === '/actions/runs/51/attempts/1') return { id: 51, run_attempt: 1, workflow_id: 42, head_sha: options.staleSource ? changed : main,
+        head_branch: 'main', head_repository: { full_name: repository }, event: 'workflow_run', status: 'in_progress' };
       if (path === '/git/ref/heads/main') return ref('main', options.advanced && ++reads > 1 ? changed : main);
       if (path === '/git/ref/heads/' + branch) return options.existing ? ref(branch, changed) : null;
       assert.equal(path, '/git/refs');
@@ -43,6 +46,26 @@ test('requires explicit main dispatch and a stable v4 core version', () => {
   assert.throws(() => readPrepareInputs({ ...dispatch(), GITHUB_REF: 'refs/heads/cms-updates' }), /main only/);
   assert.throws(() => readPrepareInputs({ ...dispatch(), V4_CORE_PACKAGE: '@tinacms/cli' }), /official TinaCMS core/);
   assert.throws(() => readPrepareInputs({ ...dispatch(), EXPECTED_V4_VERSION: '4.0.0-beta.1' }), /stable version 4/);
+});
+
+test('only exact trusted automatic review can prepare after verified cooldown and existing branches remain untouched', async () => {
+  const automated = { ...dispatch(), GITHUB_ACTOR: 'github-actions[bot]', GITHUB_TRIGGERING_ACTOR: 'github-actions[bot]',
+    AUTO_REVIEW_RUN: '51', AUTO_REVIEW_ATTEMPT: '1', AUTO_MAIN_SHA: main };
+  const data = readPrepareInputs(automated);
+  assert.deepEqual(data.automatic, { runId: 51, attempt: 1 });
+  assert.throws(() => readPrepareInputs({ ...automated, AUTO_MAIN_SHA: changed }), /trusted automatic review/);
+  const early = fakeApi();
+  await assert.rejects(prepareMigrationBranch(early, data, async () => release, async () => false), /cooldown/);
+  assert.equal(early.calls.some(call => call.method === 'POST'), false);
+  const stale = fakeApi({ staleSource: true });
+  await assert.rejects(prepareMigrationBranch(stale, data, async () => release, async () => true), /source run/);
+  assert.equal(stale.calls.some(call => call.method === 'POST'), false);
+  const eligible = fakeApi();
+  assert.equal((await prepareMigrationBranch(eligible, data, async () => release, async () => true)).state, 'created');
+  assert.equal(eligible.calls.filter(call => call.method === 'POST').length, 1);
+  const preserved = fakeApi({ existing: true });
+  assert.equal((await prepareMigrationBranch(preserved, data, async () => release, async () => true)).state, 'existing');
+  assert.equal(preserved.calls.some(call => call.method === 'POST'), false);
 });
 
 test('reads only official core registry latest and rejects missing, prerelease, foreign or older releases', async () => {
