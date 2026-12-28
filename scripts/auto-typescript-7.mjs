@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { readTypeScriptMigrationObservation } from './typescript-migration-observation.mjs';
 import { readOfficialTypeScriptLatest } from './prepare-typescript-7.mjs';
-import { verifyQaJobs } from './stage-system-update.mjs';
+import { assertFreshQaRun, verifyQaJobs } from './stage-system-update.mjs';
 import { readPublicationArtifact } from './auto-typescript-7-artifact.mjs';
 
 export const repository = 'dalayonwebsite-continuum/company-portfolio';
@@ -223,8 +223,12 @@ export async function qaAndNotify(api, input, receipt, readCurrent, wait = ms =>
   let run = await latestCandidateQa(api, receipt, workflow);
   if (!run) {
     await api.request(`/actions/workflows/${qaWorkflow}/dispatches`, { method: 'POST', body: { ref: receipt.branch, inputs: { expected_head_sha: receipt.headSha } } });
+  } else if (run.status === 'completed' && run.conclusion === 'success' &&
+    Date.now() - Date.parse(run.run_started_at || run.created_at) > 72 * 60 * 60 * 1000) {
+    await api.request(`/actions/workflows/${qaWorkflow}/dispatches`, { method: 'POST', body: { ref: receipt.branch, inputs: { expected_head_sha: receipt.headSha } } });
+    return 'testing';
   } else if (run.status === 'completed' && run.conclusion !== 'success' &&
-    (input.event === 'workflow_dispatch' || (run.run_attempt === 1 && ['cancelled', 'timed_out', 'startup_failure', 'stale'].includes(run.conclusion)))) {
+    (input.event === 'workflow_dispatch' || run.run_attempt === 1 && run.conclusion === 'startup_failure')) {
     // Transient runner failures get one automatic retry. A trusted manual
     // fallback may retry an actual failed compatibility test after review.
     const previousAttempt = run.run_attempt;
@@ -243,6 +247,7 @@ export async function qaAndNotify(api, input, receipt, readCurrent, wait = ms =>
   }
   if (run?.status !== 'completed') return 'testing';
   if (run.conclusion !== 'success') return 'failed';
+  assertFreshQaRun(run);
   const jobs = await api.request(`/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
   verifyQaJobs(jobs?.jobs);
   if (!await isCurrent()) return 'stale';
@@ -253,7 +258,8 @@ export async function qaAndNotify(api, input, receipt, readCurrent, wait = ms =>
   return notifyOwner(api, receipt, run, async () => {
     if (!await isCurrent()) return false;
     const currentQa = await latestCandidateQa(api, receipt, workflow);
-    return currentQa?.id === run.id && currentQa.run_attempt === run.run_attempt && currentQa.status === 'completed' && currentQa.conclusion === 'success';
+    if (currentQa?.id !== run.id || currentQa.run_attempt !== run.run_attempt || currentQa.status !== 'completed' || currentQa.conclusion !== 'success') return false;
+    try { assertFreshQaRun(currentQa); return true; } catch { return false; }
   });
 }
 

@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { providerApiVersions } from '../lib/provider-compatibility.mjs';
 
 export const prerender = false;
 
@@ -26,7 +27,7 @@ export const GET: APIRoute = async () => {
       headers: {
         Authorization: 'Klaviyo-API-Key ' + apiKey,
         Accept: 'application/vnd.api+json',
-        revision: '2026-10-15',
+        revision: providerApiVersions.klaviyo,
       },
       redirect: 'error',
       signal: AbortSignal.timeout(6_000),

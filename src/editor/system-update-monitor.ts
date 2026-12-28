@@ -12,6 +12,7 @@ import {
 import { publishedProduction, sendOwnerNotification, type OwnerNotificationOutcome } from '../../netlify/lib/owner-notification.mjs';
 import { contactReplySettings } from './contact-reply-settings';
 import { githubSystemUpdateReadFetcher } from './system-update-read';
+import { providerReviewSignals, readPublicProviderCompatibility } from '../lib/provider-compatibility.mjs';
 import { downloadSecurityArtifact, maximumSecurityArchiveBytes, securityArtifactName } from './system-security-artifact';
 import type { SystemUpdateStatus } from './system-updates';
 
@@ -44,12 +45,12 @@ const statusSchema = z.strictObject({
   checkedAt: timestamp.optional(),
   url: z.string().regex(/^https:\/\/github\.com\/dalayonwebsite-continuum\/company-portfolio\/actions\/runs\/\d+$/).optional(),
   production: count.optional(), accepted: count.optional(), blocking: count.optional(), other: count.optional(),
-  exception: exceptionSchema.optional(), findings: z.array(findingSchema).max(250).optional(),
+  exception: exceptionSchema.optional(), findings: z.array(findingSchema).max(250).optional(), reviewDueAt: timestamp.optional(), reviewOverdue: z.boolean().optional(),
 });
 const reportSchema = z.strictObject({
   version: z.literal(1), sha: z.string().regex(/^[a-f\d]{40}$/), runId: z.number().int().positive(), runAttempt: z.number().int().positive(),
   checkedAt: timestamp, state: z.enum(['unverified', 'passed', 'blocked']), exception: exceptionSchema,
-  findings: z.array(findingSchema).max(250).optional(),
+  findings: z.array(findingSchema).max(250).optional(), reviewDueAt: timestamp.optional(), reviewOverdue: z.boolean().optional(),
 });
 
 type AuditReader = (url: string) => ReturnType<typeof readSystemUpdateJson>;
@@ -94,7 +95,8 @@ function verifiedAuditReport(report: z.infer<typeof reportSchema> | undefined, r
     accepted: report.findings.filter(finding => finding.category === 'accepted').length,
     blocking: report.findings.filter(finding => finding.category === 'blocking').length,
     other: report.findings.filter(finding => finding.category === 'other').length,
-    findings: report.findings, exception: report.exception };
+    findings: report.findings, exception: report.exception,
+    ...(report.reviewDueAt ? { reviewDueAt: report.reviewDueAt, reviewOverdue: report.exception === 'active' && (report.reviewOverdue === true || Date.parse(report.reviewDueAt) <= Date.now()) } : {}) };
 }
 
 async function latestSecurityRun(sha: string, read: AuditReader) {
@@ -216,6 +218,7 @@ export type SystemUpdateMonitorDependencies = {
   write: (ledger: Ledger, etag?: string) => Promise<{ modified: boolean; etag?: string }>;
   scan: () => Promise<SystemUpdateStatus | undefined>;
   audit: () => Promise<SecurityAuditStatus>;
+  providers?: () => ReturnType<typeof readPublicProviderCompatibility>;
   send: (key: string, body: { text: string; html: string }) => Promise<OwnerNotificationOutcome>;
   clock: () => Date;
 };
@@ -262,7 +265,7 @@ async function bounded<T>(work: () => Promise<T>, timeout: number): Promise<T> {
 export function renderSystemUpdateEmail(items: readonly SystemUpdateAttentionItem[], snapshot: SystemUpdateMonitorSnapshot) {
   return renderDalayonEmail({
     eyebrow: 'SYSTEM UPDATES', title: 'System Updates need review',
-    intro: 'New dependency, GitHub review or security signals are available for your attention. No update or release has been approved.',
+    intro: 'New dependency, GitHub review, security or external service signals are available for your attention. Review them in the owner editor before an update or release.',
     sections: [{ heading: 'Current review status', rows: [
       { label: 'New review signals', value: items.length }, { label: 'Available packages', value: snapshot.availablePackages },
       { label: 'Open update requests', value: snapshot.openRequests }, { label: 'Urgent security findings', value: snapshot.urgentSecurity },
@@ -273,8 +276,8 @@ export function renderSystemUpdateEmail(items: readonly SystemUpdateAttentionIte
   });
 }
 
-function snapshot(status: SystemUpdateStatus | undefined, security: SecurityAuditStatus, now: Date): SystemUpdateMonitorSnapshot {
-  const queue = getSystemUpdateAttention(status, security);
+function snapshot(status: SystemUpdateStatus | undefined, security: SecurityAuditStatus, now: Date,
+  queue: ReturnType<typeof getSystemUpdateAttention>): SystemUpdateMonitorSnapshot {
   const urgent = new Set((security.findings ?? []).filter(finding => finding.category === 'production' || finding.category === 'blocking')
     .map(finding => `${finding.name}:${finding.severity}`));
   return {
@@ -305,11 +308,16 @@ export async function runSystemUpdateMonitorWithDependencies(approved: boolean, 
     return true;
   };
   try {
-    const [state, security] = await Promise.all([
+    const [state, security, providers] = await Promise.all([
       bounded(deps.scan, 13_000).catch(() => undefined), bounded(deps.audit, 13_000).catch(() => ({ state: 'unverified' } as const)),
+      deps.providers ? bounded(deps.providers, 10_000).catch(() => undefined) : undefined,
     ]);
-    const report = snapshot(state, security, now);
     const queue = getSystemUpdateAttention(state, security);
+    const providerItems = providerReviewSignals(providers);
+    queue.items.push(...providerItems);
+    if (queue.count !== null) queue.count += providerItems.length;
+    if (deps.providers && (!providers || providers.providers.some(provider => provider.serviceState === 'unknown'))) queue.incomplete = true;
+    const report = snapshot(state, security, now, queue);
     if (queue.incomplete) queue.items.push({ key: 'monitor-incomplete', label: 'Monitoring coverage needs verification', href: '#security-title', state: 'warning' });
     const present = new Map(queue.items.map(item => [digest(item.key), item]));
     const retained = queue.incomplete ? ledger.keys : ledger.keys.filter(key => present.has(key));
@@ -343,7 +351,7 @@ export async function runSystemUpdateMonitor(context: unknown, scan: SystemUpdat
   if (!systemUpdateMonitorProduction(context)) return 'disabled';
   const store = hostedStore();
   return runSystemUpdateMonitorWithDependencies(true, {
-    ...store, scan, audit: () => loadSystemUpdateSecurityAudit(), clock: () => new Date(),
+    ...store, scan, audit: () => loadSystemUpdateSecurityAudit(), providers: () => readPublicProviderCompatibility(), clock: () => new Date(),
     send: (key, body) => sendOwnerNotification({ storeName: 'dalayon-branded-systemupdates-notifications',
       kind: 'systemupdates', key, subject: 'DALAYON System Updates need review', body }),
   });

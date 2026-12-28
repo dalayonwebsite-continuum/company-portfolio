@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  readStageInputs, selectLatestQaRun, stageUpdate, verifyComparison, verifyManifest, verifyPullRequest, verifyQaJobs,
+  readStageInputs, selectLatestQaRun, stageUpdate as stageUpdateWithRegistry, verifyComparison, verifyManifest, verifyPullRequest, verifyQaJobs,
   verifyMigrationLock, verifyMigrationManifest, verifyOfficialV4Release, verifyRoutineCoreUpdate, stageApprovalReceipt,
   verifyTypeScriptMigrationConfig, verifyTypeScriptMigrationLock, verifyTypeScriptMigrationManifest, verifyOfficialTypeScript7Release,
   verifyTechnologyMajorManifest, verifyTechnologyMajorLock, verifyOfficialTechnologyReleases,
-  verifyRoutineTechnologyMajorUpdate, verifyTechnologyMajorReceipt,
+  verifyRoutineTechnologyMajorUpdate, verifyTechnologyMajorReceipt, assertFreshQaRun, maximumQaAgeMs,
 } from './stage-system-update.mjs';
+import { verifyRoutineRegistryArtifacts } from './registry-release-evidence.mjs';
 
 const repository = 'dalayonwebsite-continuum/company-portfolio';
 const main = 'a'.repeat(40);
@@ -19,6 +20,8 @@ const other = '1'.repeat(40);
 const mainTree = '2'.repeat(40);
 const inputs = { number: 17, headSha: candidate, workflowSha: main, reviewedTinaLock: false, actors: ['owner'], runId: 300, runAttempt: 1 };
 const workflowId = 200;
+const qaTime = Date.now() - 60000;
+const qaCreatedAt = new Date(qaTime).toISOString();
 const candidateBranch = 'dependabot/npm_and_yarn/tinacms';
 const migrationBranch = 'cms-migration/v4-4.0.0';
 const v4 = { reviewed: true, packageName: '@tinacms/tinacms', version: '4.0.0' };
@@ -60,7 +63,7 @@ function qaRun(overrides = {}) {
     id: 100, run_attempt: 1, name: 'System Updates QA', workflow_id: workflowId, event: 'pull_request',
     head_sha: candidate, head_branch: candidateBranch, head_repository: { full_name: repository },
     pull_requests: [{ number: 17, head: { sha: candidate }, base: { ref: 'main', sha: main } }],
-    status: 'completed', conclusion: 'success', created_at: '2026-12-25T01:00:00Z', ...overrides,
+    status: 'completed', conclusion: 'success', created_at: qaCreatedAt, ...overrides,
   };
 }
 
@@ -83,6 +86,11 @@ function manifest(version = '^3.15.4') {
 function tarball(name, version) {
   return `https://registry.npmjs.org/${name}/-/${name.split('/').at(-1)}-${version}.tgz`;
 }
+
+const verifyRegistry = (base, proposed) => verifyRoutineRegistryArtifacts(base, proposed,
+  async (name, version) => ({ name, version, dist: { tarball: tarball(name, version), integrity } }));
+const stageUpdate = (api, input, fetcher, observe, readPublication, registry = verifyRegistry) =>
+  stageUpdateWithRegistry(api, input, fetcher, observe, readPublication, registry);
 
 function lockfile(manifest) {
   const root = { name: manifest.name, version: manifest.version, ...Object.fromEntries(
@@ -196,7 +204,7 @@ function mockRepository(options = {}) {
       tree: { sha: options.previousStageMatches ? candidateTree : other },
       parents: [{ sha: main }, ...(options.previousStageMatches ? [{ sha: candidate }] : [])],
       ...(options.previousStageReceipt ? { message: 'Stage System Update PR #17\n\nCandidate: ' + candidate +
-        '\nVerified QA run: 100 (attempt 1)\n' + stageApprovalReceipt(inputs, 'routine', candidate) } : {}),
+        '\nVerified QA run: 100 (attempt 1)\nVerified changed registry artifacts: 1\n' + stageApprovalReceipt(inputs, 'routine', candidate) } : {}),
     };
     if (path === '/git/trees/' + candidateTree) return {
       truncated: false,
@@ -499,12 +507,22 @@ test('permits existing dependency version changes but rejects manifest source an
 });
 
 test('rejects older green results when the latest matching QA is still running or has failed', () => {
-  const newest = qaRun({ id: 101, status: 'in_progress', conclusion: null, created_at: '2026-12-25T01:01:00Z' });
+  const newest = qaRun({ id: 101, status: 'in_progress', conclusion: null, created_at: new Date(qaTime + 30000).toISOString() });
   assert.throws(() => selectLatestQaRun([qaRun(), newest], pullRequest(), workflowId, main), /latest System Updates QA/);
   assert.throws(() => selectLatestQaRun([qaRun(), { ...newest, status: 'completed', conclusion: 'failure' }], pullRequest(), workflowId, main), /latest System Updates QA/);
   assert.throws(() => selectLatestQaRun([qaRun({ pull_requests: [] })], pullRequest(), workflowId, main), /latest System Updates QA/);
   assert.throws(() => selectLatestQaRun([qaRun({ pull_requests: [{ number: 17, head: { sha: candidate }, base: { ref: 'main', sha: other } }] })], pullRequest(), workflowId, main), /different main/);
   assert.equal(selectLatestQaRun([qaRun()], pullRequest(), workflowId, main).id, 100);
+});
+
+test('requires fresh QA and advisory evidence on the exact candidate before staging', () => {
+  const now = Date.now();
+  const stale = new Date(now - maximumQaAgeMs - 60000).toISOString();
+  assert.throws(() => selectLatestQaRun([qaRun({ created_at: stale })], pullRequest(), workflowId, main), /older than 72 hours/);
+  assert.throws(() => assertFreshQaRun({ created_at: stale, updated_at: new Date(now).toISOString() }, now), /older than 72 hours/);
+  assert.throws(() => assertFreshQaRun({ created_at: 'unverified' }, now), /unverifiable timestamp/);
+  assert.throws(() => assertFreshQaRun({ created_at: new Date(now + 600000).toISOString() }, now), /unverifiable timestamp/);
+  assert.equal(assertFreshQaRun({ created_at: stale, run_started_at: qaCreatedAt }, now), qaCreatedAt);
 });
 
 test('requires all expected compatibility and security steps to pass', () => {
@@ -527,6 +545,15 @@ test('creates a staged commit with exact tree and both parents, then dispatches 
   assert.match(commit.body.message, /DALAYON_STAGE_APPROVAL_V1:/);
   assert.deepEqual(ref.body, { sha: staged, force: false });
   assert.deepEqual(dispatch.body, { ref: 'cms-updates', inputs: { expected_head_sha: staged } });
+});
+
+test('blocks staging changed registry artifacts without verified official integrity', async () => {
+  const api = mockRepository();
+  await assert.rejects(stageUpdate(api, inputs, undefined, undefined, undefined,
+    (base, proposed) => verifyRoutineRegistryArtifacts(base, proposed, async (name, version) => ({
+      name, version, dist: { tarball: tarball(name, version), integrity: 'sha512-' + 'B'.repeat(86) + '==' },
+    }))), /differs from the official registry/);
+  assert.deepEqual(writes(api), []);
 });
 
 test('creates the initial branch from the exact tested candidate tree with an approval receipt', async () => {

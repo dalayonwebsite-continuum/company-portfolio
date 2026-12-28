@@ -1,4 +1,6 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 const repository = 'dalayonwebsite-continuum/company-portfolio';
@@ -135,6 +137,70 @@ export function verifyNodeCandidate(files, version) {
       'Runtime review may change only the Node engine metadata, never package sources, scripts or dependencies.');
   }
   return { testDocker: files.has('infra/gmail-push/Dockerfile') };
+}
+
+// After a successful baseline test, mechanically prepare only recognized
+// runtime selectors in the exact trusted revision. A new candidate must still
+// pass its own QA and provider compatibility review before approval.
+export function buildNodeRuntimeProposal(sources, version) {
+  requireCondition(stable.test(version), 'A runtime proposal needs the exact tested stable Node release.');
+  const files = new Map();
+  for (const [path, before] of sources) {
+    let after = before;
+    if (path === 'netlify.toml') {
+      const current = readNetlifyNodePin(before);
+      requireCondition(compareVersion(version, current) >= 0, 'A runtime proposal cannot downgrade the Netlify runtime.');
+      after = before.replace(/^(\s*NODE_VERSION\s*=\s*")\d+(?:\.\d+\.\d+)?("[^\r\n]*)$/m,
+        (_, prefix, suffix) => `${prefix}${version}${suffix}`);
+    } else if (workflowPath.test(path)) {
+      after = before.split('\n').map(line => {
+        const newline = line.endsWith('\r') ? '\r' : '';
+        const raw = newline ? line.slice(0, -1) : line;
+        const pin = raw.match(nodePin);
+        if (!pin) {
+          requireCondition(!/^\s*node-version\s*:/.test(raw) ||
+            ['.github/workflows/review-node-runtime.yml', '.github/workflows/review-github-actions.yml'].includes(path) &&
+            /^\s*node-version\s*:\s*\$\{\{ needs\.verify\.outputs\.node_version \}\}\s*$/.test(raw),
+          'An unrecognized runtime selector requires individual review.');
+          return line;
+        }
+        requireCondition(compareVersion(version, pin[3]) >= 0, 'A runtime proposal cannot downgrade a CI runtime.');
+        return `${pin[1]}${pin[2]}${version}${pin[4]}${pin[5]}${newline}`;
+      }).join('\n');
+    } else if (path === 'infra/gmail-push/Dockerfile') {
+      const match = before.match(/^FROM node:(\d+(?:\.\d+\.\d+)?)-slim$/m);
+      requireCondition(match && compareVersion(version, match[1]) >= 0, 'The Gmail worker runtime requires separate review.');
+      after = before.replace(match[0], `FROM node:${version}-slim`);
+    } else {
+      throw new Error('A runtime proposal may only inspect trusted configuration files.');
+    }
+    if (after !== before) files.set(path, { before, after });
+  }
+  if (files.size) verifyNodeCandidate(files, version);
+  return files;
+}
+
+export function prepareNodeRuntimeProposal(env = process.env) {
+  requireCondition(env.GITHUB_REPOSITORY === repository && env.GITHUB_REF === 'refs/heads/main' &&
+    shaPattern.test(env.GITHUB_SHA) && env.GITHUB_SHA === execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() &&
+    stable.test(env.EXPECTED_NODE_VERSION ?? '') && env.RUNNER_TEMP, 'Prepare a runtime proposal on the exact tested trusted main only.');
+  requireCondition(execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim() === '', 'The trusted review checkout must be clean.');
+  const paths = ['netlify.toml', 'infra/gmail-push/Dockerfile', ...readdirSync('.github/workflows').filter(name => /^[\w.-]+\.ya?ml$/.test(name)).map(name => '.github/workflows/' + name)];
+  const sources = new Map(paths.map(path => [path, readFileSync(path, 'utf8')]));
+  const files = buildNodeRuntimeProposal(sources, env.EXPECTED_NODE_VERSION);
+  const output = join(env.RUNNER_TEMP, 'dalayon-node-runtime-proposal');
+  mkdirSync(output, { recursive: true });
+  try {
+    for (const [path, { after }] of files) writeFileSync(path, after);
+    const patch = execFileSync('git', ['diff', '--no-ext-diff', '--', ...paths], { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 });
+    writeFileSync(join(output, 'runtime.patch'), patch);
+    writeFileSync(join(output, 'review.json'), JSON.stringify({ mainSha: env.GITHUB_SHA, version: env.EXPECTED_NODE_VERSION,
+      runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, files: [...files.keys()],
+      status: 'baseline-tested-proposal', furtherReview: 'Apply to an isolated runtime migration PR. Exact PR, provider and Docker QA are required before approval.' }, null, 2) + '\n');
+  } finally {
+    for (const [path, { before }] of files) writeFileSync(path, before);
+  }
+  return files.size;
 }
 
 function parseActionPins(workflows) {
@@ -309,7 +375,7 @@ export async function verifyAutomaticSource(api, input) {
   requireCondition(Number.isSafeInteger(workflow?.id) && workflow.name === 'Technology stack automatic review' && workflow.path === path &&
     run?.id === input.automatic.run && run.run_attempt === input.automatic.attempt && run.workflow_id === workflow.id &&
     run.head_sha === input.mainSha && run.head_branch === 'main' && run.head_repository?.full_name === repository &&
-    ['schedule', 'workflow_dispatch', 'push'].includes(run.event) && (run.status === 'in_progress' || run.status === 'completed' && run.conclusion === 'success'),
+    ['schedule', 'workflow_dispatch', 'push', 'workflow_run'].includes(run.event) && (run.status === 'in_progress' || run.status === 'completed' && run.conclusion === 'success'),
     'The automatic platform review source is not the exact trusted current-main scheduler attempt.');
 }
 

@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { appendFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readOfficialRegistryRelease, retryEvidenceRead, verifyRoutineRegistryArtifacts } from './registry-release-evidence.mjs';
 
 const repository = 'dalayonwebsite-continuum/company-portfolio';
 export const batchBranch = 'cms-update-all';
@@ -34,12 +36,12 @@ export function readBatchInputs(env, approval = false) {
   const runId = Number(env.GITHUB_RUN_ID);
   const runAttempt = Number(env.GITHUB_RUN_ATTEMPT);
   requireCondition(validId(runId) && validId(runAttempt), 'Invalid GitHub workflow identity.');
-  const automatic = [env.AUTOMATIC_REVIEW_RUN, env.AUTOMATIC_REVIEW_ATTEMPT, env.AUTOMATIC_MAIN_SHA].some(Boolean);
+  const automatic = [env.AUTOMATIC_REVIEW_RUN, env.AUTOMATIC_REVIEW_ATTEMPT, env.AUTOMATIC_MAIN_SHA, env.AUTOMATIC_PLAN_KEY].some(Boolean);
   let source;
   if (automatic) {
-    source = { runId: Number(env.AUTOMATIC_REVIEW_RUN), runAttempt: Number(env.AUTOMATIC_REVIEW_ATTEMPT) };
+    source = { runId: Number(env.AUTOMATIC_REVIEW_RUN), runAttempt: Number(env.AUTOMATIC_REVIEW_ATTEMPT), planKey: env.AUTOMATIC_PLAN_KEY };
     requireCondition(!approval && actors.length === 1 && actors[0] === 'github-actions[bot]' && validId(source.runId) &&
-      validId(source.runAttempt) && env.AUTOMATIC_MAIN_SHA === env.GITHUB_SHA,
+      validId(source.runAttempt) && env.AUTOMATIC_MAIN_SHA === env.GITHUB_SHA && /^[a-f0-9]{64}$/.test(source.planKey ?? ''),
       'Automated preparation requires the exact trusted technology review dispatch.');
   } else requireCondition(actors.every(actor => typeof actor === 'string' && /^[\w.-]+$/.test(actor)),
     'Only a repository administrator may run Update All.');
@@ -120,16 +122,34 @@ function verifyRoutine(policy, base, proposed) {
   verifyBatchLock(proposed.manifest, proposed.lock);
   policy.verifyRoutineCoreUpdate(base.lock, proposed.lock, base.manifest, proposed.manifest);
   requireCondition(!majorChange(base, proposed), 'Major updates require individual review.');
+  for (const field of dependencyFields) for (const name of Object.keys(proposed.manifest[field] ?? {})) {
+    const oldVersion = base.lock.packages['node_modules/' + name]?.version;
+    const newVersion = proposed.lock.packages['node_modules/' + name]?.version;
+    if (oldVersion === newVersion) continue;
+    const previous = oldVersion.split('.').map(Number);
+    const updated = newVersion.split('.').map(Number);
+    requireCondition(updated[1] > previous[1] || updated[1] === previous[1] && updated[2] > previous[2],
+      'A direct dependency downgrade requires individual review: ' + name + '.');
+  }
 }
 
 function repositoryApi(token) {
   requireCondition(typeof token === 'string' && token.length > 0, 'Missing GitHub workflow token.');
+  const registryEvidence = new Map();
   return {
+    async readRegistryRelease(name, version) {
+      const identity = `${name}@${version}`;
+      if (!registryEvidence.has(identity)) registryEvidence.set(identity, readOfficialRegistryRelease(name, version).catch(error => {
+        registryEvidence.delete(identity);
+        throw error;
+      }));
+      return registryEvidence.get(identity);
+    },
     async request(path, { method = 'GET', body, allowMissing = false, raw = false } = {}) {
-      const response = await fetch('https://api.github.com/repos/' + repository + path, {
+      const response = await retryEvidenceRead(fetch, 'https://api.github.com/repos/' + repository + path, {
         method, headers: { Authorization: 'Bearer ' + token, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
           'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
-        ...(body ? { body: JSON.stringify(body) } : {}), redirect: 'error', signal: AbortSignal.timeout(30_000),
+        ...(body ? { body: JSON.stringify(body) } : {}), redirect: 'error', timeoutMs: 30000,
       });
       if (allowMissing && response.status === 404) return null;
       requireCondition(response.ok, 'GitHub request failed: ' + method + ' ' + path + ' (HTTP ' + response.status + ').');
@@ -185,7 +205,7 @@ async function verifyAutomaticPreparation(api, inputs) {
   const source = inputs.automatic;
   const run = await api.request('/actions/runs/' + source.runId + '/attempts/' + source.runAttempt);
   requireCondition(run?.id === source.runId && run.run_attempt === source.runAttempt && run.workflow_id === workflowId &&
-    run.name === automaticWorkflowName && ['schedule', 'workflow_dispatch', 'push'].includes(run.event) &&
+    run.name === automaticWorkflowName && ['schedule', 'workflow_dispatch', 'push', 'workflow_run'].includes(run.event) &&
     run.head_branch === 'main' && run.head_sha === inputs.workflowSha && run.head_repository?.full_name === repository &&
     (run.status === 'in_progress' || run.status === 'completed' && run.conclusion === 'success'),
     'The exact current technology review run could not be verified.');
@@ -284,6 +304,12 @@ export async function discoverBatch(api, policy, mainSha) {
   const blocked = [];
   const excluded = [];
   const qaId = await readWorkflow(api, qaWorkflow, 'System Updates QA');
+  const releases = new Map();
+  const readRelease = (name, version) => {
+    const identity = `${name}@${version}`;
+    if (!releases.has(identity)) releases.set(identity, (api.readRegistryRelease ?? readOfficialRegistryRelease)(name, version));
+    return releases.get(identity);
+  };
   let combined = { manifest: base.manifest, lock: base.lock };
   for (const pr of requests) {
     const info = reportEntry(pr);
@@ -320,9 +346,11 @@ export async function discoverBatch(api, policy, mainSha) {
         // The combined candidate keeps current main code and receives fresh QA.
       }
       verifyRoutine(policy, ancestor, proposed);
+      await verifyRoutineRegistryArtifacts(ancestor.lock, proposed.lock, readRelease);
       const qa = await readPrQa(api, policy, fullPr, mainSha, qaId, ancestorSha);
       const next = combineDependencyChanges(base, combined, proposed);
       verifyRoutine(policy, base, next);
+      await verifyRoutineRegistryArtifacts(base.lock, next.lock, readRelease);
       combined = next;
       included.push({ ...info, ...qa, ancestorSha, reapplied: ancestorSha !== mainSha });
     } catch (error) {
@@ -335,6 +363,10 @@ export async function discoverBatch(api, policy, mainSha) {
 function reportFor(plan, inputs) {
   return { version: 1, runId: inputs.runId, runAttempt: inputs.runAttempt, mainSha: inputs.workflowSha,
     included: plan.included, blocked: plan.blocked, excluded: plan.excluded };
+}
+
+export function batchPlanFingerprint(plan) {
+  return createHash('sha256').update(JSON.stringify({ snapshot: plan.snapshot, included: plan.included, blocked: plan.blocked, excluded: plan.excluded })).digest('hex');
 }
 
 export function readBatchReport(commit) {
@@ -393,6 +425,8 @@ export async function prepareBatch(api, policy, inputs) {
   if (inputs.automatic) await verifyAutomaticPreparation(api, inputs);
   else await verifyAdmins(api, inputs);
   const plan = await discoverBatch(api, policy, inputs.workflowSha);
+  if (inputs.automatic) requireCondition(inputs.automatic.planKey === batchPlanFingerprint(plan),
+    'The exact update plan changed after automatic dispatch. Wait for fresh automatic review.');
   const report = reportFor(plan, inputs);
   const old = await readRef(api, batchBranch, true);
   const tree = await createDependencyTree(api, plan);
@@ -442,6 +476,7 @@ async function readCombinedQa(api, policy, candidateSha) {
   const id = await readWorkflow(api, qaWorkflow, 'System Updates QA');
   const runs = await api.request('/actions/workflows/' + qaWorkflow + '/runs?event=workflow_dispatch&branch=' + batchBranch + '&head_sha=' + candidateSha + '&per_page=100');
   const run = verifyExactBatchQa(runs, candidateSha, id);
+  policy.assertFreshQaRun(run);
   const jobs = await api.request('/actions/runs/' + run.id + '/attempts/' + run.run_attempt + '/jobs?per_page=100');
   policy.verifyQaJobs(jobs.jobs);
   return run;
@@ -462,6 +497,12 @@ export async function inspectAutomaticBatch(api, policy, mainSha) {
   if (!plan.included.length) return { state: 'waiting', plan };
   const latest = await latestPrepareRun(api);
   if (latest?.head_sha === mainSha && latest.status !== 'completed') return { state: 'preparing', plan };
+  const fingerprint = batchPlanFingerprint(plan);
+  const samePlan = latest?.head_sha === mainSha && (latest.display_title || latest.name) === 'Prepare DALAYON Update All ' + fingerprint;
+  if (samePlan && latest.status === 'completed' && latest.conclusion === 'startup_failure' && latest.run_attempt === 1) {
+    return { state: 'retry preparation startup', plan, run: latest };
+  }
+  if (samePlan && latest.status === 'completed' && latest.conclusion !== 'success') return { state: 'preparation failed', plan, run: latest };
   const sha = await readRef(api, batchBranch, true);
   if (sha && latest?.conclusion === 'success' && latest.head_sha === mainSha) {
     const candidate = await readSnapshot(api, sha);
@@ -511,10 +552,16 @@ export async function notifyTechnologyOwner(api, identity, isCurrent) {
 
 export async function reviewAutomaticBatch(api, policy, inputs, wait = ms => new Promise(resolve => setTimeout(resolve, ms))) {
   let inspection = await inspectAutomaticBatch(api, policy, inputs.workflowSha);
-  if (inspection.state === 'waiting') return inspection;
+  if (['waiting', 'preparation failed'].includes(inspection.state)) return inspection;
+  if (inspection.state === 'retry preparation startup') {
+    if (await readRef(api, 'main') !== inputs.workflowSha) return { ...inspection, state: 'stale' };
+    await api.request('/actions/runs/' + inspection.run.id + '/rerun', { method: 'POST' });
+    return { ...inspection, state: 'infrastructure retry requested' };
+  }
   if (inspection.state === 'prepare') {
     await api.request('/actions/workflows/' + prepareWorkflow + '/dispatches', { method: 'POST', body: { ref: 'main', inputs: {
       automatic_review_run: String(inputs.runId), automatic_review_attempt: String(inputs.runAttempt), automatic_main_sha: inputs.workflowSha,
+      automatic_plan_key: batchPlanFingerprint(inspection.plan),
     } } });
   }
   // A scheduled scan never repeats the dispatch in this run. The existing
@@ -535,7 +582,17 @@ export async function reviewAutomaticBatch(api, policy, inputs, wait = ms => new
     qa = await latestCombinedQa(api, sha);
   }
   if (!qa || qa.status !== 'completed') return { ...inspection, state: 'testing' };
+  // A workflow that never started is an infrastructure failure. One rerun of
+  // the exact candidate is safe; real test failures still require review.
+  if (qa.conclusion === 'startup_failure' && qa.run_attempt === 1 && await current()) {
+    await api.request('/actions/runs/' + qa.id + '/rerun', { method: 'POST' });
+    return { ...inspection, state: 'infrastructure retry requested' };
+  }
   if (qa.conclusion !== 'success') return { ...inspection, state: 'failed' };
+  if (isExpiredPassingReview(qa) && await current()) {
+    await dispatchQa(api, batchBranch, sha);
+    return { ...inspection, state: 'fresh QA requested' };
+  }
   const verifiedQa = await readCombinedQa(api, policy, sha);
   const isReady = async () => {
     if (!await current()) return false;
@@ -629,6 +686,12 @@ const reviewWorkflows = {
     testStep: 'Run complete isolated website, CMS and integration QA' },
 };
 
+function isExpiredPassingReview(run, now = Date.now()) {
+  const startedAt = Date.parse(run?.run_started_at || run?.created_at);
+  return run?.status === 'completed' && run.conclusion === 'success' && Number.isFinite(startedAt) &&
+    now - startedAt > 72 * 60 * 60 * 1000;
+}
+
 async function currentPlatformPr(api, pr, mainSha) {
   if (await readRef(api, 'main') !== mainSha) return false;
   const current = await api.request('/pulls/' + pr.number);
@@ -687,6 +750,18 @@ export async function reviewAutomaticPlatforms(api, inputs, nodeTarget, reviewAc
         results.push({ title: spec.title, state: 'testing requested' });
         continue;
       }
+      if (latest.status === 'completed' && latest.conclusion === 'startup_failure' && latest.run_attempt === 1) {
+        await api.request('/actions/runs/' + latest.id + '/rerun', { method: 'POST' });
+        results.push({ title: spec.title, state: 'infrastructure retry requested' });
+        continue;
+      }
+      if (isExpiredPassingReview(latest)) {
+        await api.request('/actions/workflows/' + workflow.file + '/dispatches', { method: 'POST', body: { ref: 'main', inputs: {
+          ...spec.workflowInputs, automatic_review_run: String(inputs.runId), automatic_review_attempt: String(inputs.runAttempt),
+        } } });
+        results.push({ title: spec.title, state: 'fresh review requested' });
+        continue;
+      }
       if (latest.status !== 'completed' || latest.conclusion !== 'success') {
         results.push({ title: spec.title, state: latest.status === 'completed' ? 'review failed' : 'testing' });
         continue;
@@ -694,6 +769,8 @@ export async function reviewAutomaticPlatforms(api, inputs, nodeTarget, reviewAc
       const verifyRun = async () => {
         const run = await readLatest();
         if (run?.id !== latest.id || run.run_attempt !== latest.run_attempt || run.status !== 'completed' || run.conclusion !== 'success') return false;
+        const testedAt = Date.parse(run.run_started_at || run.created_at);
+        if (!Number.isFinite(testedAt) || Date.now() - testedAt > 72 * 60 * 60 * 1000 || testedAt > Date.now() + 300000) return false;
         const result = await api.request('/actions/runs/' + run.id + '/attempts/' + run.run_attempt + '/jobs?per_page=100');
         return workflow.jobs.every(name => result.jobs?.some(job => job.name === name && job.conclusion === 'success')) &&
           result.jobs?.some(job => job.name === workflow.jobs[1] && job.steps?.some(step => step.name === workflow.testStep && step.conclusion === 'success')) &&
@@ -717,6 +794,57 @@ export async function reviewAutomaticPlatforms(api, inputs, nodeTarget, reviewAc
     }
   }
   return results;
+}
+
+// Fresh evidence is automatically requested only for a current exact package
+// PR whose latest run passed but expired, or never started. A compatibility
+// failure, stale branch, rejected release or changed candidate stays blocked.
+export async function refreshExactPrEvidence(api, inputs, plan) {
+  const results = [];
+  if (!plan) return results;
+  const workflowId = await readWorkflow(api, qaWorkflow, 'System Updates QA');
+  for (const entry of [...plan.blocked, ...plan.excluded]) {
+    try {
+      const pr = await api.request('/pulls/' + entry.number);
+      const eligible = pr?.head?.ref?.startsWith('dependabot/npm_and_yarn/') && pr.user?.login === 'dependabot[bot]' ||
+        pr?.head?.ref?.startsWith('cms-migration/technology-') && pr.user?.type === 'User';
+      if (!eligible || pr.head.sha !== entry.sha || !await currentPlatformPr(api, pr, inputs.workflowSha)) continue;
+      const runs = await api.request('/actions/workflows/' + qaWorkflow + '/runs?event=pull_request&head_sha=' + entry.sha + '&per_page=100');
+      const run = latestRun(runs, item => item.workflow_id === workflowId && item.name === 'System Updates QA' && item.event === 'pull_request' &&
+        item.head_sha === entry.sha && item.head_branch === pr.head.ref && item.head_repository?.full_name === repository &&
+        item.pull_requests?.some(link => link.number === pr.number && link.head?.sha === entry.sha));
+      if (!run || !run.pull_requests?.some(link => link.number === pr.number && link.head?.sha === entry.sha &&
+          link.base?.ref === 'main' && link.base.sha === inputs.workflowSha) || !validId(run.id) || !validId(run.run_attempt) || !(isExpiredPassingReview(run) ||
+          run.status === 'completed' && run.conclusion === 'startup_failure' && run.run_attempt === 1)) continue;
+      if (!await currentPlatformPr(api, pr, inputs.workflowSha)) continue;
+      await api.request('/actions/runs/' + run.id + '/rerun', { method: 'POST' });
+      results.push({ number: entry.number, state: 'fresh exact PR QA requested' });
+    } catch (error) {
+      results.push({ number: entry.number, state: 'refresh needs review', reason: String(error?.message ?? 'Unavailable review evidence').slice(0, 200) });
+    }
+  }
+  return results;
+}
+
+export async function prepareAutomaticTinaV4(api, inputs, packageName, version) {
+  if (!['tinacms', '@tinacms/tinacms'].includes(packageName) || !/^4\.\d{1,9}\.\d{1,9}$/.test(version ?? '')) return { state: 'waiting' };
+  requireCondition(await readRef(api, 'main') === inputs.workflowSha, 'Main changed before the TinaCMS preparation request.');
+  const branch = 'cms-migration/v4-' + version;
+  const prior = await readRef(api, branch, true);
+  if (prior) return { state: 'isolated branch available', branch, sha: prior };
+  const file = 'prepare-tinacms-v4.yml';
+  const workflowId = await readWorkflow(api, file, 'Prepare TinaCMS v4 migration');
+  const query = '/actions/workflows/' + file + '/runs?event=workflow_dispatch&branch=main&head_sha=' + inputs.workflowSha + '&per_page=100';
+  const title = 'Prepare TinaCMS v4 ' + packageName + ' ' + version;
+  const latest = latestRun(await api.request(query), run => run.workflow_id === workflowId && run.event === 'workflow_dispatch' &&
+    run.head_branch === 'main' && run.head_sha === inputs.workflowSha && run.head_repository?.full_name === repository && (run.display_title || run.name) === title);
+  if (latest) return { state: latest.status === 'completed' ? (latest.conclusion === 'success' ? 'awaiting verified branch' : 'preparation needs review') : 'preparing' };
+  if (await readRef(api, 'main') !== inputs.workflowSha) return { state: 'stale' };
+  await api.request('/actions/workflows/' + file + '/dispatches', { method: 'POST', body: { ref: 'main', inputs: {
+    v4_core_package: packageName, expected_v4_version: version, automatic_review_run: String(inputs.runId),
+    automatic_review_attempt: String(inputs.runAttempt), automatic_main_sha: inputs.workflowSha,
+  } } });
+  return { state: 'isolated preparation requested', branch };
 }
 
 export async function approveBatch(api, policy, inputs) {
@@ -777,7 +905,7 @@ export async function runUpdateAll(policy, env = process.env) {
 }
 
 export async function runAutomaticTechnologyReview(policy, env = process.env) {
-  requireCondition(['schedule', 'workflow_dispatch', 'push'].includes(env.GITHUB_EVENT_NAME) && env.GITHUB_REPOSITORY === repository &&
+  requireCondition(['schedule', 'workflow_dispatch', 'push', 'workflow_run'].includes(env.GITHUB_EVENT_NAME) && env.GITHUB_REPOSITORY === repository &&
     env.GITHUB_REF === 'refs/heads/main' && isSha(env.GITHUB_SHA), 'Run the technology review from trusted DALAYON main.');
   const runId = Number(env.GITHUB_RUN_ID), runAttempt = Number(env.GITHUB_RUN_ATTEMPT);
   requireCondition(validId(runId) && validId(runAttempt), 'Invalid technology review workflow identity.');
@@ -789,17 +917,23 @@ export async function runAutomaticTechnologyReview(policy, env = process.env) {
   }
   const platforms = await reviewAutomaticPlatforms(api, inputs, env.STACK_NODE_UPDATE_AVAILABLE === 'true' ? env.STACK_NODE_TARGET : undefined,
     env.GITHUB_EVENT_NAME === 'push');
+  const tina = await prepareAutomaticTinaV4(api, inputs, env.STACK_TINA_V4_PACKAGE, env.STACK_TINA_V4_VERSION)
+    .catch(error => ({ state: 'preparation needs review', reason: String(error?.message ?? 'Unavailable TinaCMS evidence').slice(0, 200) }));
   const result = await reviewAutomaticBatch(api, policy, inputs);
   const majors = result.plan && await readRef(api, 'main') === inputs.workflowSha ?
     await reviewAutomaticTechnologyMajors(api, policy, inputs, result.plan) : [];
+  const refreshed = await refreshExactPrEvidence(api, inputs, result.plan);
   writeSummary(env, ['## Technology stack automatic review', '', 'Status: ' + result.state + '.',
     ...['included', 'blocked', 'excluded'].flatMap(field => ['### ' + field, '', ...(result.plan?.[field]?.length ? result.plan[field].map(item =>
       '- PR #' + item.number + ' — ' + (item.reason ?? 'individual compatibility QA passed')) : ['None'])]),
     ...(result.sha ? ['Candidate: `' + result.sha + '`'] : []), ...(result.notice ? ['Owner notification: ' + result.notice] : []),
     '', '### Separate major reviews', '', ...(majors.length ? majors.map(item => '- PR #' + item.number + ': ' + item.state + ' — ' + (item.notice ?? item.reason)) : ['None']),
+    '', '### Exact evidence refreshes', '', ...(refreshed.length ? refreshed.map(item => '- PR #' + item.number + ': ' + item.state + (item.reason ? ' — ' + item.reason : '')) : ['None']),
     '', '### Runtime and Actions reviews', '', ...(platforms.length ? platforms.map(item => '- ' + item.title + ': ' + item.state + (item.notice ? ' — ' + item.notice : '') + (item.reason ? ' — ' + item.reason : '')) : ['No new platform review target.']),
+    '', '### TinaCMS v4 isolated preparation', '- ' + tina.state + (tina.branch ? ' (`' + tina.branch + '`)' : '') + (tina.reason ? ' — ' + tina.reason : ''),
+    '- Future migration code, schema and provider compatibility require developer review and successful exact QA before owner approval.',
     '', 'Private staging and publication require separate owner approval.']);
-  return { ...result, majors, platforms };
+  return { ...result, majors, platforms, tina, refreshed };
 }
 
 export async function runApproveUpdateAll(policy, env = process.env) {

@@ -1,4 +1,5 @@
 name: Prepare TinaCMS v4 migration
+run-name: 'Prepare TinaCMS v4 ${{ inputs.v4_core_package }} ${{ inputs.expected_v4_version }}'
 
 on:
   workflow_dispatch:
@@ -13,6 +14,18 @@ on:
       expected_v4_version:
         description: Exact stable v4 release displayed in System Updates
         required: true
+        type: string
+      automatic_review_run:
+        description: Exact trusted review run (blank for manual preparation)
+        required: false
+        type: string
+      automatic_review_attempt:
+        description: Exact trusted review attempt
+        required: false
+        type: string
+      automatic_main_sha:
+        description: Exact reviewed current main
+        required: false
         type: string
 
 permissions: {}
@@ -29,12 +42,16 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      actions: read
     steps:
       - name: Verify release and create branch from trusted main
         env:
           GH_TOKEN: ${{ github.token }}
           V4_CORE_PACKAGE: ${{ inputs.v4_core_package }}
           EXPECTED_V4_VERSION: ${{ inputs.expected_v4_version }}
+          AUTO_REVIEW_RUN: ${{ inputs.automatic_review_run }}
+          AUTO_REVIEW_ATTEMPT: ${{ inputs.automatic_review_attempt }}
+          AUTO_MAIN_SHA: ${{ inputs.automatic_main_sha }}
         run: |
           node --input-type=module <<'NODE'
           const sha = process.env.GITHUB_SHA;

@@ -61,14 +61,34 @@ test('full-stack release signals are grouped and avoid duplicate compiler and ex
   ];
   const technologyStack = { dependencies, incomplete: false, node: { state: 'available', configured: ['Netlify build: 22'], latest: '24.10.0' },
     actions: [{ name: 'actions/checkout', state: 'available', latest: '7.1.0' }] };
-  const openRequests = [{ title: 'Bump astro from 7.1.0 to 8.0.0', number: 12, sha, state: 'open', candidateType: 'technology-major', migrationEligible: true, qa: { state: 'passed' } }];
-  const queue = getSystemUpdateAttention(status({ technologyStack, openRequests }), security);
+  const currentMain = 'b'.repeat(40);
+  const openRequests = [{ title: 'Bump astro from 7.1.0 to 8.0.0', number: 12, sha, state: 'open', candidateType: 'technology-major', migrationEligible: true, qa: { state: 'passed' },
+    dependencyScopeState: 'verified', dependencyScope: { baseSha: currentMain, changes: [{ name: 'astro', from: '7.1.0', to: '8.0.0' }] } }];
+  const queue = getSystemUpdateAttention(status({ technologyStack, openRequests, currentMain }), security);
   assert.equal(queue.items.filter(item => item.href === '#technology-stack-title').length, 3);
   assert.equal(queue.items.find(item => item.key.startsWith('stack:batch:')).label, '2 stable npm updates to review');
   assert.ok(!queue.items.some(item => item.key.startsWith('stack:major:')));
   assert.equal(queue.items.find(item => item.href === '#request-12').state, 'ready');
   assert.equal(queue.items.filter(item => item.key.startsWith('v4:')).length, 1);
   assert.equal(getSystemUpdateAttention(status({ technologyStack: { ...technologyStack, incomplete: true } }), security).incomplete, true);
+});
+
+test('partial or stale grouped requests cannot hide newer or uncovered package releases', () => {
+  const currentMain = 'b'.repeat(40);
+  const technologyStack = { dependencies: [
+    { name: '@fontsource-variable/inter', latest: '6.0.1', state: 'available', path: 'major' },
+    { name: '@fontsource-variable/lora', latest: '6.0.0', state: 'available', path: 'major' },
+    { name: '@fontsource-variable/roboto', latest: '6.0.1', state: 'available', path: 'major' },
+  ], node: { state: 'current', configured: [] }, actions: [], incomplete: false };
+  const request = { number: 12, sha, state: 'open', title: 'Bump fontsource-major group', candidateType: 'technology-major', dependencyScopeState: 'verified',
+    dependencyScope: { baseSha: currentMain, changes: [{ name: '@fontsource-variable/inter', from: '5.3.2', to: '6.0.0' }, { name: '@fontsource-variable/lora', from: '5.3.1', to: '6.0.0' }] } };
+  const value = status({ currentMain, technologyStack, packages: [], v4: { state: 'not-released' }, openRequests: [request] });
+  const covered = getSystemUpdateAttention(value, security).items.find(item => item.key.startsWith('stack:major:'));
+  assert.equal(covered.label, '2 stable npm major upgrades to review');
+  assert.doesNotMatch(covered.key, /lora/);
+  for (const requestWithoutExactScope of [{ ...request, dependencyScopeState: 'unverified' }, { ...request, dependencyScope: { ...request.dependencyScope, baseSha: 'c'.repeat(40) } }]) {
+    assert.equal(getSystemUpdateAttention({ ...value, openRequests: [requestWithoutExactScope] }, security).items.find(item => item.key.startsWith('stack:major:')).label, '3 stable npm major upgrades to review');
+  }
 });
 
 test('the pending TypeScript compatibility signal alerts again when a supported checker becomes available', () => {
@@ -455,6 +475,29 @@ test('disabled monitoring never opens providers or sends; durable keys prevent r
   assert.equal(test.ledger.lastNotificationAt, checkedAt);
 });
 
+test('provider service interruptions produce stable review notices without duplicate mail', async () => {
+  const test = fixture();
+  let providerReads = 0;
+  test.deps.providers = async () => {
+    providerReads++;
+    return { checkedAt, providers: [{ name: 'Netlify', apiVersion: 'v1', serviceState: 'disrupted', connectionState: 'manual', detail: 'Provider service status', url: 'https://netlify.com/' }] };
+  };
+  assert.equal(await runSystemUpdateMonitorWithDependencies(false, test.deps), 'disabled');
+  assert.equal(providerReads, 0);
+  assert.equal(await runSystemUpdateMonitorWithDependencies(true, test.deps), 'sent');
+  assert.match(test.sends[0].body.text, /Netlify reports a service interruption/);
+  assert.equal(test.ledger.keys.length, 4);
+  assert.equal(await runSystemUpdateMonitorWithDependencies(true, test.deps), 'not-needed');
+  assert.equal(test.sends.length, 1);
+  assert.equal(providerReads, 2);
+});
+
+test('a due temporary security exception is a distinct owner review without converting accepted findings into blocking advisories', () => {
+  const result = getSystemUpdateAttention(status(), { ...security, reviewDueAt: '2020-01-01T00:00:00.000Z', reviewOverdue: true });
+  assert.equal(result.items.filter(item => item.key.startsWith('exception:review-due')).length, 1);
+  assert.ok(!result.items.some(item => item.label.includes('zod')));
+});
+
 test('confirmed rejection can retry; ambiguous delivery preserves individual claims across new signals', async () => {
   const rejected = fixture();
   rejected.fail('rejected');
@@ -514,7 +557,7 @@ test('automatic migration dashboard requires the exact current candidate, artifa
   const origin = { name: 'Automatic TypeScript 7 migration candidate', head_sha: main, head_branch: 'main', id: 700, run_attempt: 1,
     workflow_id: 701, event: 'workflow_run', head_repository: repository, status: 'completed', conclusion: 'success' };
   const tests = { id: 702, run_attempt: 1, workflow_id: 703, name: 'System Updates QA', event: 'workflow_dispatch',
-    head_sha: sha, head_branch: branch, head_repository: repository, status: 'completed', conclusion: 'success' };
+    head_sha: sha, head_branch: branch, head_repository: repository, status: 'completed', conclusion: 'success', created_at: checkedAt };
   const steps = ['Verify checked-out revision', 'Install locked dependencies', 'Test the security policy', 'Test the staging policy',
     'Evaluate production and development advisories', 'Install Chromium for browser checks', 'Run isolated update compatibility tests'];
   const signed = 'https://productionresultssa15.blob.core.windows.net/actions-results/test/artifact.zip?sig=fixture';
