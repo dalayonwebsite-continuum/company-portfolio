@@ -252,6 +252,69 @@ async function verifyToolMenuPanels(page) {
   }
 }
 
+async function followUpdateDashboardLink(root, link) {
+  const href = await link.getAttribute('href');
+  assert.ok(href?.startsWith('#'), 'The dashboard section link must stay within System Updates.');
+  const target = root.locator(href);
+  assert.equal(await target.count(), 1, `Dashboard navigation must resolve to a unique target: ${href}`);
+  const isSectionLink = await link.evaluate(element => Boolean(element.closest('nav[aria-label="System Updates sections"]')));
+  await link.press('Enter');
+  await target.waitFor({ state: 'visible' });
+  assert.equal(await target.evaluate(() => location.hash), href, `Dashboard navigation did not reach ${href}.`);
+  if (isSectionLink) {
+    const navigation = root.getByRole('navigation', { name: 'System Updates sections' });
+    await navigation.locator(`a[href="${href}"][aria-current="location"]`).waitFor({ state: 'visible' });
+    assert.equal(await navigation.locator('[aria-current="location"]').count(), 1, 'System Updates must indicate one currently selected section.');
+  }
+  assert.ok(await target.evaluate(element => new Promise(resolve => {
+    const deadline = performance.now() + 2000;
+    const check = () => {
+      const target = element.getBoundingClientRect();
+      if (target.bottom > 0 && target.top < innerHeight) resolve(true);
+      else if (performance.now() >= deadline) resolve(false);
+      else setTimeout(check, 25);
+    };
+    check();
+  })), `Dashboard navigation did not scroll ${href} into view.`);
+}
+
+async function verifySystemUpdatesLayout(root) {
+  const navigation = root.getByRole('navigation', { name: 'System Updates sections' });
+  await navigation.waitFor({ state: 'visible' });
+  const links = navigation.getByRole('link');
+  assert.deepEqual(await links.evaluateAll(items => items.map(item => item.getAttribute('href'))), [
+    '#attention-title', '#batch-title', '#updates-title', '#staging-title', '#release-title',
+    '#technology-stack-title', '#typescript-migration-title', '#security-title', '#history-title',
+  ], 'The section navigation must prioritize update review and approval before technical details.');
+  const main = root.locator('main');
+  assert.ok(await main.evaluate(element => {
+    const order = ['attention-title', 'batch-title', 'updates-title', 'staging-title', 'release-title', 'technology-stack-title'];
+    const headings = order.map(id => element.querySelector(`#${id}`));
+    return headings.every(Boolean) && headings.slice(1).every((heading, index) =>
+      Boolean(headings[index].compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING));
+  }), 'Primary update and release controls must precede the technical inventory in reading order.');
+  assert.ok(await main.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2),
+    'The System Updates dashboard must fit the viewport without page-wide horizontal scrolling.');
+
+  const disclosures = root.locator('details[data-update-details]');
+  assert.ok(await disclosures.count(), 'Detailed technical evidence must be organized in expandable sections.');
+  assert.ok(await root.locator('details[data-update-details]:not([open])').count(), 'Detailed evidence should be collapsed on first load.');
+
+  for (const link of await links.all()) {
+    await assertControlContrast(link, 'System Updates section navigation');
+    await followUpdateDashboardLink(root, link);
+  }
+  // Expand technical details through their native controls before existing workflow and approval checks.
+  for (const disclosure of await disclosures.all()) {
+    if (await disclosure.getAttribute('open') === null) {
+      await disclosure.locator(':scope > summary').press('Enter');
+      assert.ok(await disclosure.evaluate(element => element.open), 'Technical details must support keyboard expansion.');
+    }
+  }
+  assert.ok(await main.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2),
+    'Expanded System Updates technical details must fit the dashboard viewport.');
+}
+
 async function verifyGlobalSettingsCategories(page, rowHeight) {
   const nav = page.getByRole('navigation', { name: 'Settings categories' });
   const expected = ['Brand', 'SEO', 'Legal information', 'Article categories', 'Theme', 'Breadcrumbs',
@@ -833,11 +896,10 @@ async function editorChecks() {
       'Only the four integration Apps should appear in Apps navigation.');
     assert.equal(await systemNav.locator('a').count(), 1, 'System navigation should contain its standalone System Updates entry.');
     assert.equal(await systemLink.locator('[data-dalayon-system-update-count]').count(), 1, 'System Updates must show a shared review notification badge.');
+    await verifySystemUpdatesLayout(frame);
     const attentionSection = frame.getByRole('region', { name: 'Needs your attention' });
     await attentionSection.waitFor({ state: 'visible' });
-    for (const target of await attentionSection.locator('a[href^="#"]').evaluateAll(links => links.map(link => link.getAttribute('href')))) {
-      assert.ok((await frame.locator(target).count()) > 0, `Review queue points to a missing update section: ${target}`);
-    }
+    for (const link of await attentionSection.locator('a[href^="#"]').all()) await followUpdateDashboardLink(frame, link);
     await frame.getByRole('list', { name: 'Release preparation checklist' }).waitFor({ state: 'visible' });
     const attentionEndpoint = origin + '/_cms/system-updates/attention';
     const attentionResponse = await context.request.get(attentionEndpoint);
@@ -939,7 +1001,12 @@ async function editorChecks() {
     }
     const mobileSystem = await context.newPage();
     await mobileSystem.setViewportSize({ width: 390, height: 844 });
-    await visit(mobileSystem, '/_cms/system-updates');
+    // Direct links in existing owner messages and review queues must open their evidence on first load.
+    await visit(mobileSystem, '/_cms/system-updates#provider-health-title');
+    const providerEvidence = mobileSystem.locator('details[data-update-details="provider-evidence"]');
+    await providerEvidence.locator(':scope > .disclosure-body').waitFor({ state: 'visible' });
+    assert.equal(await providerEvidence.evaluate(element => element.open), true, 'A direct provider link must expand its evidence.');
+    await verifySystemUpdatesLayout(mobileSystem);
     await mobileSystem.getByRole('heading', { name: 'TypeScript 7 migration readiness', exact: true }).waitFor();
     await mobileSystem.getByRole('heading', { name: 'TinaCMS v4 readiness', exact: true }).waitFor();
     await mobileSystem.getByRole('heading', { name: 'Update All', exact: true }).waitFor();
@@ -991,7 +1058,7 @@ async function editorChecks() {
         'Disabled dashboard controls must look distinct from enabled controls.');
     }
     await mobileSystem.close();
-    console.log('[QA] TypeScript 7 and TinaCMS v4 readiness, Update All controls, guarded approvals, disabled button contrast and mobile dashboard verified.');
+    console.log('[QA] System Updates section navigation, compact technical disclosures, TypeScript 7 and TinaCMS v4 readiness, Update All controls, guarded approvals, disabled button contrast and mobile dashboard verified.');
 
     // Tina's collection menu can remain mounted during transitions. Use the dedicated visible tool navigation.
     for (let cycle = 0; cycle < 2; cycle++) {
