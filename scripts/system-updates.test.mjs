@@ -6,7 +6,7 @@ const bundle = async entry => {
   const result = await build({ entryPoints: [entry], bundle: true, write: false, platform: 'node', format: 'esm' });
   return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString('base64')}`);
 };
-const { loadSystemUpdateStatus, loadSystemUpdateBatchStatus } = await bundle('src/editor/system-updates.ts');
+const { loadSystemUpdateStatus, loadSystemUpdateBatchStatus, resolvedDirectChanges, loadPlatformReviewStatus, verifyPreparedReleaseCandidates } = await bundle('src/editor/system-updates.ts');
 const { systemUpdateBuildFromLock, systemUpdatePackages, typescriptMigrationPackages } = await bundle('src/lib/system-updates.ts');
 const { evaluateTinaV4ReleaseStatus, checkTinaV4Release } = await bundle('src/lib/tinacms-v4.ts');
 const { loadTypeScriptMigrationStatus, typescriptMigrationIssues, typeScriptPeerSupport } = await bundle('src/lib/typescript-migration.ts');
@@ -26,11 +26,34 @@ function pull(number, { sha = candidateSha, branch = 'dependabot/npm_and_yarn/ti
 function run(id, sha, branch, event, conclusion = 'success', baseSha = previousSha) {
   return { id, name: 'System Updates QA', head_repository: { full_name: 'dalayonwebsite-continuum/company-portfolio' }, head_sha: sha, head_branch: branch, event, status: 'completed', conclusion,
     pull_requests: event === 'pull_request' ? [{ number: 1, head: { sha }, base: { ref: 'main', sha: baseSha } }] : [],
-    created_at: '2026-12-25T00:00:00Z', updated_at: '2026-12-25T00:10:00Z' };
+    created_at: new Date(Date.now() - 60_000).toISOString(), updated_at: new Date().toISOString() };
 }
 
 const ok = data => new Response(JSON.stringify(data), { status: 200 });
 const absent = () => new Response('Not found', { status: 404 });
+
+test('resolved dependency scope uses exact direct lock entries, including unchanged grouped members', () => {
+  const lock = (inter, lora) => ({ packages: { '': { dependencies: { '@fontsource-variable/inter': '^5.3.1', '@fontsource-variable/lora': '^5.3.1' } },
+    'node_modules/@fontsource-variable/inter': { version: inter }, 'node_modules/@fontsource-variable/lora': { version: lora },
+    'node_modules/transitive-example': { version: '10.0.0' } } });
+  assert.deepEqual(resolvedDirectChanges(lock('5.3.2', '5.3.1'), lock('6.0.0', '5.3.1')), [{ name: '@fontsource-variable/inter', from: '5.3.2', to: '6.0.0' }]);
+  assert.equal(resolvedDirectChanges(lock('5.3.2', '5.3.1'), lock('6.0.0', 'invalid')), undefined);
+});
+
+test('dedicated platform review matches exact main, candidate title and required successful jobs', async () => {
+  const run = { id: 123, run_attempt: 2, event: 'workflow_dispatch', name: 'Review GitHub Actions Updates', head_branch: 'main',
+    head_sha: previousSha, head_repository: { full_name: 'dalayonwebsite-continuum/company-portfolio' },
+    display_title: `GitHub Actions review 17 ${candidateSha}`, status: 'completed', conclusion: 'success',
+    created_at: new Date(Date.now() - 60_000).toISOString(), updated_at: new Date().toISOString() };
+  const jobs = ['Verify exact official action releases and protected changes', 'Isolated least-privilege action and application compatibility', 'Confirm the exact successful action review'].map(name => ({ name, conclusion: 'success' }));
+  const reader = (targetRuns, targetJobs = jobs) => async url => ({ state: 'ok', data: String(url).includes('/jobs?') ? { jobs: targetJobs } : { total_count: targetRuns.length, workflow_runs: targetRuns } });
+  const request = { number: 17, sha: candidateSha };
+  assert.equal((await loadPlatformReviewStatus('github-actions', previousSha, reader([run]), undefined, request)).state, 'passed');
+  assert.equal((await loadPlatformReviewStatus('github-actions', previousSha, reader([{ ...run, head_sha: stagingSha }]), undefined, request)).state, 'not-run');
+  assert.equal((await loadPlatformReviewStatus('github-actions', previousSha, reader([{ ...run, display_title: `GitHub Actions review 18 ${candidateSha}` }]), undefined, request)).state, 'not-run');
+  assert.equal((await loadPlatformReviewStatus('github-actions', previousSha, reader([run], jobs.slice(0, 2)), undefined, request)).state, 'unknown');
+  assert.equal((await loadPlatformReviewStatus('github-actions', previousSha, reader([{ ...run, created_at: new Date(Date.now() - 73 * 60 * 60_000).toISOString() }]), undefined, request)).state, 'stale');
+});
 
 function fakeFetch({ branch = true, pullRuns = [], stagingRun, netlifySha, pulls = [], failedRegistry = false, failedGithub = false, latest = '1.0.0', scopedLatest = null, scopedUnavailable = false, checkerLatest, toolchainLatest = {}, issueStates = {}, behindBy = 0, candidateBehind = 0, mainAvailable = true, manifests = {}, candidateFiles = [], qaSteps = [] } = {}) {
   return async raw => {
@@ -108,6 +131,72 @@ test('generic dependency major review requires current-main ancestry, protected 
     const blocked = (await loadSystemUpdateStatus(snapshot, fakeFetch({ ...options, ...invalid }))).openRequests[0];
     assert.equal(blocked.migrationEligible, false);
   }
+});
+
+test('dashboard reads immutable lock blobs for precise candidate coverage, and fails closed for stale or mismatched blobs', async () => {
+  const proposal = pull(1, { branch: 'dependabot/npm_and_yarn/fontsource-major-1234', title: 'Bump fontsource-major group' });
+  const beforeTree = 'e'.repeat(40), afterTree = 'f'.repeat(40), beforeBlob = '1'.repeat(40), afterBlob = '2'.repeat(40);
+  const lock = version => Buffer.from(JSON.stringify({ packages: { '': { dependencies: { '@fontsource-variable/inter': '^5.3.1' } },
+    'node_modules/@fontsource-variable/inter': { version } } }));
+  const fixture = (mismatch = false, stale = false) => async raw => {
+    const path = new URL(raw).pathname;
+    if (path.endsWith(`/commits/${previousSha}`)) return ok({ sha: previousSha, commit: { tree: { sha: beforeTree } } });
+    if (path.endsWith(`/commits/${candidateSha}`)) return ok({ sha: candidateSha, commit: { tree: { sha: afterTree } } });
+    if (path.endsWith(`/git/trees/${beforeTree}`) || path.endsWith(`/git/trees/${afterTree}`)) {
+      const tree = path.endsWith(beforeTree) ? beforeTree : afterTree;
+      return ok({ sha: tree, truncated: false, tree: [{ path: 'package.json', type: 'blob', mode: '100644', sha: '3'.repeat(40) },
+        { path: 'package-lock.json', type: 'blob', mode: '100644', sha: tree === beforeTree ? beforeBlob : afterBlob }] });
+    }
+    if (path.endsWith(`/git/blobs/${beforeBlob}`) || path.endsWith(`/git/blobs/${afterBlob}`)) {
+      const blob = path.endsWith(beforeBlob) ? beforeBlob : afterBlob;
+      const data = lock(blob === beforeBlob ? '5.3.2' : '6.0.0');
+      return ok({ sha: mismatch && blob === afterBlob ? beforeBlob : blob, encoding: 'base64', size: data.length, content: data.toString('base64') });
+    }
+    return fakeFetch({ pulls: [proposal], candidateBehind: stale ? 1 : 0 })(raw);
+  };
+  const exact = (await loadSystemUpdateStatus(snapshot, fixture())).openRequests[0];
+  assert.equal(exact.dependencyScopeState, 'verified');
+  assert.deepEqual(exact.dependencyScope, { baseSha: previousSha, changes: [{ name: '@fontsource-variable/inter', from: '5.3.2', to: '6.0.0' }] });
+  assert.equal((await loadSystemUpdateStatus(snapshot, fixture(true))).openRequests[0].dependencyScopeState, 'unverified');
+  assert.equal((await loadSystemUpdateStatus(snapshot, fixture(false, true))).openRequests[0].dependencyScopeState, 'unverified');
+});
+
+test('final release action eligibility requires the exact trusted preparation receipt, staging tree and fresh passing PR jobs', async () => {
+  const release = 'd'.repeat(40), stageTree = 'e'.repeat(40);
+  const stage = { state: 'available', sha: stagingSha, mainSha: previousSha, mainFreshness: 'current', qa: { state: 'passed' }, preview: 'verified' };
+  const candidate = { number: 17, sha: release, state: 'open', branch: `cms-release/${stagingSha}-900-1`, qa: { state: 'passed', runId: 902, attempt: 1 } };
+  const approval = { kind: 'combined', mainSha: previousSha, candidateSha, runId: 901, runAttempt: 1 };
+  const recorded = { kind: 'combined', mainSha: previousSha, candidateSha, stagingSha, runId: 900, runAttempt: 1, stageApprovalRun: 901, stageApprovalAttempt: 1,
+    stageQaRun: 903, stageQaAttempt: 1, deployment: { kind: 'github-netlify-deployment', deployId: '1'.repeat(24), anonymousAccess: { staging: 401, deployment: 401, editor: 403 } } };
+  const req = data => ({ state: 'ok', data });
+  const makeReader = ({ invalidReceipt = false, invalidTree = false, missingJob = false, wrongWorkflow = false, publicPreview = false } = {}) => async raw => {
+    const path = new URL(raw).pathname;
+    if (path.endsWith(`/commits/${stagingSha}`)) return req({ sha: stagingSha, parents: [{ sha: candidateSha }], commit: { tree: { sha: stageTree }, message: 'DALAYON_STAGE_APPROVAL_V1: ' + JSON.stringify(approval) } });
+    if (path.endsWith(`/commits/${candidateSha}`)) return req({ sha: candidateSha, commit: { tree: { sha: stageTree } } });
+    if (path.endsWith(`/commits/${release}`)) return req({ sha: release, parents: [{ sha: previousSha }], commit: { tree: { sha: invalidTree ? 'f'.repeat(40) : stageTree }, message: 'DALAYON_SYSTEM_RELEASE_V1: ' + JSON.stringify({ ...recorded,
+      ...(invalidReceipt ? { stageApprovalRun: 999 } : {}), ...(publicPreview ? { deployment: { ...recorded.deployment, anonymousAccess: { staging: 401, deployment: 200, editor: 401 } } } : {}) }) } });
+    if (path.endsWith('/actions/workflows/prepare-system-release.yml')) return req({ id: 100, name: 'Prepare System Release', path: '.github/workflows/prepare-system-release.yml' });
+    if (path.endsWith('/actions/workflows/approve-update-all.yml')) return req({ id: 101, name: 'Update All - Approve', path: '.github/workflows/approve-update-all.yml' });
+    if (/\/actions\/runs\/(900|901)\/attempts\/1$/.test(path)) {
+      const prep = path.includes('/900/');
+      return req({ id: prep ? 900 : 901, run_attempt: 1, name: prep ? 'Prepare System Release' : 'Update All - Approve', workflow_id: prep ? wrongWorkflow ? 102 : 100 : 101,
+        event: 'workflow_dispatch', head_branch: 'main', head_sha: previousSha, head_repository: { full_name: 'dalayonwebsite-continuum/company-portfolio' }, status: 'completed', conclusion: 'success' });
+    }
+    if (path.includes('/actions/runs/902/attempts/1/jobs')) return req({ jobs: [{ name: 'Compatibility and security', conclusion: 'success', steps: [
+      'Verify checked-out revision', 'Install locked dependencies', 'Test the security policy', 'Test the staging policy', 'Evaluate production and development advisories', 'Install Chromium for browser checks', 'Run isolated update compatibility tests',
+    ].slice(0, missingJob ? 6 : 7).map(name => ({ name, conclusion: 'success' })) }] });
+    throw new Error(`Unexpected ${path}`);
+  };
+  const verified = (await verifyPreparedReleaseCandidates([candidate], previousSha, stage, makeReader()))[0];
+  assert.equal(verified.releaseCandidate.baseSha, previousSha);
+  assert.equal(verified.releaseCandidate.stagingSha, stagingSha);
+  for (const violation of [{ invalidReceipt: true }, { invalidTree: true }, { missingJob: true }, { wrongWorkflow: true }, { publicPreview: true }]) {
+    const result = (await verifyPreparedReleaseCandidates([candidate], previousSha, stage, makeReader(violation)))[0];
+    assert.equal(result.releaseCandidate, undefined);
+    assert.ok(result.releaseReason);
+  }
+  const stale = (await verifyPreparedReleaseCandidates([{ ...candidate, qa: { state: 'stale' } }], previousSha, stage, makeReader()))[0];
+  assert.equal(stale.releaseCandidate, undefined);
 });
 
 const batchSha = 'd'.repeat(40);

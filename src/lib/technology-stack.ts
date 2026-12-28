@@ -23,6 +23,9 @@ export type TechnologyVersion = {
 
 export type TechnologyDependencyStatus = TechnologyDependency & TechnologyVersion & {
   path: 'batch' | 'major' | 'tina' | 'typescript' | 'unverified';
+  releasedAt?: string;
+  eligibleAt?: string;
+  cooldownState: 'waiting' | 'eligible' | 'unknown' | 'not-applicable';
 };
 
 export type ActionVersion = TechnologyVersion & { pins: string[]; workflows: string[]; latestCommit?: string };
@@ -72,12 +75,33 @@ function releasePath(dependency: TechnologyDependency, change: Change | undefine
   return 'major';
 }
 
-async function dependencyStatus(dependency: TechnologyDependency, read: Reader): Promise<TechnologyDependencyStatus> {
+// The npm version-update cooldown is configured explicitly for this project.
+// Individual security updates still use the security advisory workflow.
+export const npmVersionCooldownDays = 3;
+
+export function npmReleaseCooldown(latest: string, packument: unknown, checkedAt: string): Pick<TechnologyDependencyStatus, 'releasedAt' | 'eligibleAt' | 'cooldownState'> {
+  const publication = record(record(packument).time)[latest];
+  const released = typeof publication === 'string' ? Date.parse(publication) : NaN;
+  const now = Date.parse(checkedAt);
+  if (!Number.isFinite(released) || !Number.isFinite(now) || released > now + 5 * 60 * 1000) return { cooldownState: 'unknown' };
+  const eligible = released + npmVersionCooldownDays * 24 * 60 * 60 * 1000;
+  return { releasedAt: new Date(released).toISOString(), eligibleAt: new Date(eligible).toISOString(), cooldownState: eligible > now ? 'waiting' : 'eligible' };
+}
+
+async function dependencyStatus(dependency: TechnologyDependency, read: Reader, checkedAt: string): Promise<TechnologyDependencyStatus> {
   const response = await read(`https://registry.npmjs.org/${encodeURIComponent(dependency.name)}/latest`);
   const metadata = response.state === 'ok' ? record(response.data) : {};
   const latest = metadata.name === dependency.name ? stableVersion(metadata.version) : undefined;
   const result = versionState(dependency.installed, latest);
-  return { ...dependency, latest, ...result, path: releasePath(dependency, result.change, latest),
+  let timing: Pick<TechnologyDependencyStatus, 'releasedAt' | 'eligibleAt' | 'cooldownState'> = { cooldownState: 'not-applicable' };
+  if (result.state === 'available' && latest) {
+    // Version-specific registry responses omit publication times. The bounded
+    // packument reader may reject very large metadata; display unknown timing.
+    const times = await read(`https://registry.npmjs.org/${encodeURIComponent(dependency.name)}`);
+    const packument = times.state === 'ok' ? record(times.data) : {};
+    timing = packument.name === dependency.name ? npmReleaseCooldown(latest, packument, checkedAt) : { cooldownState: 'unknown' };
+  } else if (result.state === 'unknown') timing = { cooldownState: 'unknown' };
+  return { ...dependency, latest, ...result, ...timing, path: releasePath(dependency, result.change, latest),
     releaseUrl: latest ? `https://www.npmjs.com/package/${dependency.name}/v/${latest}` : undefined };
 }
 
@@ -203,7 +227,7 @@ async function actionStatus(name: string, pins: ActionPin[], read: Reader): Prom
 export async function loadTechnologyStackStatus(build: TechnologyStackBuild, currentMain: string | undefined, read: Reader,
   checkedAt = new Date().toISOString()): Promise<TechnologyStackStatus> {
   const [dependencies, config, nodeReleases, schedule] = await Promise.all([
-    Promise.all(build.dependencies.map(dependency => dependencyStatus(dependency, read))),
+    Promise.all(build.dependencies.map(dependency => dependencyStatus(dependency, read, checkedAt))),
     readStackConfiguration(currentMain, read), read(nodeReleaseIndex), read(nodeSchedule),
   ]);
   const nodeEvidence = evaluateNodeRelease(config.node, build.nodeEngine, nodeReleases.state === 'ok' ? nodeReleases.data : undefined,

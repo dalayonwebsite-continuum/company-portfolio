@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { klaviyoEditorRoute } from '../../src/lib/editor-pages.ts';
+import { providerApiVersions } from '../../src/lib/provider-compatibility.mjs';
 import { ownerNotificationReference, philippineTimeLabel, publishedProduction, renderOwnerNotificationEmail, sendOwnerNotification } from './owner-notification.mjs';
 
 const flowId = 'TFzCPt';
@@ -34,7 +35,7 @@ async function providerJson(url, apiKey) {
   const result = await fetch(url, {
     headers: {
       Authorization: `Klaviyo-API-Key ${apiKey}`,
-      Accept: 'application/vnd.api+json', revision: '2026-10-15',
+      Accept: 'application/vnd.api+json', revision: providerApiVersions.klaviyo,
     }, redirect: 'error', signal: AbortSignal.timeout(4_000),
   });
   if (result.status === 404) return undefined;

@@ -2,15 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import * as policy from './stage-system-update.mjs';
+import { retryEvidenceRead, verifyRoutineRegistryArtifacts } from './registry-release-evidence.mjs';
 import {
-  approveBatch, combineDependencyChanges, inspectAutomaticBatch, majorChange, notifyTechnologyOwner, prepareBatch,
-  readBatchInputs, readBatchReport, reviewAutomaticBatch, reviewAutomaticPlatforms, reviewAutomaticTechnologyMajors, verifyBatchLock, verifyExactBatchQa,
+  approveBatch, batchPlanFingerprint, combineDependencyChanges, discoverBatch, inspectAutomaticBatch, majorChange, notifyTechnologyOwner, prepareBatch, prepareAutomaticTinaV4,
+  readBatchInputs, readBatchReport, refreshExactPrEvidence, reviewAutomaticBatch, reviewAutomaticPlatforms, reviewAutomaticTechnologyMajors, verifyBatchLock, verifyExactBatchQa,
 } from './update-all.mjs';
 
 const repository = 'dalayonwebsite-continuum/company-portfolio';
 const integrity = 'sha512-' + 'A'.repeat(86) + '==';
 const sha = input => createHash('sha1').update(JSON.stringify(input)).digest('hex');
-const now = '2026-12-25T01:00:00Z';
+const now = new Date().toISOString();
 const manifest = (a = '1.0.0', b = '2.0.0') => ({
   name: 'dalayon', version: '1.0.0', scripts: { build: 'astro build' }, dependencies: { a, b },
 });
@@ -114,7 +115,9 @@ function fixture() {
     jobs.set(id, successfulJobs());
     return id;
   }
-  const api = { async request(path, options = {}) {
+  const api = { async readRegistryRelease(name, version) {
+    return { name, version, dist: { integrity, tarball: `https://registry.npmjs.org/${name}/-/${name.split('/').at(-1)}-${version}.tgz` } };
+  }, async request(path, options = {}) {
     const { method = 'GET', body, allowMissing } = options;
     if (method !== 'GET') writes.push({ method, path, body });
     if (path.startsWith('/collaborators/')) return { permission: 'admin' };
@@ -136,6 +139,8 @@ function fixture() {
     if (path === '/actions/workflows/system-updates.yml') return { name: 'System Updates QA', path: '.github/workflows/system-updates.yml', id: 100 };
     if (path === '/actions/workflows/update-all.yml') return { name: 'Update All - Prepare', path: '.github/workflows/update-all.yml', id: 101 };
     if (path === '/actions/workflows/auto-review-technology.yml') return { name: 'Technology stack automatic review', path: '.github/workflows/auto-review-technology.yml', id: 102 };
+    if (path === '/actions/workflows/prepare-tinacms-v4.yml') return { name: 'Prepare TinaCMS v4 migration', path: '.github/workflows/prepare-tinacms-v4.yml', id: 105 };
+    if (path.startsWith('/actions/workflows/prepare-tinacms-v4.yml/runs?')) return { total_count: 0, workflow_runs: [] };
     if (path === '/actions/workflows/review-node-runtime.yml') return { name: 'Review Node.js Runtime', path: '.github/workflows/review-node-runtime.yml', id: 103 };
     if (path === '/actions/workflows/review-github-actions.yml') return { name: 'Review GitHub Actions Updates', path: '.github/workflows/review-github-actions.yml', id: 104 };
     if (path.startsWith('/actions/workflows/review-node-runtime.yml/runs?') || path.startsWith('/actions/workflows/review-github-actions.yml/runs?')) {
@@ -169,6 +174,7 @@ function fixture() {
     if (path === '/git/refs') { const name = body.ref.slice('refs/heads/'.length); assert.ok(!refs.has(name)); refs.set(name, body.sha); return null; }
     if (path.startsWith('/git/refs/heads/')) { assert.equal(body.force, false); refs.set(path.split('/').at(-1), body.sha); return null; }
     if (path.endsWith('/dispatches')) return null;
+    if (path.endsWith('/rerun') && method === 'POST') return null;
     throw new Error('Unexpected test API request: ' + path);
   } };
   return { api, env, refs, requests, writes, commits, trees, blobs, comparisons, runs, jobs, automation, platformRuns, issues, addPr, oldMain, stageBase, recordPrepare, recordCombined };
@@ -177,6 +183,40 @@ function fixture() {
 function dispatches(fixture) { return fixture.writes.filter(write => write.path.endsWith('/dispatches')).map(write => write.body); }
 function refWrites(fixture) { return fixture.writes.filter(write => write.path === '/git/refs' || write.path.startsWith('/git/refs/heads/')); }
 const approval = (fixture, sha) => ({ ...fixture.env, candidateSha: sha, runId: 600 });
+
+test('routine review verifies exact new direct and nested artifacts and rejects changed integrity for the same artifact', async () => {
+  const f = fixture();
+  const base = depSnapshot('1.0.0', '2.0.0').lock;
+  const proposed = depSnapshot('1.1.0', '2.0.0').lock;
+  proposed.packages['node_modules/a/node_modules/c'] = { version: '3.2.1', integrity, resolved: 'https://registry.npmjs.org/c/-/c-3.2.1.tgz' };
+  const seen = [];
+  const reader = async (name, version) => { seen.push(`${name}@${version}`); return f.api.readRegistryRelease(name, version); };
+  assert.equal(await verifyRoutineRegistryArtifacts(base, proposed, reader), 2);
+  assert.deepEqual(seen.sort(), ['a@1.1.0', 'c@3.2.1']);
+  const altered = structuredClone(proposed);
+  altered.packages['node_modules/b'].integrity = 'sha512-' + 'B'.repeat(86) + '==';
+  await assert.rejects(verifyRoutineRegistryArtifacts(base, altered, reader), /different package artifact/);
+  const pr = f.addPr(1, '1.1.0', '2.0.0');
+  f.api.readRegistryRelease = async (name, version) => ({ name, version, dist: { integrity: 'sha512-' + 'B'.repeat(86) + '==', tarball: 'https://registry.npmjs.org/a/-/a-1.1.0.tgz' } });
+  const result = await prepareBatch(f.api, policy, f.env);
+  assert.equal(result.report.blocked[0].number, pr.number);
+  assert.match(result.report.blocked[0].reason, /differs from the official registry/);
+  assert.equal(result.qaRequested, false);
+});
+
+test('retry only transient read-only provider failures; leave failed mutations and validation responses alone', async () => {
+  let count = 0;
+  const wait = async () => undefined;
+  const mock = async () => new Response('', { status: ++count < 3 ? 503 : 200 });
+  assert.equal((await retryEvidenceRead(mock, 'https://example.com', {}, wait)).status, 200);
+  assert.equal(count, 3);
+  count = 0;
+  assert.equal((await retryEvidenceRead(mock, 'https://example.com', { method: 'POST' }, wait)).status, 503);
+  assert.equal(count, 1);
+  count = 0;
+  assert.equal((await retryEvidenceRead(async () => { count++; return new Response('', { status: 404 }); }, 'https://example.com', {}, wait)).status, 404);
+  assert.equal(count, 1);
+});
 
 test('daily review retains historical branches while only separate major requests are pending', async () => {
   const f = fixture();
@@ -189,14 +229,29 @@ test('daily review retains historical branches while only separate major request
   assert.deepEqual(f.writes, []);
 });
 
+test('automated TinaCMS preparation dispatches only exact supported v4 evidence and preserves existing branch', async () => {
+  const f = fixture();
+  assert.equal((await prepareAutomaticTinaV4(f.api, f.env, 'tinacms', '4.0.0-beta.1')).state, 'waiting');
+  assert.equal(f.writes.length, 0);
+  const prepared = await prepareAutomaticTinaV4(f.api, f.env, 'tinacms', '4.0.1');
+  assert.equal(prepared.state, 'isolated preparation requested');
+  assert.deepEqual(dispatches(f), [{ ref: 'main', inputs: { v4_core_package: 'tinacms', expected_v4_version: '4.0.1',
+    automatic_review_run: '500', automatic_review_attempt: '1', automatic_main_sha: f.env.workflowSha } }]);
+  f.refs.set('cms-migration/v4-4.0.1', f.env.workflowSha);
+  assert.equal((await prepareAutomaticTinaV4(f.api, f.env, 'tinacms', '4.0.1')).state, 'isolated branch available');
+  assert.equal(dispatches(f).length, 1);
+});
+
 test('automated preparation requires exact trusted source run and never accepts automatic approval', async () => {
   const f = fixture();
   f.addPr(1, '1.1.0', '2.0.0');
-  const inputs = { ...f.env, automatic: { runId: 42, runAttempt: 1 } };
+  const planKey = batchPlanFingerprint(await discoverBatch(f.api, policy, f.env.workflowSha));
+  const inputs = { ...f.env, automatic: { runId: 42, runAttempt: 1, planKey } };
   await assert.rejects(prepareBatch(f.api, policy, inputs), /exact current technology review/);
   assert.equal(f.writes.length, 0);
   f.automation.set(42, { name: 'Technology stack automatic review', workflow_id: 102, id: 42, run_attempt: 1,
     head_branch: 'main', head_sha: f.env.workflowSha, head_repository: { full_name: repository }, event: 'push', status: 'in_progress' });
+  await assert.rejects(prepareBatch(f.api, policy, { ...inputs, automatic: { ...inputs.automatic, planKey: '0'.repeat(64) } }), /plan changed/);
   const result = await prepareBatch(f.api, policy, inputs);
   assert.equal(result.report.included.length, 1);
   assert.equal(f.refs.has('cms-updates'), false);
@@ -212,7 +267,7 @@ test('daily review dispatches fresh preparation once, then notifies the owner on
   let prepared;
   const result = await reviewAutomaticBatch(f.api, policy, scan, async () => {
     assert.equal(prepared, undefined);
-    prepared = await prepareBatch(f.api, policy, { ...f.env, automatic: { runId: 900, runAttempt: 1 } });
+    prepared = await prepareBatch(f.api, policy, { ...f.env, automatic: { runId: 900, runAttempt: 1, planKey: dispatches(f)[0].inputs.automatic_plan_key } });
     f.recordPrepare(prepared.report);
     f.recordCombined(prepared.sha);
   });
@@ -246,6 +301,34 @@ test('failed or blocked combined tests never send a readiness issue', async () =
   f2.recordCombined(blocked.sha);
   assert.equal((await reviewAutomaticBatch(f2.api, policy, f2.env)).state, 'blocked');
   assert.equal(f2.issues.length, 0);
+});
+
+test('a failed exact preparation plan is preserved and fresh request evidence allows reconsideration', async () => {
+  const f = fixture();
+  f.addPr(1, '1.1.0', '2.0.0');
+  const key = batchPlanFingerprint(await discoverBatch(f.api, policy, f.env.workflowSha));
+  f.recordPrepare({ runId: 500, runAttempt: 1, mainSha: f.env.workflowSha }, { conclusion: 'failure', display_title: 'Prepare DALAYON Update All ' + key });
+  assert.equal((await reviewAutomaticBatch(f.api, policy, f.env, async () => assert.fail('No repeated preparation'))).state, 'preparation failed');
+  assert.equal(f.writes.length, 0);
+  f.addPr(2, '1.0.0', '2.1.0');
+  assert.equal((await inspectAutomaticBatch(f.api, policy, f.env.workflowSha)).state, 'prepare');
+});
+
+test('automatic QA refresh only reruns current expired successful or first startup-failure evidence', async () => {
+  const f = fixture();
+  const stale = f.addPr(1, '1.1.0', '2.0.0');
+  const failed = f.addPr(2, '1.2.0', '2.0.0', { failed: true });
+  const startup = f.addPr(3, '1.0.0', '2.1.0');
+  f.runs.get(stale.head.sha)[0].created_at = new Date(Date.now() - 73 * 60 * 60 * 1000).toISOString();
+  f.runs.get(startup.head.sha)[0].conclusion = 'startup_failure';
+  const plan = await discoverBatch(f.api, policy, f.env.workflowSha);
+  const result = await refreshExactPrEvidence(f.api, f.env, plan);
+  assert.deepEqual(result.map(item => item.number), [stale.number, startup.number]);
+  assert.equal(f.writes.filter(write => write.path.endsWith('/rerun')).length, 2);
+  assert.ok(!result.some(item => item.number === failed.number));
+  f.runs.get(startup.head.sha)[0].run_attempt = 2;
+  const second = await refreshExactPrEvidence(f.api, f.env, plan);
+  assert.ok(!second.some(item => item.number === startup.number));
 });
 
 test('owner notice ignores spoofed public issues, preserves duplicates and checks readiness before writing', async () => {
@@ -349,8 +432,8 @@ test('requires exact owner approval and trusted main dispatch', () => {
   assert.throws(() => readBatchInputs({ ...env, GITHUB_REF: 'refs/heads/cms-update-all' }), /main only/);
   assert.equal(readBatchInputs({ ...env, EXPECTED_HEAD_SHA: 'b'.repeat(40), APPROVE_COMBINED_UPDATE: 'true' }, true).candidateSha, 'b'.repeat(40));
   const automatic = { ...env, GITHUB_ACTOR: 'github-actions[bot]', GITHUB_TRIGGERING_ACTOR: 'github-actions[bot]',
-    AUTOMATIC_REVIEW_RUN: '42', AUTOMATIC_REVIEW_ATTEMPT: '1', AUTOMATIC_MAIN_SHA: env.GITHUB_SHA };
-  assert.deepEqual(readBatchInputs(automatic).automatic, { runId: 42, runAttempt: 1 });
+    AUTOMATIC_REVIEW_RUN: '42', AUTOMATIC_REVIEW_ATTEMPT: '1', AUTOMATIC_MAIN_SHA: env.GITHUB_SHA, AUTOMATIC_PLAN_KEY: 'a'.repeat(64) };
+  assert.deepEqual(readBatchInputs(automatic).automatic, { runId: 42, runAttempt: 1, planKey: 'a'.repeat(64) });
   assert.throws(() => readBatchInputs(automatic, true), /exact trusted technology review/);
   assert.throws(() => readBatchInputs({ ...automatic, GITHUB_ACTOR: 'owner' }), /exact trusted technology review/);
 });

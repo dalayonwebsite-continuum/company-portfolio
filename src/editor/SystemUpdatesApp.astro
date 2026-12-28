@@ -8,6 +8,7 @@ import { getSystemUpdateActionAvailability } from './system-update-actions';
 import { getSystemUpdateAttention } from '../lib/system-update-monitor';
 import { getSystemUpdateMonitorStatus, loadSystemUpdateSecurityAudit } from './system-update-monitor';
 import { managedTechnologyServices } from '../lib/technology-stack';
+import { loadProviderCompatibility } from './provider-compatibility';
 
 export const prerender = false;
 
@@ -17,16 +18,17 @@ const hosted = !import.meta.env.DEV;
 const session = Astro.cookies.get(previewCookie)?.value;
 const user = hosted && session ? await getPreviewUser(`Bearer ${session}`) : undefined;
 const authorized = !hosted || isEditorProjectAdmin(user);
-const verifiedOwnerId = hosted && !isUpdatePreview && build.branch === 'main' &&
+const verifiedOwnerId = hosted && !isUpdatePreview && build.branch === 'main' && user?.verified && user.enabled !== false &&
   user?.id && user.id === process.env.TINA_FOLDER_OWNER_ID?.trim() ? user.id : undefined;
 Astro.response.headers.set('Cache-Control', 'private, no-store, no-transform');
 Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 if (!authorized) Astro.response.status = user ? 403 : 401;
 
-const [status, monitor] = await Promise.all([
+const [status, monitor, providerCompatibility] = await Promise.all([
   authorized ? getSystemUpdateStatus(build, Astro.url.searchParams.get('refresh') === '1').catch(() => undefined) : undefined,
   authorized && hosted ? getSystemUpdateMonitorStatus().catch(() => undefined) : undefined,
+  authorized && verifiedOwnerId ? loadProviderCompatibility({ ownerVerified: true, isolated: false }).catch(() => undefined) : undefined,
 ]);
 const auditedSha = status?.currentMain ?? build.commit;
 const security = authorized && auditedSha ? await loadSystemUpdateSecurityAudit(auditedSha).catch(() => undefined) : undefined;
@@ -34,15 +36,16 @@ const attention = getSystemUpdateAttention(status, security);
 const dateFormat = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' });
 const github = `https://github.com/${systemUpdateRepository}`;
 const stageWorkflow = `${github}/actions/workflows/stage-system-update.yml`;
+const applyReleaseWorkflow = `${github}/actions/workflows/apply-system-release.yml`;
 const prepareV4Workflow = `${github}/actions/workflows/prepare-tinacms-v4.yml`;
 const prepareTypeScriptWorkflow = `${github}/actions/workflows/prepare-typescript-7.yml`;
 const typescriptMonitorWorkflow = `${github}/actions/workflows/monitor-typescript-7.yml`;
 const stackMonitorWorkflow = `${github}/actions/workflows/auto-review-technology.yml`;
 const nodeReviewWorkflow = `${github}/actions/workflows/review-node-runtime.yml`;
 const actionsReviewWorkflow = `${github}/actions/workflows/review-github-actions.yml`;
-const stackReviewActivity = status?.activity?.find(run => run.kind === 'auto-review-technology.yml');
-const nodeReviewActivity = status?.activity?.find(run => run.kind === 'review-node-runtime.yml');
-const actionsReviewActivity = status?.activity?.find(run => run.kind === 'review-github-actions.yml');
+const stackReviewActivity = status?.activity?.find(run => run.kind === 'auto-review-technology.yml' && run.sha === status.currentMain);
+const nodeBaseline = status?.platformBaseline?.node;
+const actionsBaseline = status?.platformBaseline?.actions;
 const batchWorkflow = `${github}/actions/workflows/${systemUpdateBatchWorkflow}`;
 const batchApprovalWorkflow = `${github}/actions/workflows/${systemUpdateBatchApprovalWorkflow}`;
 const batch = status?.batch;
@@ -50,11 +53,11 @@ const batchState = batch?.state ?? 'unverified';
 const manageBatch = !isUpdatePreview && (!hosted || Boolean(verifiedOwnerId));
 const directActions = manageBatch && hosted && getSystemUpdateActionAvailability(build).configured;
 const batchInProgress = ['preparing', 'awaiting-tests', 'testing'].includes(batchState);
-const anyTesting = batchInProgress || ['preparing', 'testing'].includes(status?.automaticTypeScript?.state ?? '') || status?.staging.qa?.state === 'running' || status?.openRequests.some(request => request.qa?.state === 'running');
+const anyTesting = batchInProgress || ['preparing', 'testing'].includes(status?.automaticTypeScript?.state ?? '') || status?.staging.qa?.state === 'running' || status?.openRequests.some(request => request.qa?.state === 'running' || request.platformQa?.state === 'running') || status?.activity?.some(run => run.kind === 'apply-system-release.yml' && ['queued', 'in_progress', 'requested', 'waiting'].includes(run.state));
 const appliedStage = status?.staging.appliedRelease ?? status?.staging.appliedMigration;
 const stageFresh = status?.staging.mainFreshness === 'current';
 const previewReady = stageFresh && status?.staging.preview === 'verified';
-const releaseCandidateEligible = stageFresh && status?.staging.qa?.state === 'passed' && Boolean(status.staging.sha);
+const releaseCandidateEligible = stageFresh && status?.staging.qa?.state === 'passed' && Boolean(status.staging.sha) && !appliedStage;
 const batchLabels = {
   'not-run': 'Ready to check', preparing: 'Preparing', 'awaiting-tests': 'Awaiting tests', testing: 'Testing', failed: 'Verification failed', blocked: 'Updates need attention', stale: 'Refresh required', unverified: 'Status unavailable', ready: 'Ready for approval', staged: 'Approved for private staging', released: 'Applied to main', 'no-updates': 'No compatible updates pending',
 };
@@ -93,6 +96,7 @@ const stackDependencies = [...(technologyStack?.dependencies ?? [])].sort((a, b)
 const stackPaths = { batch: 'Update All', major: 'Separate major review', tina: 'TinaCMS migration review', typescript: 'TypeScript migration review', unverified: 'Verify release evidence' };
 const stackChanges = { major: 'Major', minor: 'Minor', patch: 'Patch' };
 const requestCount = status?.openRequests.length ?? 0;
+const readyRelease = status?.openRequests.find(request => request.releaseCandidate && request.releaseCandidate.baseSha === status.currentMain && request.qa?.state === 'passed');
 const waitingCompiler = requestCount === 1 && status?.openRequests[0].compatibility?.state === 'waiting' ? status.openRequests[0] : undefined;
 const readyCount = status?.openRequests.filter(request => request.qa?.state === 'passed' && ((request.stageEligible && !request.requiresMigrationReview) || (request.migrationEligible && (request.migrationRelease || request.candidateType === 'typescript-7' && request.typescriptTarget || request.candidateType === 'technology-major')))).length ?? 0;
 const typescriptMigration = status?.typescriptMigration;
@@ -117,6 +121,15 @@ const v4Guidance = {
   unknown: 'The stable core release could not be verified. Refresh the release status before preparing a migration.',
 };
 const formatted = (value?: string) => value ? dateFormat.format(new Date(value)) : '—';
+function nextDailyCheck(hour: number, minute = 0) {
+  const now = Date.now();
+  const next = new Date(now);
+  next.setUTCHours(hour, minute, 0, 0);
+  if (next.getTime() <= now) next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString();
+}
+const nextDiscovery = nextDailyCheck(0);
+const nextStackReview = nextDailyCheck(1, 5);
 const nextAction = security?.state === 'blocked' ? {
   title: 'Security findings require attention',
   guidance: 'Review the exact audit results and confirm all blocking findings are resolved before approving an update or release.', action: 'Review security audit', href: '#security-title', external: false,
@@ -124,6 +137,10 @@ const nextAction = security?.state === 'blocked' ? {
   title: 'Update requests could not be checked',
   guidance: 'Refresh shortly or review the open requests directly in GitHub.',
   action: 'Open GitHub requests', href: `${github}/pulls`, external: true,
+} : readyRelease ? {
+  title: 'Verified release is ready for final approval',
+  guidance: 'Review the exact prepared release, private staging and passing tests before approving the guarded application to main. Website publication is a separate step.',
+  action: 'Review final release', href: `#request-${readyRelease.number}`, external: false,
 } : batchState === 'failed' || batchState === 'blocked' || batchState === 'unverified' ? {
   title: batchLabels[batchState],
   guidance: batchGuidance[batchState], action: 'Review batch results', href: '#batch-title', external: false,
@@ -218,8 +235,9 @@ const qaGuidance = {
         <section class="card"><p role="alert">{user ? 'System Updates is available to the project owner and TinaCloud admins.' : 'Sign in to the TinaCloud editor to view System Updates.'}</p></section>
       ) : <>
         <div class="build-context">
-          <span>{build.branch || 'Local workspace'} {build.commit && <>· <a href={`${github}/commit/${build.commit}`} target="_blank" rel="noopener noreferrer">{build.commit.slice(0, 7)}</a></>}</span>
+          <span>This editor build · {build.branch || 'Local workspace'} {build.commit && <>· <a href={`${github}/commit/${build.commit}`} target="_blank" rel="noopener noreferrer">{build.commit.slice(0, 7)}</a></>}</span>
           {status?.currentMain && <span>Current main · <a href={`${github}/commit/${status.currentMain}`} target="_blank" rel="noopener noreferrer">{status.currentMain.slice(0, 7)}</a></span>}
+          {status?.staging.sha && <span>Private stage · <a href={`${github}/commit/${status.staging.sha}`} target="_blank" rel="noopener noreferrer">{status.staging.sha.slice(0, 7)}</a></span>}
           <span>{status ? <>Checked <time datetime={status.checkedAt}>{formatted(status.checkedAt)}</time> (PH) · Results cached for {systemUpdateCacheMinutes} minutes; manual checks limited to once a minute</> : 'Update status unavailable. Try again shortly.'}</span>
         </div>
 
@@ -237,11 +255,19 @@ const qaGuidance = {
           <a class="button" href={nextAction.href} target={nextAction.external ? '_blank' : undefined} rel={nextAction.external ? 'noopener noreferrer' : undefined}>{nextAction.action}</a>
         </section>
 
+        <section class="card" aria-labelledby="owner-update-flow">
+          <div class="section-heading"><h2 id="owner-update-flow">Update and approval flow</h2><span class="badge neutral">Owner approval required</span></div>
+          <ul class="test-steps" aria-label="Update and approval sequence"><li><span>1. Detect and prepare the exact candidate</span><a href="#technology-stack-title">Check releases</a></li><li><span>2. Test dependencies and migrations</span><a href="#batch-title">Review tests</a></li><li><span>3. Approve the tested candidate for private staging</span><a href="#updates-title">Review candidates</a></li><li><span>4. Verify the staging editor and prepare release</span><a href="#release-title">Review release</a></li><li><span>5. Review the release and preserve recovery evidence before applying it to main</span><span class="badge neutral">Separate owner review</span></li></ul>
+          <p class="secondary">The dashboard submits exact trusted workflows for supported candidates. Schema migrations and provider changes may need separate review. Apply a fully verified prepared release to main only after your final approval. Website publication remains a separate decision.</p>
+        </section>
+
         <section class:list={['card', (attention.count || attention.incomplete) && 'warning-card']} aria-labelledby="attention-title" data-system-update-attention={status?.checkedAt ?? new Date().toISOString()} data-attention-count={attention.count === null ? '' : attention.count} data-attention-incomplete={String(attention.incomplete)}>
           <div class="section-heading"><h2 id="attention-title">Needs your attention</h2><span class:list={['badge', attention.count || attention.incomplete ? 'attention' : 'good']}>{attention.count === null ? 'Count unavailable' : `${attention.count}${attention.incomplete ? '+' : ''} to review`}</span></div>
           {attention.incomplete && <p class="description">Some update or security results could not be verified. The available count may be incomplete.</p>}
           {attention.items.length ? <ul class="attention-list">{attention.items.map(item => <li><a href={item.href}><span><strong>{item.label}</strong>{item.detail && <small>{item.detail}</small>}</span><span class:list={['badge', item.state === 'ready' ? 'good' : item.state === 'warning' ? 'attention' : 'neutral']}>{item.state === 'ready' ? 'Ready' : item.state === 'warning' ? 'Needs attention' : 'Review'}</span></a></li>)}</ul> : <p class="description">{attention.incomplete ? 'Refresh to check unavailable results.' : 'No new items require review.'}</p>}
-          {monitor && <p class="secondary">Automatic owner email checks: {monitor.enabled ? 'Enabled for the live website' : 'Pending activation'} · {monitor.checkedAt ? `Last scan ${formatted(monitor.checkedAt)} (PH)` : 'No scheduled scan recorded'}{monitor.lastNotificationAt && ` · Last notification ${formatted(monitor.lastNotificationAt)} (PH)`}</p>}
+          <p class="secondary">Next scheduled discovery: {formatted(nextDiscovery)} (PH) · Next stack review: {formatted(nextStackReview)} (PH). Actual start time depends on GitHub scheduling.</p>
+          {monitor ? <><p class="secondary">Automatic owner email checks: {monitor.enabled ? 'Enabled for the live website' : 'Pending activation'} · {monitor.senderConfigured ? 'Sender configured' : 'Sender unverified or unavailable'} · {monitor.checkedAt ? `Last scan ${formatted(monitor.checkedAt)} (PH)` : 'No scheduled scan recorded'}{monitor.lastNotificationAt && ` · Last notification ${formatted(monitor.lastNotificationAt)} (PH)`} · Last delivery status: {monitor.notification.replaceAll('-', ' ')}.</p>
+            {['failed', 'unknown'].includes(monitor.notification) && <p class="request-notice">Notification delivery needs review. Check the owner inbox and automatic scan history before retrying.</p>}</> : <p class="secondary">Automatic email monitor status unavailable.</p>}
         </section>
 
         <section class="card" aria-labelledby="technology-stack-title" data-technology-stack-state={technologyStack ? technologyStack.incomplete ? 'partial' : 'verified' : 'unavailable'}>
@@ -250,11 +276,15 @@ const qaGuidance = {
           <dl class="batch-summary typescript-summary"><div><dt>Direct packages</dt><dd>{technologyStack?.dependencies.length ?? build.technologyStack?.dependencies.length ?? '—'}</dd></div><div><dt>Available updates</dt><dd>{technologyStack ? unknownCount < checkedPackages.length ? updateCount : '—' : '—'}</dd></div><div><dt>Major upgrades</dt><dd>{technologyStack ? unknownCount < checkedPackages.length ? majorCount : '—' : '—'}</dd></div><div><dt>Additional locked entries</dt><dd>{technologyStack?.transitiveCount ?? build.technologyStack?.transitiveCount ?? '—'}</dd></div></dl>
           <div class="link-buttons"><a class="button" href={stackMonitorWorkflow} target="_blank" rel="noopener noreferrer">View automatic stack review</a><a class="text-link" href="#batch-title">Review Update All</a><a class="text-link" href="#updates-title">Review separate requests</a><a class="text-link" href="#security-title">Review dependency security</a></div>
           <p class="secondary">The daily GitHub check runs at 9:05 AM Philippine time. The complete locked graph is covered by the security audit, including transitive packages and nested copies.</p>
-          {stackReviewActivity?.url && <p class="secondary">Latest scheduled review · <a href={stackReviewActivity.url} target="_blank" rel="noopener noreferrer">{stackReviewActivity.state.replaceAll('_', ' ')}</a></p>}
+          <p class="secondary">Current-main stack review · {stackReviewActivity?.url ? <><a href={stackReviewActivity.url} target="_blank" rel="noopener noreferrer">{stackReviewActivity.state.replaceAll('_', ' ')}</a>{stackReviewActivity.at && ` · ${formatted(stackReviewActivity.at)} (PH)`}</> : 'No matching recent result observed'}</p>
           <h3>Direct npm dependencies</h3>
+          <p class="secondary">Installed versions come from this editor build. Main and private stage versions are resolved from their respective lockfiles. A release date or cooldown date requires official registry evidence. Security requests can follow their own review schedule.</p>
           {technologyStack ? <div class="table-region stack-scroll" role="region" aria-label="Full-stack package versions" tabindex="0">
-            <table class="stack-table" aria-label="Full-stack npm versions"><thead><tr><th scope="col">Package</th><th scope="col">Installed</th><th scope="col">Latest stable</th><th scope="col">Change and review path</th></tr></thead><tbody>
-              {stackDependencies.map(pkg => <tr data-stack-package={pkg.name}><th scope="row">{pkg.name}<span class="secondary">{pkg.kind} · {pkg.spec}</span></th><td class="version">{pkg.installed ?? '—'}</td><td class="version">{pkg.releaseUrl ? <a href={pkg.releaseUrl} target="_blank" rel="noopener noreferrer">{pkg.latest}</a> : '—'}</td><td><span class:list={['badge', pkg.state === 'current' ? 'good' : pkg.state === 'available' ? 'attention' : 'neutral']}>{pkg.change ? `${stackChanges[pkg.change]} update` : packageLabels[pkg.state]}</span>{pkg.state === 'available' && <span class="secondary toolchain-peer">{stackPaths[pkg.path]}</span>}</td></tr>)}
+            <table class="stack-table" aria-label="Full-stack npm versions"><thead><tr><th scope="col">Package</th><th scope="col">This build / main / stage</th><th scope="col">Latest stable</th><th scope="col">Change and review path</th></tr></thead><tbody>
+              {stackDependencies.map(pkg => {
+                const request = status?.openRequests.find(entry => entry.dependencyScopeState === 'verified' && entry.dependencyScope?.baseSha === status.currentMain && entry.dependencyScope?.changes.some(change => change.name === pkg.name && change.to === pkg.latest));
+                return <tr data-stack-package={pkg.name}><th scope="row">{pkg.name}<span class="secondary">{pkg.kind} · {pkg.spec}</span></th><td class="version">{pkg.installed ?? '—'}<span class="secondary toolchain-peer">Main {status?.mainVersions?.[pkg.name] ?? 'unverified'}</span><span class="secondary toolchain-peer">Stage {status?.stagingVersions?.[pkg.name] ?? 'unverified'}</span></td><td class="version">{pkg.releaseUrl ? <a href={pkg.releaseUrl} target="_blank" rel="noopener noreferrer">{pkg.latest}</a> : '—'}{pkg.releasedAt && <span class="secondary toolchain-peer">Released {formatted(pkg.releasedAt)} (PH)</span>}</td><td><span class:list={['badge', pkg.state === 'current' ? 'good' : pkg.state === 'available' ? 'attention' : 'neutral']}>{pkg.change ? `${stackChanges[pkg.change]} update` : packageLabels[pkg.state]}</span>{pkg.state === 'available' && <><span class="secondary toolchain-peer">{stackPaths[pkg.path]}</span><span class="secondary toolchain-peer">{pkg.cooldownState === 'waiting' && pkg.eligibleAt ? `Cooldown until ${formatted(pkg.eligibleAt)} (PH)` : pkg.cooldownState === 'eligible' && pkg.eligibleAt ? `Eligible since ${formatted(pkg.eligibleAt)} (PH)` : 'Release eligibility date unverified'}</span>{request ? <a class="secondary" href={`#request-${request.number}`}>Matches exact PR #{request.number}</a> : <span class="secondary toolchain-peer">No matching current-base request verified</span>}</>}</td></tr>;
+              })}
             </tbody></table>
           </div> : <p class="description">Official package release status could not be verified. Refresh before reviewing updates.</p>}
           <div class="v4-grid">
@@ -264,15 +294,18 @@ const qaGuidance = {
               <span class:list={['badge', technologyStack?.node.supported === false ? 'bad' : technologyStack?.node.state === 'available' ? 'attention' : technologyStack?.node.state === 'current' ? 'good' : 'neutral']}>{technologyStack?.node.supported === false ? 'Configured major outside supported LTS' : technologyStack?.node.state === 'available' ? 'Runtime upgrade available' : technologyStack?.node.state === 'current' ? 'Current supported LTS major' : 'Runtime release evidence unverified'}</span>
               <p>The automatic LTS baseline test checks a newer supported runtime against current main. Enter <code>expected_node_version</code> to repeat it, or provide the exact <code>pull_request_number</code> and <code>expected_head_sha</code> to review a runtime candidate. Approve configuration and provider changes separately and review the resulting Ready deployment before launch.</p>
               <a class="button" href={nodeReviewWorkflow} target="_blank" rel="noopener noreferrer">Open Node runtime review</a>
-              {nodeReviewActivity?.url && <p class="secondary">Latest runtime review · <a href={nodeReviewActivity.url} target="_blank" rel="noopener noreferrer">{nodeReviewActivity.state.replaceAll('_', ' ')}</a></p>}
+              <p class="secondary">Exact current-main LTS baseline · {nodeBaseline?.url ? <a href={nodeBaseline.url} target="_blank" rel="noopener noreferrer">{qaLabels[nodeBaseline.state]}</a> : qaLabels[nodeBaseline?.state ?? 'unknown']}{nodeBaseline?.checkedAt && ` · ${formatted(nodeBaseline.checkedAt)} (PH)`}{nodeBaseline?.reason && ` · ${nodeBaseline.reason}`}</p>
             </section>
             <section class="v4-panel" aria-labelledby="stack-actions-title"><h3 id="stack-actions-title">GitHub Actions</h3><p>Workflow pins are read from current main. Installed and available stable releases require exact upstream tag commit evidence.</p>
               {technologyStack?.actions.length ? <div class="table-region" role="region" aria-label="GitHub Actions release pins" tabindex="0"><table aria-label="GitHub Actions versions"><thead><tr><th scope="col">Action</th><th scope="col">Verified installed</th><th scope="col">Latest stable</th><th scope="col">Status</th></tr></thead><tbody>{technologyStack.actions.map(action => <tr><th scope="row">{action.name}<span class="secondary">{action.pins.map(pin => pin.slice(0, 7)).join(', ')} · {action.workflows.length} workflows</span></th><td>{action.installed ?? '—'}</td><td>{action.releaseUrl ? <a href={action.releaseUrl} target="_blank" rel="noopener noreferrer">{action.latest}</a> : '—'}</td><td>{action.change ? `${stackChanges[action.change]} update` : packageLabels[action.state]}</td></tr>)}</tbody></table></div> : <p class="secondary">Action pins or stable release metadata could not be verified.</p>}
               <p class="secondary">The automatic review tests exact eligible Actions update PRs. Run without PR inputs to test current pins. For changes, provide the exact <code>pull_request_number</code> and <code>expected_head_sha</code> and verify trusted action-pin tests before an owner-approved manual merge.</p><a class="button" href={actionsReviewWorkflow} target="_blank" rel="noopener noreferrer">Open GitHub Actions review</a>
-              {actionsReviewActivity?.url && <p class="secondary">Latest Actions review · <a href={actionsReviewActivity.url} target="_blank" rel="noopener noreferrer">{actionsReviewActivity.state.replaceAll('_', ' ')}</a></p>}
+              <p class="secondary">Exact current-main pin baseline · {actionsBaseline?.url ? <a href={actionsBaseline.url} target="_blank" rel="noopener noreferrer">{qaLabels[actionsBaseline.state]}</a> : qaLabels[actionsBaseline?.state ?? 'unknown']}{actionsBaseline?.checkedAt && ` · ${formatted(actionsBaseline.checkedAt)} (PH)`}{actionsBaseline?.reason && ` · ${actionsBaseline.reason}`}</p>
             </section>
           </div>
           <details class="owner-setup"><summary>Managed hosting and integrations</summary><p>These hosted services have provider-managed versions and require separate provider configuration or compatibility reviews. The installed SDK packages are monitored above.</p><ul class="batch-list">{managedTechnologyServices.map(service => <li><a href={service.url} target="_blank" rel="noopener noreferrer">{service.name}</a> · {service.detail}</li>)}</ul></details>
+          <section class="v4-panel" id="provider-health" aria-labelledby="provider-health-title"><h3 id="provider-health-title">Provider health and API compatibility</h3>
+            {providerCompatibility ? <><p class="secondary">Read-only compatibility checks · {formatted(providerCompatibility.checkedAt)} (PH). Service status and connectivity confirm limited upstream evidence. Review API changes and complete the signed-in private tests before release.</p><div class="table-region" role="region" aria-label="Managed provider compatibility" tabindex="0"><table aria-label="Provider health and API compatibility"><thead><tr><th scope="col">Provider</th><th scope="col">Configured API</th><th scope="col">Service / connection</th><th scope="col">Review</th></tr></thead><tbody>{providerCompatibility.providers.map(provider => <tr><th scope="row"><a href={provider.url} target="_blank" rel="noopener noreferrer">{provider.name}</a></th><td>{provider.apiVersion}</td><td><span class:list={['badge', provider.serviceState === 'operational' ? 'good' : provider.serviceState === 'disrupted' ? 'attention' : 'neutral']}>{provider.serviceState}</span><span class="secondary toolchain-peer">Connection {provider.connectionState}</span></td><td>{provider.lifecycle && <span class="secondary toolchain-peer">API lifecycle: {provider.lifecycle.state}{provider.lifecycle.reviewOn && ` · Review ${provider.lifecycle.reviewOn}`}{provider.lifecycle.retireOn && ` · Retire ${provider.lifecycle.retireOn}`}</span>}{provider.detail}</td></tr>)}</tbody></table></div></> : <p class="secondary">{verifiedOwnerId ? 'Provider evidence is temporarily unavailable.' : 'Provider connection checks require the verified DALAYON owner in the main editor.'}</p>}
+          </section>
         </section>
 
         <section class="card" data-batch-update-state={batchState} aria-labelledby="batch-title">
@@ -367,7 +400,7 @@ const qaGuidance = {
               </div>
             </div>}
             <div class="link-buttons">
-              {automaticTypeScriptReady ? <a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Approve migration for private staging</a> : <button class="button" disabled type="button">Approve migration for private staging</button>}
+              {automaticTypeScriptReady ? directActions ? <button class="button primary" type="button" data-update-action="stage-compiler" data-candidate-sha={automaticTypeScript?.sha} data-candidate-version={automaticTypeScript?.version}>Approve migration for private staging</button> : <a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Approve migration for private staging</a> : <button class="button" disabled type="button">Approve migration for private staging</button>}
               {automaticTypeScriptState === 'staged' && <a class="text-link" href="#staging-title">Review private staging</a>}
             </div>
             <p class="secondary">Owner approval is required for private staging. Release approval is a separate step.</p>
@@ -503,11 +536,23 @@ const qaGuidance = {
                 <div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {request.sha.slice(0, 7)} · {formatted(request.updatedAt)}{request.candidateType === 'tinacms-v4' && ' · TinaCMS v4 migration'}{request.candidateType === 'typescript-7' && ' · TypeScript 7 migration'}{request.candidateType === 'technology-major' && ' · Technology major review'}{request.reviewPath === 'node-runtime' && ' · Node runtime review'}{request.reviewPath === 'github-actions' && ' · GitHub Actions review'}</p></div>
                 <div class="request-actions">
                   {request.compatibility?.state === 'waiting' && <span class="badge attention">Waiting for compatibility</span>}
-                  <span class:list={['badge', statusClass(request.qa)]}>{request.compatibility?.state === 'waiting' && request.qa?.state === 'failed' ? 'Last tests failed' : qaLabels[request.qa?.state ?? 'unknown']}</span>
+                  <span class:list={['badge', statusClass(request.reviewPath ? request.platformQa : request.qa)]}>{request.compatibility?.state === 'waiting' && request.qa?.state === 'failed' ? 'Last tests failed' : qaLabels[(request.reviewPath ? request.platformQa : request.qa)?.state ?? 'unknown']}</span>
                   {request.requiresMigrationReview ? <span class="badge attention">Migration review required</span> : request.reviewReason && request.compatibility?.state !== 'waiting' && <span class="badge attention">Separate review</span>}
-                  {request.qa?.url && <a href={request.qa.url} target="_blank" rel="noopener noreferrer">View tests</a>}<a href={request.url} target="_blank" rel="noopener noreferrer">Review update</a>
+                  {(request.reviewPath ? request.platformQa : request.qa)?.url && <a href={(request.reviewPath ? request.platformQa : request.qa)?.url} target="_blank" rel="noopener noreferrer">View exact tests</a>}<a href={request.url} target="_blank" rel="noopener noreferrer">Review update</a>
                 </div>
-                {request.candidateType === 'typescript-7' ? (
+                {request.platformQa?.reason && <p class="request-notice">{request.platformQa.reason}</p>}
+                {request.dependencyScopeState === 'verified' && request.dependencyScope ? <details class="owner-setup"><summary>Verified dependency scope ({request.dependencyScope.changes.length} direct increases)</summary><p class="secondary">Compared with current main {request.dependencyScope.baseSha.slice(0, 7)}. Review these exact versions and the PR for any additional resolved dependency changes.</p><ul class="batch-list">{request.dependencyScope.changes.map(change => <li>{change.name} · {change.from} → {change.to}</li>)}</ul></details> : request.dependencyScopeState === 'unverified' ? <p class="request-notice">Current-base resolved dependency scope is unverified. The request may be stale or its evidence is unavailable.</p> : null}
+                {request.branch.startsWith('cms-release/') ? (
+                  request.releaseCandidate && request.qa?.state === 'passed' ? <section class="stage-candidate" aria-labelledby={`apply-release-title-${request.number}`}>
+                    <h3 id={`apply-release-title-${request.number}`}>Final approval and apply to main</h3>
+                    <p>The exact prepared release PR and staged tree have passing fresh tests and a verified preparation receipt. Review its changes and private deployment before applying to main. This action will merge the release, while website publication requires separate approval.</p>
+                    <dl class="batch-summary"><div><dt>Current main</dt><dd>{request.releaseCandidate.baseSha.slice(0, 7)}</dd></div><div><dt>Release candidate</dt><dd>{request.sha.slice(0, 7)}</dd></div><div><dt>Approved private stage</dt><dd>{request.releaseCandidate.stagingSha.slice(0, 7)}</dd></div></dl>
+                    <label for={`apply-release-sha-${request.number}`}>Exact release head SHA</label><input id={`apply-release-sha-${request.number}`} readonly value={request.sha} spellcheck="false" />
+                    <label for={`apply-release-base-${request.number}`}>Exact current main SHA</label><input id={`apply-release-base-${request.number}`} readonly value={request.releaseCandidate.baseSha} spellcheck="false" />
+                    <div class="link-buttons"><a class="button" href={request.url} target="_blank" rel="noopener noreferrer">Review release PR #{request.number}</a><a class="text-link" href={request.releaseCandidate.preparationUrl} target="_blank" rel="noopener noreferrer">Review preparation receipt</a><button class="button" type="button" data-copy-input={`apply-release-sha-${request.number}`}>Copy release SHA</button><button class="button" type="button" data-copy-input={`apply-release-base-${request.number}`}>Copy main SHA</button><span class="secondary" data-copy-status role="status"></span></div>
+                    {manageBatch ? directActions ? <button class="button primary" type="button" data-update-action="apply-release" data-candidate-sha={request.sha} data-candidate-base={request.releaseCandidate.baseSha} data-candidate-number={request.number}>Approve and apply to main</button> : <><p class="secondary">Run the trusted workflow from main with PR #{request.number}, the exact release and main SHAs, and explicit final approval.</p><a class="button primary" href={applyReleaseWorkflow} target="_blank" rel="noopener noreferrer">Open guarded release application</a></> : <button class="button" type="button" disabled>Approve and apply to main</button>}
+                  </section> : <p class="request-notice">{request.releaseReason ?? request.qa?.reason ?? 'The exact prepared release and its final QA must be verified before applying to main.'}</p>
+                ) : request.candidateType === 'typescript-7' ? (
                   request.migrationEligible && request.typescriptTarget && request.qa?.state === 'passed' ? <section class="stage-candidate" aria-labelledby={`stage-title-${request.number}`}>
                     <h3 id={`stage-title-${request.number}`}>Prepare private TypeScript 7 staging</h3>
                     <p>Review the exact migration changes and successful compatibility checks. Run the trusted staging workflow on main with <code>candidate_type</code> <strong>typescript-7</strong>, <code>pull_request_number</code> <strong>{request.number}</strong>, <code>expected_typescript_version</code> <strong>{request.typescriptTarget}</strong> and the candidate commit below as <code>expected_head_sha</code>. Select <code>reviewed_migration</code>.</p>
@@ -524,8 +569,8 @@ const qaGuidance = {
                     <div class="link-buttons"><button type="button" class="button" data-copy-input={`stage-sha-${request.number}`}>Copy candidate SHA</button>{manageBatch ? <a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open v4 staging workflow</a> : <button class="button" type="button" disabled>Open v4 staging workflow</button>}<span class="secondary" data-copy-status role="status"></span></div>
                   </section> : <p class="request-notice">{request.migrationReason ?? request.qa?.reason ?? qaGuidance[request.qa?.state ?? 'unknown']}</p>
                 ) : request.candidateType === 'technology-major' ? (
-                  request.migrationEligible && request.qa?.state === 'passed' ? <section class="stage-candidate" aria-labelledby={`stage-title-${request.number}`}><h3 id={`stage-title-${request.number}`}>Prepare private major update staging</h3><p>Review this dependency-only candidate and its successful tests. Open the trusted staging workflow on main with <code>candidate_type</code> <strong>technology-major</strong>, <code>pull_request_number</code> <strong>{request.number}</strong>, and this exact <code>expected_head_sha</code>. Select <code>reviewed_migration</code>. Release integrity and protected files are independently checked again.</p><label for={`stage-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><div class="link-buttons"><button type="button" class="button" data-copy-input={`stage-sha-${request.number}`}>Copy candidate SHA</button>{manageBatch ? <a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open major staging workflow</a> : <button class="button" type="button" disabled>Open major staging workflow</button>}<span class="secondary" data-copy-status role="status"></span></div></section> : <p class="request-notice">{request.migrationReason ?? request.qa?.reason ?? qaGuidance[request.qa?.state ?? 'unknown']}</p>
-                ) : request.reviewPath ? <section class="stage-candidate" aria-labelledby={`review-title-${request.number}`}><h3 id={`review-title-${request.number}`}>{request.reviewPath === 'node-runtime' ? 'Review Node runtime candidate' : 'Review workflow pin candidate'}</h3><p>Use the trusted {request.reviewPath === 'node-runtime' ? 'Node runtime' : 'GitHub Actions'} review workflow on main with <code>pull_request_number</code> <strong>{request.number}</strong> and this exact <code>expected_head_sha</code>. {request.reviewPath === 'node-runtime' && 'Enter the exact supported LTS Node version declared by this PR. '}Review the result and owner-approved PR before a separate release decision.</p><label for={`review-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`review-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><div class="link-buttons"><button type="button" class="button" data-copy-input={`review-sha-${request.number}`}>Copy candidate SHA</button>{manageBatch ? <a class="button" href={request.reviewPath === 'node-runtime' ? nodeReviewWorkflow : actionsReviewWorkflow} target="_blank" rel="noopener noreferrer">Open trusted infrastructure review</a> : <button class="button" type="button" disabled>Open trusted infrastructure review</button>}<span class="secondary" data-copy-status role="status"></span></div></section> : request.stageEligible && !request.requiresMigrationReview && request.qa?.state === 'passed' ? <section class="stage-candidate" aria-labelledby={`stage-title-${request.number}`}><h3 id={`stage-title-${request.number}`}>Prepare private staging</h3><p>Review the changes, including any schema lock changes, then run the trusted staging workflow from main using pull request <strong>#{request.number}</strong> and the exact candidate SHA below.</p><label for={`stage-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><div class="link-buttons"><button type="button" class="button" data-copy-input={`stage-sha-${request.number}`}>Copy candidate SHA</button>{manageBatch ? <a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open staging workflow</a> : <button class="button" type="button" disabled>Open staging workflow</button>}<span class="secondary" data-copy-status role="status"></span></div></section> : <p class="request-notice">{request.compatibility?.reason ?? request.reviewReason ?? request.migrationReason ?? request.qa?.reason ?? qaGuidance[request.qa?.state ?? 'unknown']}{!request.stageEligible && request.qa?.state === 'passed' && !request.migrationReason && !request.reviewReason ? ' This branch requires separate review.' : ''}</p>}
+                  request.migrationEligible && request.qa?.state === 'passed' ? <section class="stage-candidate" aria-labelledby={`stage-title-${request.number}`}><h3 id={`stage-title-${request.number}`}>Prepare private major update staging</h3><p>Review this dependency-only candidate and its successful tests. Open the trusted staging workflow on main with <code>candidate_type</code> <strong>technology-major</strong>, <code>pull_request_number</code> <strong>{request.number}</strong>, and this exact <code>expected_head_sha</code>. Select <code>reviewed_migration</code>. Release integrity and protected files are independently checked again.</p><label for={`stage-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><div class="link-buttons"><button type="button" class="button" data-copy-input={`stage-sha-${request.number}`}>Copy candidate SHA</button>{manageBatch ? directActions && request.dependencyScopeState === "verified" && request.dependencyScope?.changes.length ? <button class="button primary" type="button" data-update-action="stage-major" data-candidate-sha={request.sha} data-candidate-number={request.number}>Approve major for private staging</button> : <a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open major staging workflow</a> : <button class="button" type="button" disabled>Open major staging workflow</button>}<span class="secondary" data-copy-status role="status"></span></div></section> : <p class="request-notice">{request.migrationReason ?? request.qa?.reason ?? qaGuidance[request.qa?.state ?? 'unknown']}</p>
+                ) : request.reviewPath ? <section class="stage-candidate" aria-labelledby={`review-title-${request.number}`}><h3 id={`review-title-${request.number}`}>{request.reviewPath === 'node-runtime' ? 'Review Node runtime candidate' : 'Review workflow pin candidate'}</h3><p>Use the trusted {request.reviewPath === 'node-runtime' ? 'Node runtime' : 'GitHub Actions'} review workflow on main with <code>pull_request_number</code> <strong>{request.number}</strong> and this exact <code>expected_head_sha</code>. {request.reviewPath === 'node-runtime' && 'Enter the exact supported LTS Node version declared by this PR. '}Review the result and owner-approved PR before a separate release decision.</p><label for={`review-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`review-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><div class="link-buttons"><button type="button" class="button" data-copy-input={`review-sha-${request.number}`}>Copy candidate SHA</button>{manageBatch ? directActions && request.reviewPath === "github-actions" && request.platformQa?.state !== "running" ? <button class="button" type="button" data-update-action="review-actions" data-candidate-sha={request.sha} data-candidate-number={request.number}>Run exact Actions review</button> : <a class="button" href={request.reviewPath === "node-runtime" ? nodeReviewWorkflow : actionsReviewWorkflow} target="_blank" rel="noopener noreferrer">Open trusted infrastructure review</a> : <button class="button" type="button" disabled>Open trusted infrastructure review</button>}<span class="secondary" data-copy-status role="status"></span></div></section> : request.stageEligible && !request.requiresMigrationReview && request.qa?.state === 'passed' ? <section class="stage-candidate" aria-labelledby={`stage-title-${request.number}`}><h3 id={`stage-title-${request.number}`}>Prepare private staging</h3><p>Review the changes, including any schema lock changes, then run the trusted staging workflow from main using pull request <strong>#{request.number}</strong> and the exact candidate SHA below.</p><label for={`stage-sha-${request.number}`}>Exact candidate commit SHA</label><input id={`stage-sha-${request.number}`} readonly value={request.sha} spellcheck="false" /><div class="link-buttons"><button type="button" class="button" data-copy-input={`stage-sha-${request.number}`}>Copy candidate SHA</button>{manageBatch ? <a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Open staging workflow</a> : <button class="button" type="button" disabled>Open staging workflow</button>}<span class="secondary" data-copy-status role="status"></span></div></section> : <p class="request-notice">{request.compatibility?.reason ?? request.reviewReason ?? request.migrationReason ?? request.qa?.reason ?? qaGuidance[request.qa?.state ?? 'unknown']}{!request.stageEligible && request.qa?.state === 'passed' && !request.migrationReason && !request.reviewReason ? ' This branch requires separate review.' : ''}</p>}
               </li>)}
             </ul>}
           </section>
@@ -561,6 +606,7 @@ const qaGuidance = {
           {(security?.state === 'unverified' || !security) && <p class="description">{security?.reason ?? `The audit for ${status?.currentMain ? 'current main' : 'this build'} could not be verified.`} Use the QA audit reports to check its findings.</p>}
           <p><strong>GHSA-mrhx-c7xc-m3w5</strong> · Zod availability vulnerability · High severity</p>
           <p class="description">The earlier audit reported eight related package findings from this advisory. {status?.affectedZodVersions.length ? <>This build still locks affected Zod versions ({status.affectedZodVersions.join(', ')}). </> : ''}{security?.exception === 'resolved' ? 'The exact audit recorded the accepted finding as resolved.' : 'Confirm a compatible upstream fix and a passing audit before closing the exception. New security findings require separate review.'}</p>
+          {security?.reviewDueAt && <p class:list={['secondary', security.reviewOverdue && 'request-notice']}>Temporary exception owner review due {formatted(security.reviewDueAt)} (PH){security.reviewOverdue ? ' · Review overdue' : ' · Review checkpoint recorded'}. The existing scoped risk acceptance requires reassessment at this checkpoint.</p>}
           <div class="link-buttons"><a class="text-link" href={systemUpdateAdvisory} target="_blank" rel="noopener noreferrer">View security advisory</a><a class="text-link" href={`${github}/actions/workflows/system-updates.yml`} target="_blank" rel="noopener noreferrer">View QA audit reports</a><a class="text-link" href={`${github}/settings/security_analysis`} target="_blank" rel="noopener noreferrer">GitHub security settings</a></div>
         </section>
 
@@ -604,13 +650,15 @@ const qaGuidance = {
             <h3>Prepare a release candidate</h3>
             <p>Open the exact staging deploy in Netlify and confirm its commit, Ready status and private preview. Review the signed-in staging editor and website. Run the trusted release workflow from main, enter the staging SHA, the 24-character Ready Netlify deploy ID and confirm the private release checkbox. This creates an isolated release branch for final QA and review.</p>
             {status?.staging.sha && <><label for="release-stage-sha">Verified staging commit</label><input id="release-stage-sha" readonly value={status.staging.sha} spellcheck="false" /></>}
+            {directActions && releaseCandidateEligible && previewReady && <><label for="release-deploy-id">Ready private staging deploy ID (24 characters)</label><input id="release-deploy-id" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Netlify deploy ID" pattern="[a-fA-F0-9]{24}" /><label for="previous-deploy-id">Previous verified working deploy ID (optional recovery record)</label><input id="previous-deploy-id" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Netlify deploy ID" pattern="[a-fA-F0-9]{24}" /></>}
             <div class="link-buttons">
               {status?.staging.sha && <button class="button" type="button" data-copy-input="release-stage-sha">Copy staging SHA</button>}
               <a class="button" href={`${systemUpdateProject}/deploys`} target="_blank" rel="noopener noreferrer">Verify Netlify deploy</a>
-              {manageBatch && releaseCandidateEligible ? <a class="button" href={`${github}/actions/workflows/prepare-system-release.yml`} target="_blank" rel="noopener noreferrer">Prepare release candidate</a> : <button class="button" type="button" disabled>Prepare release candidate</button>}
+              {manageBatch && releaseCandidateEligible ? directActions && previewReady ? <button class="button primary" type="button" data-update-action="prepare-release" data-candidate-sha={status?.staging.sha}>Approve release preparation</button> : <a class="button" href={`${github}/actions/workflows/prepare-system-release.yml`} target="_blank" rel="noopener noreferrer">Prepare release candidate</a> : <button class="button" type="button" disabled>Prepare release candidate</button>}
               <span class="secondary" data-copy-status role="status"></span>
             </div>
             {!releaseCandidateEligible && <p class="secondary">{appliedStage ? 'The previous stage is already released. Prepare and approve a fresh batch for future updates.' : 'Current staging must include main and have matching successful tests.'}</p>}
+            <p class="secondary">Preparation creates an isolated release candidate and starts its tests. Open a review PR from that exact branch. The final Apply to main action becomes available in Update requests after its verified tests pass. Website publication requires separate owner approval.</p>
           </div>
           <div class="stage-candidate">
             <h3>Prepare recovery candidate</h3>
@@ -651,7 +699,7 @@ const qaGuidance = {
   function scheduleRefresh() {
     if (refreshTimer !== undefined) return;
     refreshTimer = window.setInterval(() => {
-      if (document.hidden || document.activeElement instanceof HTMLButtonElement && document.activeElement.dataset.updateAction === 'approve') return;
+      if (document.hidden || document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLButtonElement && document.activeElement.dataset.updateAction) return;
       const url = new URL(location.href);
       url.searchParams.set('refresh', '1');
       if (url.href === location.href) location.reload();
@@ -664,17 +712,46 @@ const qaGuidance = {
   const feedback = document.querySelector<HTMLElement>('[data-update-feedback]');
   for (const button of actionButtons) button.addEventListener('click', async () => {
     const action = button.dataset.updateAction;
-    if (action === 'approve' && !window.confirm('Approve the listed tested updates for private staging? The exact candidate will be prepared for review.')) return;
     if (!feedback) return;
+    const payload: Record<string, string | number | undefined> = { action };
+    let confirmation = '';
+    if (action === 'approve' || action === 'stage-major' || action === 'stage-compiler') {
+      payload.sha = button.dataset.candidateSha;
+      if (action === 'stage-major') payload.number = Number(button.dataset.candidateNumber);
+      if (action === 'stage-compiler') payload.version = button.dataset.candidateVersion;
+      confirmation = `Approve the reviewed exact candidate ${payload.sha} for private staging? The current working setup and publication remain separate.`;
+    } else if (action === 'review-actions') {
+      payload.sha = button.dataset.candidateSha;
+      payload.number = Number(button.dataset.candidateNumber);
+    } else if (action === 'apply-release') {
+      payload.sha = button.dataset.candidateSha;
+      payload.baseSha = button.dataset.candidateBase;
+      payload.number = Number(button.dataset.candidateNumber);
+      confirmation = `Apply the reviewed release PR #${payload.number} at ${payload.sha} to current main ${payload.baseSha}? This is the final owner approval to merge the exact tested release. Verify the resulting private deployment before any separate publication.`;
+    } else if (action === 'prepare-release') {
+      const deployment = document.getElementById('release-deploy-id');
+      const previous = document.getElementById('previous-deploy-id');
+      if (!(deployment instanceof HTMLInputElement) || !(previous instanceof HTMLInputElement)) return;
+      const deployId = deployment.value.trim();
+      const previousDeployId = previous.value.trim();
+      deployment.setCustomValidity(/^[a-f0-9]{24}$/i.test(deployId) ? '' : 'Enter the exact 24-character Netlify deployment ID.');
+      previous.setCustomValidity(!previousDeployId || /^[a-f0-9]{24}$/i.test(previousDeployId) && previousDeployId.toLowerCase() !== deployId.toLowerCase() ? '' : 'Enter a different valid previous deployment ID.');
+      if (!deployment.reportValidity() || !previous.reportValidity()) return;
+      payload.sha = button.dataset.candidateSha;
+      payload.deployId = deployId;
+      if (previousDeployId) payload.previousDeployId = previousDeployId;
+      confirmation = `Confirm you reviewed the signed-in staging editor and site for commit ${payload.sha}, and verified the Ready private Netlify deployment ${deployId}. Prepare an isolated release candidate and run its tests?`;
+    }
+    if (confirmation && !window.confirm(confirmation)) return;
     for (const control of actionButtons) control.disabled = true;
     feedback.hidden = false;
-    feedback.textContent = action === 'approve' ? 'Requesting private staging…' : 'Starting combined update checks…';
-    if (action === 'approve') feedback.scrollIntoView({ block: 'nearest' });
+    feedback.textContent = action === 'prepare' ? 'Starting combined update checks…' : 'Submitting the exact update review…';
+    if (action !== 'prepare') feedback.scrollIntoView({ block: 'nearest' });
     feedback.classList.remove('warning-card');
     try {
       const response = await fetch('/_cms/system-updates/action', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, ...(action === 'approve' ? { sha: button.dataset.candidateSha } : {}) }),
+        body: JSON.stringify(payload),
       });
       const result = await response.json().catch(() => undefined);
       feedback.textContent = typeof result?.message === 'string' ? result.message : 'The update request could not be verified. Refresh to check its status.';

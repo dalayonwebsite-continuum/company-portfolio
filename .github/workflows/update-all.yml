@@ -1,4 +1,5 @@
 name: Update All - Prepare
+run-name: 'Prepare DALAYON Update All ${{ inputs.automatic_plan_key || ''manual'' }}'
 
 on:
   workflow_dispatch:
@@ -13,6 +14,10 @@ on:
         type: string
       automatic_main_sha:
         description: Exact main checked by the daily review (leave blank for manual preparation)
+        required: false
+        type: string
+      automatic_plan_key:
+        description: Exact update request snapshot reviewed automatically (leave blank for manual preparation)
         required: false
         type: string
 
@@ -50,6 +55,7 @@ jobs:
           AUTOMATIC_REVIEW_RUN: ${{ inputs.automatic_review_run }}
           AUTOMATIC_REVIEW_ATTEMPT: ${{ inputs.automatic_review_attempt }}
           AUTOMATIC_MAIN_SHA: ${{ inputs.automatic_main_sha }}
+          AUTOMATIC_PLAN_KEY: ${{ inputs.automatic_plan_key }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node --input-type=module -e "import * as policy from './scripts/stage-system-update.mjs'; import { runUpdateAll } from './scripts/update-all.mjs'; await runUpdateAll(policy);"

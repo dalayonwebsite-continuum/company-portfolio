@@ -148,6 +148,19 @@ jobs:
           AUTO_REVIEW_RUN: ${{ inputs.automatic_review_run }}
           AUTO_REVIEW_ATTEMPT: ${{ inputs.automatic_review_attempt }}
         run: node --input-type=module -e "import { runPlatformReview } from './scripts/technology-platform-review.mjs'; await runPlatformReview();"
+      - name: Prepare the isolated runtime configuration proposal
+        if: needs.verify.outputs.candidate != 'true'
+        env:
+          EXPECTED_NODE_VERSION: ${{ needs.verify.outputs.node_version }}
+        run: node --input-type=module -e "import { prepareNodeRuntimeProposal } from './scripts/technology-platform-review.mjs'; prepareNodeRuntimeProposal();"
+      - name: Save the tested baseline runtime proposal
+        if: needs.verify.outputs.candidate != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dalayon-node-runtime-proposal
+          path: ${{ runner.temp }}/dalayon-node-runtime-proposal/
+          retention-days: 14
+          if-no-files-found: error
       - name: Record next owner review step
         env:
           CANDIDATE: ${{ needs.verify.outputs.candidate }}
@@ -155,6 +168,6 @@ jobs:
           if [[ "$CANDIDATE" == 'true' ]]; then
             echo 'Exact runtime candidate QA passed. The owner may review this exact PR and current-main evidence. A manual owner-approved merge and review of the unpublished Netlify build and actual provider runtime are still required.' >> "$GITHUB_STEP_SUMMARY"
           else
-            echo 'The selected Node release passed tests on current main. No runtime configuration or PR changed. Prepare a scoped runtime PR and repeat this review before approval.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'The selected Node release passed tests on current main. Download the automatically prepared isolated runtime proposal. Prepare a scoped runtime PR and repeat this review before approval; actual provider and Docker compatibility still require review.' >> "$GITHUB_STEP_SUMMARY"
           fi
           echo 'This workflow does not stage, merge, deploy or publish.' >> "$GITHUB_STEP_SUMMARY"

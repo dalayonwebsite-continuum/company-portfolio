@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { systemUpdateBuildFromLock } from '../src/lib/system-updates.ts';
-import { evaluateNodeRelease, loadTechnologyStackStatus, officialActionReleaseEndpoint, parseStackConfiguration } from '../src/lib/technology-stack.ts';
+import { evaluateNodeRelease, loadTechnologyStackStatus, npmReleaseCooldown, officialActionReleaseEndpoint, parseStackConfiguration } from '../src/lib/technology-stack.ts';
 
 const sha = 'a'.repeat(40);
 const oldPin = 'b'.repeat(40);
@@ -57,6 +57,10 @@ test('official release monitoring classifies package updates, verifies Action pi
     reads.push(raw);
     const url = new URL(raw);
     if (url.hostname === 'registry.npmjs.org') {
+      if (!url.pathname.endsWith('/latest')) {
+        const name = decodeURIComponent(url.pathname.slice(1));
+        return ok({ name, time: { [targets[name]]: '2026-12-25T14:00:00.000Z' } });
+      }
       const name = decodeURIComponent(url.pathname.slice(1, -7));
       return ok({ name, version: targets[name] });
     }
@@ -76,6 +80,9 @@ test('official release monitoring classifies package updates, verifies Action pi
   const stack = await loadTechnologyStackStatus(systemUpdateBuildFromLock(lock).technologyStack, sha, read, checkedAt);
   const pkg = name => stack.dependencies.find(dependency => dependency.name === name);
   assert.equal(pkg('astro').path, 'major');
+  assert.equal(pkg('astro').cooldownState, 'waiting');
+  assert.equal(pkg('astro').eligibleAt, '2026-12-28T14:00:00.000Z');
+  assert.equal(pkg('esbuild').cooldownState, 'not-applicable');
   assert.equal(pkg('react').change, 'minor');
   assert.equal(pkg('react').path, 'batch');
   assert.equal(pkg('@netlify/blobs').change, 'patch');
@@ -93,6 +100,13 @@ test('official release monitoring classifies package updates, verifies Action pi
   assert.equal(unknown.node.state, 'unknown');
   assert.equal(unknown.incomplete, true);
   assert.ok(unknown.dependencies.every(dependency => dependency.state === 'unknown'));
+});
+
+test('version cooldown uses the exact official publication, never an assumed date', () => {
+  const data = { time: { '6.0.0': '2026-12-25T16:41:32.953Z' } };
+  assert.equal(npmReleaseCooldown('6.0.0', data, '2026-12-28T16:41:32.952Z').cooldownState, 'waiting');
+  assert.equal(npmReleaseCooldown('6.0.0', data, '2026-12-28T16:41:32.953Z').cooldownState, 'eligible');
+  assert.equal(npmReleaseCooldown('6.0.1', data, checkedAt).cooldownState, 'unknown');
 });
 
 test('only official first-party stable action endpoints can receive read authorization', () => {

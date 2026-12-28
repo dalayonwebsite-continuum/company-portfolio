@@ -1,4 +1,5 @@
 import { latestRetentionActivity, retentionReferencePattern, type RetentionStatus } from '../lib/privacy-retention';
+import { providerApiVersions } from '../lib/provider-compatibility.mjs';
 
 export type BookingView = 'unconfirmed' | 'upcoming' | 'cancelled';
 export type BookingAction = 'approve' | 'decline' | 'reschedule' | 'invite' | 'cancel';
@@ -8,7 +9,7 @@ export type BookingChange = { action: 'approve' }
   | { action: 'invite'; email: string };
 
 const bookingsApi = 'https://api.cal.com/v2/bookings';
-const detailVersion = '2026-02-25';
+const detailVersion = providerApiVersions.calBookingDetails;
 const deniedNotice = 'Cal.com denied access. Check the server-side API key.';
 const unavailableNotice = 'Bookings are temporarily unavailable. Refresh to try again or open Cal.com.';
 export const bookingReasonLimit = 400;
@@ -77,7 +78,7 @@ export async function getCalRetentionBookings(signal: AbortSignal): Promise<{
         const url = new URL(bookingsApi);
         url.search = new URLSearchParams({ status: view, eventTypeId, limit: '50' }).toString();
         if (cursor) url.searchParams.set('cursor', cursor);
-        const response = await bookingRequest(url, apiKey, '2026-05-01', undefined, signal);
+        const response = await bookingRequest(url, apiKey, providerApiVersions.calBookings, undefined, signal);
         if (!response.ok) throw new Error('Could not load Cal.com booking history.');
         const page: CalBookingPage | null = await response.json();
         if (page?.status !== 'success' || !Array.isArray(page.data)) throw new Error('Invalid Cal.com response.');
@@ -122,7 +123,7 @@ export async function getCalBookings(view: BookingView, cursor?: string) {
   if (cursor) url.searchParams.set('cursor', cursor);
 
   try {
-    const response = await bookingRequest(url, apiKey, '2026-05-01');
+    const response = await bookingRequest(url, apiKey, providerApiVersions.calBookings);
     if (response.status === 401 || response.status === 403) {
       return { notice: deniedNotice };
     }
@@ -199,7 +200,7 @@ export async function getCalRescheduleSlots(booking: CalBooking, date: string) {
   }).toString();
 
   try {
-    const response = await bookingRequest(url, settings.apiKey, '2024-09-04');
+    const response = await bookingRequest(url, settings.apiKey, providerApiVersions.calSlots);
     if (response.status === 401 || response.status === 403) return { notice: deniedNotice };
     const data: { status?: string; data?: Record<string, { start: string }[]> } | null = response.ok ? await response.json() : null;
     if (data?.status !== 'success' || !data.data) throw new Error('Invalid Cal.com slots.');
@@ -294,7 +295,7 @@ export async function changeCalBooking(uid: string, change: BookingChange): Prom
 
   try {
     const response = await bookingRequest(`${bookingsApi}/${uid}/${actionPaths[change.action]}`, settings.apiKey,
-      change.action === 'invite' ? '2024-08-13' : detailVersion, body);
+      change.action === 'invite' ? providerApiVersions.calInvite : detailVersion, body);
     if (response.status === 401 || response.status === 403) return { notice: deniedNotice };
     const result: { status?: string; data?: CalBooking } | null = response.ok ? await response.json() : null;
     if (result?.status === 'success') {

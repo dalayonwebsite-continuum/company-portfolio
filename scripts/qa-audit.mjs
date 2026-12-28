@@ -7,6 +7,9 @@ export const acceptedAdvisory = {
   source: 1243066,
   url: 'https://github.com/advisories/GHSA-mrhx-c7xc-m3w5',
   range: '<4.6.6',
+  // Review the scoped temporary exception monthly. This checkpoint does not
+  // disable a working CMS or silently broaden the owner-approved exception.
+  reviewDueAt: '2027-01-27T00:00:00.000Z',
 };
 
 // Only the existing TinaCMS development dependency chain is covered by the
@@ -88,7 +91,7 @@ function summarizeFinding([name, entry]) {
   return { name, severity: entry.severity, nodes: entry.nodes };
 }
 
-export function evaluateAudits(fullReport, productionReport) {
+export function evaluateAudits(fullReport, productionReport, now = new Date()) {
   const full = auditEntries(fullReport, 'Full');
   const production = auditEntries(productionReport, 'Production');
   const productionNodes = new Set(production.flatMap(([, finding]) => finding.nodes));
@@ -112,7 +115,7 @@ export function evaluateAudits(fullReport, productionReport) {
   const exceptionStatus = accepted.length ? 'active' : directAdvisoryPresent ? 'review-required' : 'resolved';
 
   return {
-    checkedAt: new Date().toISOString(),
+    checkedAt: now.toISOString(),
     passed: production.length === 0 && blockedDevelopment.length === 0,
     production: { findings: production.map(summarizeFinding) },
     development: {
@@ -124,6 +127,8 @@ export function evaluateAudits(fullReport, productionReport) {
       id: acceptedAdvisory.id,
       url: acceptedAdvisory.url,
       status: exceptionStatus,
+      reviewDueAt: acceptedAdvisory.reviewDueAt,
+      reviewOverdue: accepted.length > 0 && now.getTime() >= Date.parse(acceptedAdvisory.reviewDueAt),
     },
   };
 }
@@ -144,7 +149,9 @@ export function renderAuditSummary(result) {
     '',
   ];
   if (development.accepted.length) {
-    lines.push('The accepted advisory remains visible until a compatible fix removes it.', '');
+    lines.push('The accepted advisory remains visible until a compatible fix removes it.',
+      '- Owner review checkpoint: ' + exception.reviewDueAt.slice(0, 10) +
+      (exception.reviewOverdue ? ' (review due; owner should reassess the existing exception now).' : '.'), '');
   }
   if (exception.status === 'resolved') {
     lines.push('The tracked advisory is absent from this audit. The exception can be retired after review.', '');

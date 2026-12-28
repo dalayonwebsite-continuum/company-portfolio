@@ -20,7 +20,7 @@ const auto = { id: 102, name: 'Automatic TypeScript 7 migration candidate', path
 const qa = { id: 103, name: 'System Updates QA', path: '.github/workflows/system-updates.yml' };
 const owner = 'dalayonwebsite-continuum';
 const makeRun = (workflow, event, branch, sha) => ({ name: workflow.name, workflow_id: workflow.id, head_branch: branch, head_sha: sha,
-  head_repository: { full_name: repository }, event, id: workflow.id + 1000, run_number: 1, run_attempt: 1, status: 'completed', conclusion: 'success' });
+  head_repository: { full_name: repository }, event, id: workflow.id + 1000, run_number: 1, run_attempt: 1, status: 'completed', conclusion: 'success', created_at: new Date().toISOString() });
 const source = makeRun(monitor, 'schedule', 'main', main);
 const input = { mainSha: main, event: 'workflow_run', source, runId: 2000, runAttempt: 1 };
 const files = Object.fromEntries(['package.json', 'package-lock.json', 'tsconfig.json'].map(path => [path, Buffer.from('{}')]));

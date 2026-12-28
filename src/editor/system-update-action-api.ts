@@ -3,7 +3,7 @@ import { getStore } from '@netlify/blobs';
 import { isUpdatePreview } from '../lib/update-preview';
 import type { SystemUpdateBuild } from '../lib/system-updates';
 import { getPreviewUser, previewCookie } from './cloud-preview-auth';
-import { getSystemUpdateActionAvailability, dispatchSystemUpdate, parseSystemUpdateAction, systemUpdateActionsToken } from './system-update-actions';
+import { getSystemUpdateActionAvailability, dispatchSystemUpdate, parseSystemUpdateAction, systemUpdateActionsToken, validateSystemUpdateAction } from './system-update-actions';
 import { loadSystemUpdateStatus } from './system-updates';
 
 export const prerender = false;
@@ -47,19 +47,18 @@ export const POST: APIRoute = async ({ request, url, cookies }) => {
     // Always obtain fresh source/QA evidence before dispatch. The workflows
     // independently recheck the exact branch, owner, immutable tree and QA.
     const status = await loadSystemUpdateStatus(build);
-    if (!status.currentMain || status.githubState !== 'available' || status.batch.state === 'unverified') {
-      return respond(503, 'The current update status could not be verified. Refresh before continuing.');
-    }
-    if (action.action === 'approve' && (status.batch.state !== 'ready' || status.batch.sha !== action.sha)) {
-      return respond(409, 'This candidate is no longer ready for approval. Review the latest results.');
-    }
-    if (action.action === 'prepare' && ['preparing', 'awaiting-tests', 'testing'].includes(status.batch.state)) {
-      return respond(409, 'An update batch is already being tested. Refresh to see the latest results.');
-    }
+    const unavailable = validateSystemUpdateAction(action, status);
+    if (unavailable) return respond(status.currentMain && status.githubState === 'available' ? 409 : 503, unavailable);
     if (!await claimAction(action.action)) return respond(409, 'An update request was recently submitted. Check the workflow before retrying.');
     if (!await dispatchSystemUpdate(action, token)) return respond(503, 'GitHub could not accept the request. Check the Actions connection.');
-    return respond(202, action.action === 'prepare' ? 'Update review started. Check the testing progress shortly.' :
-      'Private staging approval submitted. Check the staging results shortly.');
+    const confirmations = { prepare: 'Update review started. Check the testing progress shortly.',
+      approve: 'Private staging approval submitted. Check the staging results shortly.',
+      'stage-major': 'Major update private staging approval submitted. Check the staging results shortly.',
+      'stage-compiler': 'Compiler migration private staging approval submitted. Check the staging results shortly.',
+      'review-actions': 'Infrastructure review started. Check the exact workflow results shortly.',
+      'apply-release': 'Final release approval submitted. Verify the guarded workflow result and the new private Ready deployment. Website publication remains separate.',
+      'prepare-release': 'Private release preparation submitted. Review the isolated candidate and its new tests before applying it to main.' };
+    return respond(202, confirmations[action.action]);
   } catch {
     return respond(503, 'The request could not be confirmed. Check the workflow status before retrying.');
   } finally { dispatching = false; }

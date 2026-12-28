@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { access, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
 
 const [, , mode, baseUrl, graphqlPort] = process.argv;
-assert.ok(['public', 'editor', 'privacy'].includes(mode) && baseUrl?.startsWith('http://127.0.0.1:'), 'Use an isolated QA server.');
+assert.ok(['public', 'public-smoke', 'fonts', 'editor', 'privacy'].includes(mode) && baseUrl?.startsWith('http://127.0.0.1:'), 'Use an isolated QA server.');
 const origin = new URL(baseUrl).origin;
+const engine = process.env.QA_BROWSER || 'chromium';
+const browserType = { chromium, firefox, webkit }[engine];
+assert.ok(browserType && (engine === 'chromium' || mode === 'public-smoke'), 'Non-Chromium QA must use the read-only public smoke checks.');
 const allowedOrigins = new Set([origin, `http://localhost:${new URL(origin).port}`]);
 if (graphqlPort) {
   allowedOrigins.add(`http://localhost:${graphqlPort}`);
@@ -16,9 +19,9 @@ if (graphqlPort) {
 // CI installs the pinned browser. A developer with existing Chrome may use a fresh
 // browser instance without accessing the user's signed-in Chrome profile.
 let browser;
-try { browser = await chromium.launch(); }
+try { browser = await browserType.launch(); }
 catch (error) {
-  if (process.platform !== 'win32' || process.env.CI) throw error;
+  if (engine !== 'chromium' || process.platform !== 'win32' || process.env.CI) throw error;
   browser = await chromium.launch({ channel: 'chrome' });
 }
 
@@ -279,6 +282,101 @@ async function verifyGlobalSettingsCategories(page, rowHeight) {
   return nav;
 }
 
+// Confirm every selectable packaged font has a working face and local asset.
+// The wider sample exercises available subsets while permitting ordinary
+// browser fallback for a glyph that the published font family does not cover.
+async function verifyPackagedFonts(page) {
+  const fonts = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const bothStyles = ['DM Sans Variable', 'Inter Variable', 'JetBrains Mono Variable', 'Lora Variable',
+      'Montserrat Variable', 'Playfair Display Variable', 'Roboto Variable', 'Source Serif 4 Variable', 'Work Sans Variable'];
+    const faces = [
+      ...bothStyles.flatMap(family => ['normal', 'italic'].map(style => ({ family, style, weights: [400, 700] }))),
+      ...['Manrope Variable', 'Space Grotesk Variable'].map(family => ({ family, style: 'normal', weights: [400, 700] })),
+      { family: 'Poppins', style: 'normal', weights: [400, 600, 700, 800] },
+      { family: 'Poppins', style: 'italic', weights: [400, 700] },
+      { family: 'Instrument Serif', style: 'italic', weights: [400] },
+    ];
+    const failed = [];
+    for (const { family, style, weights } of faces) {
+      for (const weight of weights) {
+        const declaration = style + ' ' + weight + ' 16px "' + family + '"';
+        const loaded = await document.fonts.load(declaration, 'DALAYON 0123').catch(() => []);
+        if (!loaded.some(font => font.status === 'loaded' && font.family.replace(/^["']|["']$/g, '') === family))
+          failed.push(family + ' ' + style + ' ' + weight);
+        await document.fonts.load(declaration, 'Ññ Café ₱').catch(() => { failed.push(family + ' subset'); });
+      }
+    }
+    const assets = new Set();
+    function collect(rules, base) {
+      for (const rule of rules) {
+        if (rule.type === CSSRule.FONT_FACE_RULE) {
+          for (const match of rule.style.getPropertyValue('src').matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
+            const url = new URL(match[1], base);
+            if (url.origin === location.origin) assets.add(url.href);
+          }
+        } else if (rule.cssRules) collect(rule.cssRules, base);
+      }
+    }
+    for (const sheet of document.styleSheets) {
+      if (!sheet.href || new URL(sheet.href).origin === location.origin) collect(sheet.cssRules, sheet.href || location.href);
+    }
+    const assetList = [...assets];
+    for (let index = 0; index < assetList.length; index += 12) {
+      await Promise.all(assetList.slice(index, index + 12).map(async asset => {
+        try {
+          const response = await fetch(asset, { cache: 'force-cache' });
+          if (!response.ok) failed.push(new URL(asset).pathname + ' HTTP ' + response.status);
+          await response.body?.cancel().catch(() => {});
+        } catch { failed.push(new URL(asset).pathname); }
+      }));
+    }
+    return { combinations: faces.reduce((count, face) => count + face.weights.length, 0),
+      assets: assets.size, failed };
+  });
+  assert.ok(fonts.assets >= 13, 'The local packaged typography assets are missing.');
+  assert.deepEqual(fonts.failed, [], 'One or more selectable site fonts or font assets failed to load.');
+  console.log(`[QA] ${fonts.combinations} packaged font/style/weight combinations and ${fonts.assets} local font assets verified.`);
+}
+
+async function publicSmokeChecks() {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    const context = await isolatedContext(viewport);
+    try {
+      const page = await context.newPage();
+      for (const route of ['/', '/contact/', '/services/', '/book/']) {
+        await visit(page, route);
+        const layout = await page.evaluate(() => ({
+          title: document.title.trim(), width: document.documentElement.scrollWidth, viewport: innerWidth,
+          heading: Boolean(document.querySelector('main h1')), main: Boolean(document.querySelector('main')),
+        }));
+        assert.ok(layout.title && layout.main && layout.heading, `${engine}: ${route} lacks main page content.`);
+        assert.ok(layout.width <= layout.viewport + 2,
+          `${engine}: ${route} has horizontal overflow at ${viewport.width}px.`);
+      }
+      await visit(page, '/contact/');
+      assert.ok(await page.locator('form.contact-form').first().isVisible(), `${engine}: contact form is missing.`);
+      assert.equal(await page.locator('form.contact-form').first().evaluate(form => form.checkValidity()), false);
+      await visit(page, '/services/');
+      const finder = page.locator('dalayon-service-finder select');
+      const options = await finder.locator('option').evaluateAll(items => items.map(item => item.value).filter(Boolean));
+      assert.ok(options.length >= 2, `${engine}: service options missing.`);
+      await finder.selectOption(options[0]);
+      assert.equal(await page.locator('dalayon-service-finder a').first().getAttribute('href'), options[0]);
+      console.log(`[QA] ${engine}: four public routes, forms and service navigation at ${viewport.width}px passed.`);
+    } finally { await context.close(); }
+  }
+}
+
+async function fontChecks() {
+  const context = await isolatedContext({ width: 1440, height: 900 });
+  try {
+    const page = await context.newPage();
+    await visit(page, '/');
+    await verifyPackagedFonts(page);
+  } finally { await context.close(); }
+}
+
 async function publicChecks() {
   const dist = resolve('dist');
   const routes = await outputRoutes(dist);
@@ -361,6 +459,7 @@ async function publicChecks() {
   const context = await isolatedContext({ width: 1440, height: 900 });
   const page = await context.newPage();
   await visit(page, '/');
+  await verifyPackagedFonts(page);
   assert.equal(await page.locator('form[name="contact"][data-netlify="true"]').count(), 1, 'Netlify contact registration is missing.');
   const newsletter = page.locator('form[name^="newsletter"]').first();
   assert.ok(await newsletter.locator('input[type=email]').isVisible(), 'Newsletter email field is missing.');
@@ -1287,6 +1386,8 @@ async function privacyChecks() {
 
 try {
   if (mode === 'public') await publicChecks();
+  else if (mode === 'public-smoke') await publicSmokeChecks();
+  else if (mode === 'fonts') await fontChecks();
   else if (mode === 'privacy') await privacyChecks();
   else { await privacyChecks(); await editorChecks(); }
 } finally { await browser.close(); }

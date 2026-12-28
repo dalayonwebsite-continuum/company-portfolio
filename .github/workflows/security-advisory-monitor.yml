@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: '15 0 * * *'
   workflow_dispatch:
+    inputs:
+      expected_head_sha:
+        description: Optional exact reviewed main commit for post-release advisory verification
+        required: false
+        type: string
 
 # Read the reviewed main lockfile only. A public, read-only check report is
 # written on its exact revision. No deployment, third-party or email credentials.
@@ -29,7 +34,14 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Verify the exact revision
-        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        env:
+          EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ -n "$EXPECTED_HEAD_SHA" && "$GITHUB_SHA" != "$EXPECTED_HEAD_SHA" ]]; then
+            echo 'The expected reviewed main commit is no longer current. Review the latest revision.'
+            exit 1
+          fi
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:

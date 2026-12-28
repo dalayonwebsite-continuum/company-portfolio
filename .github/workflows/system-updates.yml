@@ -69,7 +69,10 @@ jobs:
 
       - name: Install locked dependencies
         id: install
-        run: npm ci --no-audit --no-fund
+        run: |
+          node --version
+          npm --version
+          npm ci --no-audit --no-fund
 
       - name: Test the security policy
         id: audit_tests
@@ -85,10 +88,12 @@ jobs:
 
       - name: Install Chromium for browser checks
         id: browser
-        run: ./node_modules/.bin/playwright install --with-deps chromium
+        run: ./node_modules/.bin/playwright install --with-deps chromium firefox webkit
 
       - name: Run isolated update compatibility tests
         id: compatibility
+        env:
+          QA_CROSS_BROWSER: "1"
         run: npm run qa:update
 
       - name: Write check summary
@@ -114,6 +119,17 @@ jobs:
             echo "| Dependency advisory audit | $SECURITY |"
             echo "| Browser setup | $BROWSER |"
             echo "| Website, TinaCMS and integration compatibility | $COMPATIBILITY |"
+            echo
+            if command -v node >/dev/null && command -v npm >/dev/null; then
+              echo "Node.js: $(node --version); npm: $(npm --version)"
+            fi
+            if test -f package-lock.json; then
+              echo
+              echo 'Version-controlled build fingerprints (SHA-256):'
+              echo '```'
+              sha256sum package.json package-lock.json netlify.toml infra/gmail-push/Dockerfile
+              echo '```'
+            fi
             echo
             echo 'Owner review and private preview verification are required before release.'
           } >> "$GITHUB_STEP_SUMMARY"

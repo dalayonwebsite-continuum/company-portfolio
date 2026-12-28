@@ -15,7 +15,13 @@ on:
       - 'scripts/update-all.mjs'
       - 'scripts/technology-platform-review.mjs'
       - 'scripts/monitor-technology-stack.mjs'
+      - 'scripts/registry-release-evidence.mjs'
+      - 'scripts/monitor-provider-compatibility.mjs'
       - 'src/lib/technology-stack.ts'
+      - 'src/lib/provider-compatibility.mjs'
+  workflow_run:
+    workflows: ['System Updates QA', 'Review Node.js Runtime', 'Review GitHub Actions Updates']
+    types: [completed]
   workflow_dispatch:
 
 permissions: {}
@@ -27,7 +33,18 @@ concurrency:
 jobs:
   review:
     name: Review and prepare stack updates
-    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    # A completed candidate job is a trigger to re-read current main and the
+    # official repository API. Never execute the candidate's code or artifacts
+    # in this privileged coordinator.
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
+      ((github.event.workflow_run.event == 'pull_request' &&
+      (startsWith(github.event.workflow_run.head_branch, 'dependabot/') || startsWith(github.event.workflow_run.head_branch, 'cms-migration/'))) ||
+      (github.event.workflow_run.event == 'workflow_dispatch' &&
+      (github.event.workflow_run.head_branch == 'cms-update-all' ||
+      (github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.name != 'System Updates QA'))))))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -51,11 +68,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/monitor-technology-stack.mjs
+      - name: Inspect external provider compatibility and public status
+        id: provider_health
+        continue-on-error: true
+        run: node scripts/monitor-provider-compatibility.mjs
       - name: Review compatible requests and notify owner only after exact QA
         env:
           GH_TOKEN: ${{ github.token }}
           STACK_NODE_TARGET: ${{ steps.inventory.outputs.node_target }}
           STACK_NODE_UPDATE_AVAILABLE: ${{ steps.inventory.outputs.node_update_available }}
+          STACK_TINA_V4_PACKAGE: ${{ steps.inventory.outputs.tina_v4_package }}
+          STACK_TINA_V4_VERSION: ${{ steps.inventory.outputs.tina_v4_version }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node --input-type=module -e "import * as policy from './scripts/stage-system-update.mjs'; import { runAutomaticTechnologyReview } from './scripts/update-all.mjs'; await runAutomaticTechnologyReview(policy);"
