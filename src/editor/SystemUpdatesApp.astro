@@ -247,6 +247,19 @@ const qaGuidance = {
           <section class:list={['card', 'metric', !appliedStage && status?.staging.mainFreshness === 'behind' && 'warning-card']}><h2>Private staging</h2><p class="metric-value smaller">{appliedStage ? 'Applied to main' : status?.staging.mainFreshness === 'behind' ? 'Refresh required' : previewReady ? 'Ready for owner review' : status?.staging.qa ? qaLabels[status.staging.qa.state] : 'Not verified'}</p><p>{appliedStage ? 'Verified release completed' : status?.staging.mainFreshness === 'behind' ? 'Newer main changes are pending' : stageFresh ? 'Includes current main' : 'Main freshness unverified'}</p></section>
         </div>
 
+        <nav class="section-nav" aria-label="System Updates sections">
+          <a href="#attention-title">Overview</a>
+          <a href="#batch-title">Update All</a>
+          <a href="#updates-title">Requests</a>
+          <a href="#staging-title">Staging</a>
+          <a href="#release-title">Release</a>
+          <a href="#technology-stack-title">Technology</a>
+          <a href="#typescript-migration-title">Major upgrades</a>
+          <a href="#security-title">Security</a>
+          <a href="#history-title">Activity</a>
+        </nav>
+        <p class="action-feedback" role="status" aria-live="polite" data-update-feedback hidden></p>
+
         <section class="card next-action" aria-labelledby="next-action-title">
           <div>
             <h2 id="next-action-title">{nextAction.title}</h2>
@@ -255,12 +268,7 @@ const qaGuidance = {
           <a class="button" href={nextAction.href} target={nextAction.external ? '_blank' : undefined} rel={nextAction.external ? 'noopener noreferrer' : undefined}>{nextAction.action}</a>
         </section>
 
-        <section class="card" aria-labelledby="owner-update-flow">
-          <div class="section-heading"><h2 id="owner-update-flow">Update and approval flow</h2><span class="badge neutral">Owner approval required</span></div>
-          <ul class="test-steps" aria-label="Update and approval sequence"><li><span>1. Detect and prepare the exact candidate</span><a href="#technology-stack-title">Check releases</a></li><li><span>2. Test dependencies and migrations</span><a href="#batch-title">Review tests</a></li><li><span>3. Approve the tested candidate for private staging</span><a href="#updates-title">Review candidates</a></li><li><span>4. Verify the staging editor and prepare release</span><a href="#release-title">Review release</a></li><li><span>5. Review the release and preserve recovery evidence before applying it to main</span><span class="badge neutral">Separate owner review</span></li></ul>
-          <p class="secondary">The dashboard submits exact trusted workflows for supported candidates. Schema migrations and provider changes may need separate review. Apply a fully verified prepared release to main only after your final approval. Website publication remains a separate decision.</p>
-        </section>
-
+        <div class="action-grid">
         <section class:list={['card', (attention.count || attention.incomplete) && 'warning-card']} aria-labelledby="attention-title" data-system-update-attention={status?.checkedAt ?? new Date().toISOString()} data-attention-count={attention.count === null ? '' : attention.count} data-attention-incomplete={String(attention.incomplete)}>
           <div class="section-heading"><h2 id="attention-title">Needs your attention</h2><span class:list={['badge', attention.count || attention.incomplete ? 'attention' : 'good']}>{attention.count === null ? 'Count unavailable' : `${attention.count}${attention.incomplete ? '+' : ''} to review`}</span></div>
           {attention.incomplete && <p class="description">Some update or security results could not be verified. The available count may be incomplete.</p>}
@@ -268,44 +276,6 @@ const qaGuidance = {
           <p class="secondary">Next scheduled discovery: {formatted(nextDiscovery)} (PH) · Next stack review: {formatted(nextStackReview)} (PH). Actual start time depends on GitHub scheduling.</p>
           {monitor ? <><p class="secondary">Automatic owner email checks: {monitor.enabled ? 'Enabled for the live website' : 'Pending activation'} · {monitor.senderConfigured ? 'Sender configured' : 'Sender unverified or unavailable'} · {monitor.checkedAt ? `Last scan ${formatted(monitor.checkedAt)} (PH)` : 'No scheduled scan recorded'}{monitor.lastNotificationAt && ` · Last notification ${formatted(monitor.lastNotificationAt)} (PH)`} · Last delivery status: {monitor.notification.replaceAll('-', ' ')}.</p>
             {['failed', 'unknown'].includes(monitor.notification) && <p class="request-notice">Notification delivery needs review. Check the owner inbox and automatic scan history before retrying.</p>}</> : <p class="secondary">Automatic email monitor status unavailable.</p>}
-        </section>
-
-        <section class="card" aria-labelledby="technology-stack-title" data-technology-stack-state={technologyStack ? technologyStack.incomplete ? 'partial' : 'verified' : 'unavailable'}>
-          <div class="section-heading"><h2 id="technology-stack-title">Technology stack</h2><span class:list={['badge', technologyStack && !technologyStack.incomplete ? 'good' : 'attention']}>{technologyStack && !technologyStack.incomplete ? 'Release evidence checked' : 'Some evidence unavailable'}</span></div>
-          <p>All direct runtime and development npm packages are monitored, including TinaCMS, Astro, TypeScript, React, Netlify adapters and integration SDKs. A newer stable version is a review signal. Compatibility is confirmed by the exact candidate tests.</p>
-          <dl class="batch-summary typescript-summary"><div><dt>Direct packages</dt><dd>{technologyStack?.dependencies.length ?? build.technologyStack?.dependencies.length ?? '—'}</dd></div><div><dt>Available updates</dt><dd>{technologyStack ? unknownCount < checkedPackages.length ? updateCount : '—' : '—'}</dd></div><div><dt>Major upgrades</dt><dd>{technologyStack ? unknownCount < checkedPackages.length ? majorCount : '—' : '—'}</dd></div><div><dt>Additional locked entries</dt><dd>{technologyStack?.transitiveCount ?? build.technologyStack?.transitiveCount ?? '—'}</dd></div></dl>
-          <div class="link-buttons"><a class="button" href={stackMonitorWorkflow} target="_blank" rel="noopener noreferrer">View automatic stack review</a><a class="text-link" href="#batch-title">Review Update All</a><a class="text-link" href="#updates-title">Review separate requests</a><a class="text-link" href="#security-title">Review dependency security</a></div>
-          <p class="secondary">The daily GitHub check runs at 9:05 AM Philippine time. The complete locked graph is covered by the security audit, including transitive packages and nested copies.</p>
-          <p class="secondary">Current-main stack review · {stackReviewActivity?.url ? <><a href={stackReviewActivity.url} target="_blank" rel="noopener noreferrer">{stackReviewActivity.state.replaceAll('_', ' ')}</a>{stackReviewActivity.at && ` · ${formatted(stackReviewActivity.at)} (PH)`}</> : 'No matching recent result observed'}</p>
-          <h3>Direct npm dependencies</h3>
-          <p class="secondary">Installed versions come from this editor build. Main and private stage versions are resolved from their respective lockfiles. A release date or cooldown date requires official registry evidence. Security requests can follow their own review schedule.</p>
-          {technologyStack ? <div class="table-region stack-scroll" role="region" aria-label="Full-stack package versions" tabindex="0">
-            <table class="stack-table" aria-label="Full-stack npm versions"><thead><tr><th scope="col">Package</th><th scope="col">This build / main / stage</th><th scope="col">Latest stable</th><th scope="col">Change and review path</th></tr></thead><tbody>
-              {stackDependencies.map(pkg => {
-                const request = status?.openRequests.find(entry => entry.dependencyScopeState === 'verified' && entry.dependencyScope?.baseSha === status.currentMain && entry.dependencyScope?.changes.some(change => change.name === pkg.name && change.to === pkg.latest));
-                return <tr data-stack-package={pkg.name}><th scope="row">{pkg.name}<span class="secondary">{pkg.kind} · {pkg.spec}</span></th><td class="version">{pkg.installed ?? '—'}<span class="secondary toolchain-peer">Main {status?.mainVersions?.[pkg.name] ?? 'unverified'}</span><span class="secondary toolchain-peer">Stage {status?.stagingVersions?.[pkg.name] ?? 'unverified'}</span></td><td class="version">{pkg.releaseUrl ? <a href={pkg.releaseUrl} target="_blank" rel="noopener noreferrer">{pkg.latest}</a> : '—'}{pkg.releasedAt && <span class="secondary toolchain-peer">Released {formatted(pkg.releasedAt)} (PH)</span>}</td><td><span class:list={['badge', pkg.state === 'current' ? 'good' : pkg.state === 'available' ? 'attention' : 'neutral']}>{pkg.change ? `${stackChanges[pkg.change]} update` : packageLabels[pkg.state]}</span>{pkg.state === 'available' && <><span class="secondary toolchain-peer">{stackPaths[pkg.path]}</span><span class="secondary toolchain-peer">{pkg.cooldownState === 'waiting' && pkg.eligibleAt ? `Cooldown until ${formatted(pkg.eligibleAt)} (PH)` : pkg.cooldownState === 'eligible' && pkg.eligibleAt ? `Eligible since ${formatted(pkg.eligibleAt)} (PH)` : 'Release eligibility date unverified'}</span>{request ? <a class="secondary" href={`#request-${request.number}`}>Matches exact PR #{request.number}</a> : <span class="secondary toolchain-peer">No matching current-base request verified</span>}</>}</td></tr>;
-              })}
-            </tbody></table>
-          </div> : <p class="description">Official package release status could not be verified. Refresh before reviewing updates.</p>}
-          <div class="v4-grid">
-            <section class="v4-panel" aria-labelledby="stack-node-title"><h3 id="stack-node-title">Node.js runtime</h3><dl class="batch-summary typescript-summary"><div><dt>Latest supported LTS</dt><dd class="version">{technologyStack?.node.latest ?? '—'}</dd></div><div><dt>Latest LTS in configured major</dt><dd class="version">{technologyStack?.node.configuredLatest ?? '—'}</dd></div></dl>
-              <p class="description">{technologyStack?.node.configured.length ? technologyStack.node.configured.join(' · ') : 'Current main runtime configuration unverified.'}</p>
-              <p class="secondary">Package engine range {technologyStack?.node.engine ?? build.technologyStack?.nodeEngine ?? 'unverified'}. Build and CI selections are shown from current main. Hosted provider function/runtime patch support must be verified separately.</p>
-              <span class:list={['badge', technologyStack?.node.supported === false ? 'bad' : technologyStack?.node.state === 'available' ? 'attention' : technologyStack?.node.state === 'current' ? 'good' : 'neutral']}>{technologyStack?.node.supported === false ? 'Configured major outside supported LTS' : technologyStack?.node.state === 'available' ? 'Runtime upgrade available' : technologyStack?.node.state === 'current' ? 'Current supported LTS major' : 'Runtime release evidence unverified'}</span>
-              <p>The automatic LTS baseline test checks a newer supported runtime against current main. Enter <code>expected_node_version</code> to repeat it, or provide the exact <code>pull_request_number</code> and <code>expected_head_sha</code> to review a runtime candidate. Approve configuration and provider changes separately and review the resulting Ready deployment before launch.</p>
-              <a class="button" href={nodeReviewWorkflow} target="_blank" rel="noopener noreferrer">Open Node runtime review</a>
-              <p class="secondary">Exact current-main LTS baseline · {nodeBaseline?.url ? <a href={nodeBaseline.url} target="_blank" rel="noopener noreferrer">{qaLabels[nodeBaseline.state]}</a> : qaLabels[nodeBaseline?.state ?? 'unknown']}{nodeBaseline?.checkedAt && ` · ${formatted(nodeBaseline.checkedAt)} (PH)`}{nodeBaseline?.reason && ` · ${nodeBaseline.reason}`}</p>
-            </section>
-            <section class="v4-panel" aria-labelledby="stack-actions-title"><h3 id="stack-actions-title">GitHub Actions</h3><p>Workflow pins are read from current main. Installed and available stable releases require exact upstream tag commit evidence.</p>
-              {technologyStack?.actions.length ? <div class="table-region" role="region" aria-label="GitHub Actions release pins" tabindex="0"><table aria-label="GitHub Actions versions"><thead><tr><th scope="col">Action</th><th scope="col">Verified installed</th><th scope="col">Latest stable</th><th scope="col">Status</th></tr></thead><tbody>{technologyStack.actions.map(action => <tr><th scope="row">{action.name}<span class="secondary">{action.pins.map(pin => pin.slice(0, 7)).join(', ')} · {action.workflows.length} workflows</span></th><td>{action.installed ?? '—'}</td><td>{action.releaseUrl ? <a href={action.releaseUrl} target="_blank" rel="noopener noreferrer">{action.latest}</a> : '—'}</td><td>{action.change ? `${stackChanges[action.change]} update` : packageLabels[action.state]}</td></tr>)}</tbody></table></div> : <p class="secondary">Action pins or stable release metadata could not be verified.</p>}
-              <p class="secondary">The automatic review tests exact eligible Actions update PRs. Run without PR inputs to test current pins. For changes, provide the exact <code>pull_request_number</code> and <code>expected_head_sha</code> and verify trusted action-pin tests before an owner-approved manual merge.</p><a class="button" href={actionsReviewWorkflow} target="_blank" rel="noopener noreferrer">Open GitHub Actions review</a>
-              <p class="secondary">Exact current-main pin baseline · {actionsBaseline?.url ? <a href={actionsBaseline.url} target="_blank" rel="noopener noreferrer">{qaLabels[actionsBaseline.state]}</a> : qaLabels[actionsBaseline?.state ?? 'unknown']}{actionsBaseline?.checkedAt && ` · ${formatted(actionsBaseline.checkedAt)} (PH)`}{actionsBaseline?.reason && ` · ${actionsBaseline.reason}`}</p>
-            </section>
-          </div>
-          <details class="owner-setup"><summary>Managed hosting and integrations</summary><p>These hosted services have provider-managed versions and require separate provider configuration or compatibility reviews. The installed SDK packages are monitored above.</p><ul class="batch-list">{managedTechnologyServices.map(service => <li><a href={service.url} target="_blank" rel="noopener noreferrer">{service.name}</a> · {service.detail}</li>)}</ul></details>
-          <section class="v4-panel" id="provider-health" aria-labelledby="provider-health-title"><h3 id="provider-health-title">Provider health and API compatibility</h3>
-            {providerCompatibility ? <><p class="secondary">Read-only compatibility checks · {formatted(providerCompatibility.checkedAt)} (PH). Service status and connectivity confirm limited upstream evidence. Review API changes and complete the signed-in private tests before release.</p><div class="table-region" role="region" aria-label="Managed provider compatibility" tabindex="0"><table aria-label="Provider health and API compatibility"><thead><tr><th scope="col">Provider</th><th scope="col">Configured API</th><th scope="col">Service / connection</th><th scope="col">Review</th></tr></thead><tbody>{providerCompatibility.providers.map(provider => <tr><th scope="row"><a href={provider.url} target="_blank" rel="noopener noreferrer">{provider.name}</a></th><td>{provider.apiVersion}</td><td><span class:list={['badge', provider.serviceState === 'operational' ? 'good' : provider.serviceState === 'disrupted' ? 'attention' : 'neutral']}>{provider.serviceState}</span><span class="secondary toolchain-peer">Connection {provider.connectionState}</span></td><td>{provider.lifecycle && <span class="secondary toolchain-peer">API lifecycle: {provider.lifecycle.state}{provider.lifecycle.reviewOn && ` · Review ${provider.lifecycle.reviewOn}`}{provider.lifecycle.retireOn && ` · Retire ${provider.lifecycle.retireOn}`}</span>}{provider.detail}</td></tr>)}</tbody></table></div></> : <p class="secondary">{verifiedOwnerId ? 'Provider evidence is temporarily unavailable.' : 'Provider connection checks require the verified DALAYON owner in the main editor.'}</p>}
-          </section>
         </section>
 
         <section class="card" data-batch-update-state={batchState} aria-labelledby="batch-title">
@@ -321,7 +291,6 @@ const qaGuidance = {
             <a class="text-link" href={stackMonitorWorkflow} target="_blank" rel="noopener noreferrer">View scheduled review</a>
           </div>
           {manageBatch ? <p class="secondary">{directActions ? 'Select Update All to start an isolated candidate and test compatible updates together.' : 'Open Update All in GitHub and run the workflow from main with your administrator account.'} {batchInProgress && 'A review is in progress. Results refresh automatically while this page is visible.'}</p> : <p class="secondary">Open System Updates in the main editor using the DALAYON owner account to prepare or approve a batch.</p>}
-          <p class="action-feedback" role="status" aria-live="polite" data-update-feedback hidden></p>
           <p class="description" role="status">{batch?.reason ?? batch?.qa?.reason ?? batchGuidance[batchState]}</p>
           {batch?.report && <div class="batch-report">
             <div class="section-heading"><h3>Combined review results</h3>{batch.sha && <a class="text-link" href={`${github}/commit/${batch.sha}`} target="_blank" rel="noopener noreferrer">Candidate {batch.sha.slice(0, 7)}</a>}</div>
@@ -345,15 +314,20 @@ const qaGuidance = {
               <ul class="batch-list">{batch.report.excluded.map(request => <li><a href={`${github}/pull/${request.number}`} target="_blank" rel="noopener noreferrer">#{request.number} {request.title}</a><p class="secondary">{request.reason}</p></li>)}</ul>
             </div>}
           </div>}
-          <div class="batch-report">
-            <h3>Compatibility checks</h3>
-            <ul class="batch-list">
-              <li>Locked dependencies and security advisories, TinaCMS schema, editor sign-in, editing and saved previews.</li>
-              <li>Website routes, SEO, responsive layouts, forms, booking and newsletter integrations.</li>
-              <li>System Updates, Policies, Privacy &amp; retention, Inquiries, Netlify Forms, Bookings and Klaviyo.</li>
-              <li>Access controls, isolated test data, draft visibility and private staging safeguards.</li>
-            </ul>
-          </div>
+          <details class="update-details" data-update-details="compatibility-checks">
+            <summary>View compatibility checks</summary>
+            <div class="disclosure-body">
+              <div class="batch-report">
+                <h3>Compatibility checks</h3>
+                <ul class="batch-list">
+                  <li>Locked dependencies and security advisories, TinaCMS schema, editor sign-in, editing and saved previews.</li>
+                  <li>Website routes, SEO, responsive layouts, forms, booking and newsletter integrations.</li>
+                  <li>System Updates, Policies, Privacy &amp; retention, Inquiries, Netlify Forms, Bookings and Klaviyo.</li>
+                  <li>Access controls, isolated test data, draft visibility and private staging safeguards.</li>
+                </ul>
+              </div>
+            </div>
+          </details>
           <div class="batch-approval">
             <h3>Approve tested batch</h3>
             <p class="description">Approval applies only to the listed included updates and prepares private staging. Review the signed-in staging editor and site before a separate release decision.</p>
@@ -365,168 +339,7 @@ const qaGuidance = {
             </> : <button class="button" type="button" disabled>Approve tested batch</button>}
           </div>
         </section>
-
-        <section class="card" data-typescript-migration-state={typescriptState} data-typescript-prepare-allowed={String(typescriptPrepareAllowed)} data-typescript-auto-state={automaticTypeScriptState} data-typescript-auto-approval={String(automaticTypeScriptReady)} aria-labelledby="typescript-migration-title">
-          <div class="section-heading">
-            <h2 id="typescript-migration-title">TypeScript 7 migration readiness</h2>
-            <div class="staging-check"><span class:list={['badge', typescriptState === 'installed' ? 'good' : typescriptState === 'unknown' ? 'neutral' : 'attention']}>{typescriptLabels[typescriptState]}</span>{typescriptState === 'waiting' && typescriptMigration?.reviewAvailable && <span class="badge attention">New evidence to review</span>}</div>
-          </div>
-          <p class="description">{typescriptMigration?.guidance ?? 'TypeScript compatibility evidence could not be verified. Refresh to check Astro, Netlify and their dependency chain before preparing a migration.'}</p>
-          <dl class="batch-summary typescript-summary">
-            <div><dt>Installed TypeScript</dt><dd class="version">{typescriptMigration?.installed ?? build.compiler?.typescript ?? '—'}</dd></div>
-            <div><dt>Requested TypeScript</dt><dd class="version">{typescriptMigration?.target ?? '—'}</dd></div>
-            <div><dt>Latest stable TypeScript</dt><dd class="version">{typescriptMigration?.latestTypeScript ?? '—'}</dd></div>
-          </dl>
-          <div class="v4-panel" aria-labelledby="typescript-auto-title">
-            <div class="section-heading">
-              <h3 id="typescript-auto-title">Automatic migration</h3>
-              <span class:list={['badge', ['ready', 'staged', 'installed'].includes(automaticTypeScriptState) ? 'good' : automaticTypeScriptState === 'failed' ? 'bad' : 'attention']}>{automaticTypeScriptLabels[automaticTypeScriptState]}</span>
-            </div>
-            <p>The scheduled checks prepare an isolated candidate when compatible updates become available, run the full website and TinaCMS test suite, and create a GitHub review notification for the DALAYON owner when the exact candidate passes.</p>
-            <p>{automaticTypeScript?.reason ?? 'Refresh System Updates to verify the automatic migration status.'}</p>
-            <div class="link-buttons">
-              <a href={automaticTypeScript?.automationUrl ?? github + '/actions/workflows/auto-typescript-7.yml'} class="text-link" target="_blank" rel="noopener noreferrer">View automatic migration checks</a>
-              {automaticTypeScript?.compareUrl && <a href={automaticTypeScript.compareUrl} class="text-link" target="_blank" rel="noopener noreferrer">Review candidate changes</a>}
-              {automaticTypeScript?.qa?.url && <a href={automaticTypeScript.qa.url} class="text-link" target="_blank" rel="noopener noreferrer">View migration tests</a>}
-            </div>
-            {automaticTypeScriptState === 'ready' && automaticTypeScript?.sha && automaticTypeScript.version && <div class="stage-candidate">
-              <h3>Review and approve for private staging</h3>
-              <p>Open the trusted staging workflow on main. Select <code>candidate_type</code> <strong>typescript-7-auto</strong>. Leave <code>pull_request_number</code> blank, enter <code>expected_typescript_version</code> <strong>{automaticTypeScript.version}</strong> and copy the commit below into <code>expected_head_sha</code>. Select <code>reviewed_migration</code> after reviewing the changes and tests.</p>
-              <label for="automatic-typescript-sha">Exact candidate commit SHA</label>
-              <input id="automatic-typescript-sha" readonly value={automaticTypeScript.sha} spellcheck="false" />
-              <div class="link-buttons">
-                <button class="button" type="button" data-copy-input="automatic-typescript-sha">Copy candidate SHA</button>
-                <span class="secondary" data-copy-status role="status"></span>
-              </div>
-            </div>}
-            <div class="link-buttons">
-              {automaticTypeScriptReady ? directActions ? <button class="button primary" type="button" data-update-action="stage-compiler" data-candidate-sha={automaticTypeScript?.sha} data-candidate-version={automaticTypeScript?.version}>Approve migration for private staging</button> : <a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Approve migration for private staging</a> : <button class="button" disabled type="button">Approve migration for private staging</button>}
-              {automaticTypeScriptState === 'staged' && <a class="text-link" href="#staging-title">Review private staging</a>}
-            </div>
-            <p class="secondary">Owner approval is required for private staging. Release approval is a separate step.</p>
-          </div>
-          {typescriptMigration?.incomplete && <p class="secondary">Some registry or upstream issue results could not be verified. Refresh before relying on the migration assessment.</p>}
-          {typescriptMigration?.blockers.length ? <div class="v4-panel typescript-blockers">
-            <h3>Compatibility blockers</h3>
-            <ul>{typescriptMigration.blockers.map(blocker => <li>{blocker}</li>)}</ul>
-          </div> : null}
-          {typescriptMigration?.candidateRoute === 'mapper' && typescriptMigration.checkerRouteBlockers.length ? <div class="v4-panel typescript-blockers">
-            <h3>Astro checker route</h3>
-            <p class="secondary">The official content mapper is a possible alternative. The existing checker and language-service dependencies still have the following constraints.</p>
-            <ul>{typescriptMigration.checkerRouteBlockers.map(blocker => <li>{blocker}</li>)}</ul>
-          </div> : null}
-          <div class="v4-panel">
-            <h3>Monitored dependencies</h3>
-            <p class="secondary">Installed versions and official latest stable releases are checked across the toolchain. Declared peer ranges and upstream issue status guide the review. Successful compatibility tests are required for staging.</p>
-            {typescriptMigration?.packages.length ? <div class="table-region" role="region" aria-label="TypeScript toolchain versions" tabindex="0">
-              <table class="typescript-table" aria-label="Monitored TypeScript dependencies">
-                <thead><tr><th scope="col">Package</th><th scope="col">Installed</th><th scope="col">Latest stable</th><th scope="col">Latest TypeScript peer range</th></tr></thead>
-                {typescriptGroups.map(group => {
-                  const packages = typescriptMigration.packages.filter(pkg => pkg.group === group);
-                  return packages.length ? <tbody>
-                    <tr class="toolchain-group"><th scope="rowgroup" colspan="4">{group}</th></tr>
-                    {packages.map(pkg => {
-                      const latest = pkg.latest && stableVersion(pkg.latest);
-                      const newer = latest && pkg.installed.some(version => stableVersion(version) && compareStableVersions(latest, version) > 0);
-                      return <tr>
-                        <th scope="row">{pkg.name}</th>
-                        <td class="version">{pkg.installed.length ? pkg.installed.join(', ') : '—'}</td>
-                        <td class="version">{latest ? pkg.releaseUrl ? <a href={pkg.releaseUrl} target="_blank" rel="noopener noreferrer">{latest}</a> : latest : '—'}{newer && <small class="secondary toolchain-peer">Newer release</small>}</td>
-                        <td><span class:list={['badge', pkg.peerSupport === 'excludes' ? 'attention' : 'neutral']}>{typescriptPeerLabels[pkg.peerSupport]}</span>{pkg.peer && <small class="secondary toolchain-peer">{pkg.peer}</small>}</td>
-                      </tr>;
-                    })}
-                  </tbody> : null;
-                })}
-              </table>
-            </div> : <p>Dependency results are unavailable. Refresh the status to check the toolchain.</p>}
-            {typescriptMigration?.checkedAt && <p class="secondary">Toolchain checked {formatted(typescriptMigration.checkedAt)} (PH)</p>}
-            <div class="link-buttons"><a class="text-link" href={`${systemUpdatesEditorRoute}?refresh=1#typescript-migration-title`}>Refresh compatibility evidence</a><a class="text-link" href={typescriptMonitorWorkflow} target="_blank" rel="noopener noreferrer">View scheduled TypeScript checks</a></div>
-          </div>
-          <div class="v4-grid">
-            <div class="v4-panel">
-              <h3>Upstream compatibility tracking</h3>
-              {typescriptMigration?.upstream.length ? <ul class="v4-packages">
-                {typescriptMigration.upstream.map(issue => <li>
-                  <a href={issue.url} target="_blank" rel="noopener noreferrer">{issue.label}</a>
-                  <span class:list={['badge', issue.state === 'open' ? 'attention' : 'neutral']}>{typescriptIssueLabels[issue.state]}</span>
-                </li>)}
-              </ul> : <p>Upstream issue status is unavailable.</p>}
-              <p class="secondary">A changed release or issue status can trigger a fresh migration review.</p>
-            </div>
-            <div class="v4-panel">
-              <h3>Manual migration preparation</h3>
-              {typescriptPrepareAllowed ? <p>Run the trusted preparation workflow on main, set <code>expected_typescript_version</code> to <strong>{typescriptMigration?.target}</strong> and select <code>confirm_preparation</code>. It creates a <code>cms-migration/typescript-7-*</code> review branch from the existing working revision. The developer reviews the dependency declarations, lockfile and permitted TypeScript configuration changes in that branch.</p> : <p>{typescriptState === 'installed' ? 'The current build uses TypeScript 7. Review future updates through the usual update requests.' : typescriptMigration?.prepareAllowed ? 'The verified owner can prepare a review branch from main.' : 'Preparation becomes available when the monitored evidence supports a fresh compatibility review.'}</p>}
-              <div class="link-buttons">
-                {typescriptPrepareAllowed ? <a class="button" href={prepareTypeScriptWorkflow} target="_blank" rel="noopener noreferrer">Prepare TypeScript 7 migration</a> : <button type="button" class="button" disabled>Prepare TypeScript 7 migration</button>}
-              </div>
-              <p class="secondary">Preparation creates a review-only branch for coordinated dependency changes and testing. Staging requires explicit approval.</p>
-            </div>
-          </div>
-          <div class="v4-panel v4-checklist">
-            <h3>TypeScript migration verification</h3>
-            <ol>
-              <li><strong>Review the exact candidate.</strong> Review the exact automatic candidate and its test results. The manual preparation route remains available for developer review when changes are needed.</li>
-              <li><strong>Website, TinaCMS and integrations.</strong> Verify normal locked installation, full build and diagnostics, schema lock, visual editing, draft previews, policies, privacy and every integration. Resolve failures before staging.</li>
-              <li><strong>Private staging.</strong> Approve the exact passing migration through the trusted staging workflow using its version and tested commit SHA. Include a PR number only for the manual route. Check the staged website and signed-in editor.</li>
-              <li><strong>Release and recovery.</strong> Record the preceding working commit and deployment. Review the verified Ready stage through the separate release approval workflow.</li>
-            </ol>
-            <div class="link-buttons">
-              {manageBatch && <a class="text-link" href={stageWorkflow} target="_blank" rel="noopener noreferrer">View trusted staging workflow</a>}
-              <a class="text-link" href="#release-title">Review release and recovery</a>
-            </div>
-          </div>
-        </section>
-
-        <section class="card" data-v4-release-state={v4State} aria-labelledby="v4-title">
-          <div class="section-heading">
-            <h2 id="v4-title">TinaCMS v4 readiness</h2>
-            <span class:list={['badge', v4State === 'installed' ? 'good' : v4State === 'available' || v4State === 'prerelease' ? 'attention' : 'neutral']}>{v4Labels[v4State]}</span>
-          </div>
-          <p class="description">{v4Guidance[v4State]}</p>
-          <p class="description">The announced TinaCMS v4 design includes a plugin-based editor and changes to its APIs and schema setup. Review the official migration tooling and DALAYON's custom features with each major migration.</p>
-          <div class="v4-grid">
-            <div class="v4-panel">
-              <h3>Release monitoring</h3>
-              <p class="secondary">The stable registry tags for both core package names are checked.</p>
-              {status?.v4.packages.length ? <ul class="v4-packages">
-                {status.v4.packages.map(pkg => <li>
-                  <div>
-                    <strong>{pkg.name}</strong>
-                    {pkg.latest && <p class="secondary version">{pkg.releaseUrl ? <a href={pkg.releaseUrl} target="_blank" rel="noopener noreferrer">{pkg.latest}</a> : pkg.latest}</p>}
-                  </div>
-                  <span class:list={['badge', pkg.state === 'available' ? 'attention' : 'neutral']}>{v4PackageLabels[pkg.state]}</span>
-                </li>)}
-              </ul> : <p>No registry results are available yet.</p>}
-              <div class="link-buttons">
-                <a class="text-link" href={systemUpdateV4Monitor} target="_blank" rel="noopener noreferrer">View scheduled release checks</a>
-                <a class="text-link" href={systemUpdateV4Progress} target="_blank" rel="noopener noreferrer">Official v4 progress</a>
-                <a class="text-link" href="https://github.com/tinacms/tinacms/issues/6933" target="_blank" rel="noopener noreferrer">Migration tooling progress</a>
-              </div>
-            </div>
-            <div class="v4-panel">
-              <h3>Prepare migration</h3>
-              {status?.v4.state === 'available' ? <>
-                <p>Open the preparation workflow from main and enter one of the verified core package and version combinations below. The workflow prepares a separate <code>cms-migration/v4-*</code> branch for the developer's migration and review.</p>
-                <ul class="v4-releases">{status.v4.releases.map(release => <li><a href={release.url} target="_blank" rel="noopener noreferrer">{release.name} {release.version}</a></li>)}</ul>
-                  <div class="link-buttons">{manageBatch ? <a class="button" href={prepareV4Workflow} target="_blank" rel="noopener noreferrer">Prepare TinaCMS v4 migration</a> : <button type="button" class="button" disabled>Prepare TinaCMS v4 migration</button>}</div>
-              </> : <>
-                <p>{v4State === 'installed' ? 'Use the migration candidate review and exact staging test results for this build.' : 'Migration preparation becomes available when a stable v4 release is verified.'}</p>
-                {v4State !== 'installed' && <button class="button" type="button" disabled>Prepare TinaCMS v4 migration</button>}
-              </>}
-              <p class="secondary">Migration changes stay on a review branch. The trusted workflow stages only an explicitly reviewed candidate with matching successful QA.</p>
-            </div>
-          </div>
-          <div class="v4-panel v4-checklist">
-            <h3>Required checks before a major upgrade</h3>
-            <ol>
-              <li><strong>Release and content baseline.</strong> Confirm the official stable version, current main, dependency lock and existing drafts. Keep the preceding working commit and deployment available for recovery.</li>
-              <li><strong>Editor and schema.</strong> Review supported migration tooling, configuration, schema, generated types, content fields, sign-in and editing, preserving existing content.</li>
-              <li><strong>Website and integrations.</strong> Run the full automated compatibility suite for website routes, responsive layout, forms, bookings, SEO and privacy safeguards.</li>
-              <li><strong>DALAYON custom features.</strong> Verify the signed-in editor, System Updates, Policies, Privacy &amp; retention and every existing app and administrative workflow.</li>
-              <li><strong>Private staging and recovery.</strong> Validate isolated staging, separate test data, exact candidate revision and matching deploy, then record owner release approval and a known working rollback target.</li>
-            </ol>
-          </div>
-        </section>
+        </div>
 
         <div class="workflow-grid">
           <section class="card" aria-labelledby="updates-title">
@@ -595,46 +408,6 @@ const qaGuidance = {
           </section>
         </div>
 
-        <section class="card" aria-labelledby="security-title">
-          <div class="section-heading">
-            <h2 id="security-title">Security advisory</h2>
-            <span class:list={['badge', security?.state === 'blocked' ? 'bad' : security?.state === 'passed' ? 'good' : 'neutral']}>{security?.state === 'passed' ? 'Audit checks passed' : security?.state === 'blocked' ? 'Blocking findings' : 'Audit unverified'}</span>
-          </div>
-          {security?.sha && <div class="staging-check"><span class="secondary">Audit for {status?.currentMain === security.sha ? 'current main' : 'this build'} · <a href={`${github}/commit/${security.sha}`} target="_blank" rel="noopener noreferrer">{security.sha.slice(0, 7)}</a>{security.checkedAt && ` · ${formatted(security.checkedAt)} (PH)`}</span>{security.url && <a href={security.url} target="_blank" rel="noopener noreferrer">View exact audit run</a>}</div>}
-          {security?.state !== 'unverified' && security && <dl class="batch-summary security-summary"><div><dt>Production findings</dt><dd>{security.production ?? '—'}</dd></div><div><dt>Accepted findings</dt><dd>{security.accepted ?? '—'}</dd></div><div><dt>Blocking findings</dt><dd>{security.blocking ?? '—'}</dd></div></dl>}
-          {security?.findings?.length ? <ul class="test-steps" aria-label="Security findings">{security.findings.map(finding => <li><span><strong>{finding.name}</strong> · {finding.severity}</span><span class:list={['badge', finding.category === 'blocking' || finding.category === 'production' ? 'bad' : finding.category === 'accepted' ? 'attention' : 'neutral']}>{finding.category}</span></li>)}</ul> : null}
-          {(security?.state === 'unverified' || !security) && <p class="description">{security?.reason ?? `The audit for ${status?.currentMain ? 'current main' : 'this build'} could not be verified.`} Use the QA audit reports to check its findings.</p>}
-          <p><strong>GHSA-mrhx-c7xc-m3w5</strong> · Zod availability vulnerability · High severity</p>
-          <p class="description">The earlier audit reported eight related package findings from this advisory. {status?.affectedZodVersions.length ? <>This build still locks affected Zod versions ({status.affectedZodVersions.join(', ')}). </> : ''}{security?.exception === 'resolved' ? 'The exact audit recorded the accepted finding as resolved.' : 'Confirm a compatible upstream fix and a passing audit before closing the exception. New security findings require separate review.'}</p>
-          {security?.reviewDueAt && <p class:list={['secondary', security.reviewOverdue && 'request-notice']}>Temporary exception owner review due {formatted(security.reviewDueAt)} (PH){security.reviewOverdue ? ' · Review overdue' : ' · Review checkpoint recorded'}. The existing scoped risk acceptance requires reassessment at this checkpoint.</p>}
-          <div class="link-buttons"><a class="text-link" href={systemUpdateAdvisory} target="_blank" rel="noopener noreferrer">View security advisory</a><a class="text-link" href={`${github}/actions/workflows/system-updates.yml`} target="_blank" rel="noopener noreferrer">View QA audit reports</a><a class="text-link" href={`${github}/settings/security_analysis`} target="_blank" rel="noopener noreferrer">GitHub security settings</a></div>
-        </section>
-
-        <section class="card" aria-labelledby="packages-title">
-          <div class="section-heading"><h2 id="packages-title">TinaCMS package versions</h2><a class="text-link" href="https://github.com/tinacms/tinacms/releases" target="_blank" rel="noopener noreferrer">TinaCMS release notes</a></div>
-          {status ? <div class="table-region" role="region" aria-label="Installed and available package versions" tabindex="0">
-            <table>
-              <thead><tr><th scope="col">Package</th><th scope="col">Installed</th><th scope="col">Latest stable</th><th scope="col">Status</th></tr></thead>
-              <tbody>{status.packages.map(pkg => (
-                <tr>
-                  <th scope="row">{pkg.name}<span class="secondary">{pkg.kind} dependency</span></th>
-                  <td class="version">{pkg.installed.join(', ') || 'Unavailable'}</td>
-                  <td class="version">{pkg.releaseUrl ? <a href={pkg.releaseUrl} target="_blank" rel="noopener noreferrer">{pkg.latest}</a> : 'Unavailable'}</td>
-                  <td><span class:list={['badge', pkg.state === 'current' ? 'good' : pkg.state === 'available' ? 'attention' : 'neutral']}>{packageLabels[pkg.state]}</span></td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div> : <p role="alert">Package release information is temporarily unavailable.</p>}
-        </section>
-
-        <section class="card" aria-labelledby="history-title">
-          <div class="section-heading"><h2 id="history-title">Recent update history</h2><a class="text-link" href={`${github}/actions/workflows/system-updates.yml`} target="_blank" rel="noopener noreferrer">All QA runs</a></div>
-          {status?.activity?.length ? <ul class="test-steps" aria-label="Workflow history">{status.activity.map(event => <li><div><strong>{event.url ? <a href={event.url} target="_blank" rel="noopener noreferrer">{event.label}</a> : event.label}</strong><p class="secondary">{formatted(event.at)} (PH){event.actor && ` · ${event.actor}`}{event.sha && <> · <a href={`${github}/commit/${event.sha}`} target="_blank" rel="noopener noreferrer">{event.sha.slice(0, 7)}</a></>}</p></div><span class:list={['badge', event.state === 'success' ? 'good' : ['failure', 'cancelled', 'timed_out'].includes(event.state) ? 'bad' : 'neutral']}>{event.state.replaceAll('_', ' ')}</span></li>)}</ul> : null}
-          {monitor?.history?.length ? <details class="owner-setup"><summary>Recent automatic scans</summary><ul class="request-list">{monitor.history.map(entry => <li><div><strong>{formatted(entry.checkedAt)} (PH)</strong><p class="secondary">{entry.availablePackages} available packages · {entry.openRequests} requests · {entry.urgentSecurity} security findings{entry.incomplete && ' · Partial results'}</p></div><span class="badge neutral">{entry.notification.replaceAll('-', ' ')}</span></li>)}</ul></details> : null}
-          <h3>Completed update requests</h3>
-          {status?.githubHistoryState !== 'available' ? <p>Update history is currently unavailable.</p> : status.history.length ? <ul class="request-list">{status.history.map(request => <li><div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {formatted(request.updatedAt)}{request.candidateType === 'tinacms-v4' && ' · TinaCMS v4 migration'}{request.candidateType === 'typescript-7' && ' · TypeScript 7 migration'}</p></div><span class:list={['badge', request.state === 'merged' || request.state === 'applied' ? 'good' : 'neutral']}>{historyLabels[request.state]}</span></li>)}</ul> : <p>No completed dependency or migration requests in the recent GitHub results.</p>}
-        </section>
-
         <section class="card" aria-labelledby="release-title" data-release-eligible={String(releaseCandidateEligible)}>
           <div class="section-heading"><h2 id="release-title">Release and recovery</h2></div>
           <p>Release requires owner approval after verification. Use this checklist to review the exact candidate and record the working version for recovery.</p>
@@ -669,6 +442,287 @@ const qaGuidance = {
           <div class="link-buttons"><a class="button" href={`${systemUpdateProject}/deploys`} target="_blank" rel="noopener noreferrer">Open release and rollback controls</a><a class="button" href={`${github}/blob/main/HANDOFF.md`} target="_blank" rel="noopener noreferrer">Technical handoff</a></div>
         </section>
 
+        <section class="card" aria-labelledby="owner-update-flow">
+          <div class="section-heading"><h2 id="owner-update-flow">Update and approval flow</h2><span class="badge neutral">Owner approval required</span></div>
+          <details class="update-details" data-update-details="approval-flow">
+            <summary>View the five approval steps</summary>
+            <div class="disclosure-body">
+              <ul class="test-steps" aria-label="Update and approval sequence"><li><span>1. Detect and prepare the exact candidate</span><a href="#technology-stack-title">Check releases</a></li><li><span>2. Test dependencies and migrations</span><a href="#batch-title">Review tests</a></li><li><span>3. Approve the tested candidate for private staging</span><a href="#updates-title">Review candidates</a></li><li><span>4. Verify the staging editor and prepare release</span><a href="#release-title">Review release</a></li><li><span>5. Review the release and preserve recovery evidence before applying it to main</span><span class="badge neutral">Separate owner review</span></li></ul>
+              <p class="secondary">The dashboard submits exact trusted workflows for supported candidates. Schema migrations and provider changes may need separate review. Apply a fully verified prepared release to main only after your final approval. Website publication remains a separate decision.</p>
+            </div>
+          </details>
+        </section>
+
+        <section class="card" aria-labelledby="technology-stack-title" data-technology-stack-state={technologyStack ? technologyStack.incomplete ? 'partial' : 'verified' : 'unavailable'}>
+          <div class="section-heading"><h2 id="technology-stack-title">Technology stack</h2><span class:list={['badge', technologyStack && !technologyStack.incomplete ? 'good' : 'attention']}>{technologyStack && !technologyStack.incomplete ? 'Release evidence checked' : 'Some evidence unavailable'}</span></div>
+          <p>All direct runtime and development npm packages are monitored, including TinaCMS, Astro, TypeScript, React, Netlify adapters and integration SDKs. A newer stable version is a review signal. Compatibility is confirmed by the exact candidate tests.</p>
+          <dl class="batch-summary typescript-summary"><div><dt>Direct packages</dt><dd>{technologyStack?.dependencies.length ?? build.technologyStack?.dependencies.length ?? '—'}</dd></div><div><dt>Available updates</dt><dd>{technologyStack ? unknownCount < checkedPackages.length ? updateCount : '—' : '—'}</dd></div><div><dt>Major upgrades</dt><dd>{technologyStack ? unknownCount < checkedPackages.length ? majorCount : '—' : '—'}</dd></div><div><dt>Additional locked entries</dt><dd>{technologyStack?.transitiveCount ?? build.technologyStack?.transitiveCount ?? '—'}</dd></div></dl>
+          <div class="link-buttons"><a class="button" href={stackMonitorWorkflow} target="_blank" rel="noopener noreferrer">View automatic stack review</a><a class="text-link" href="#batch-title">Review Update All</a><a class="text-link" href="#updates-title">Review separate requests</a><a class="text-link" href="#security-title">Review dependency security</a></div>
+          <p class="secondary">The daily GitHub check runs at 9:05 AM Philippine time. The complete locked graph is covered by the security audit, including transitive packages and nested copies.</p>
+          <p class="secondary">Current-main stack review · {stackReviewActivity?.url ? <><a href={stackReviewActivity.url} target="_blank" rel="noopener noreferrer">{stackReviewActivity.state.replaceAll('_', ' ')}</a>{stackReviewActivity.at && ` · ${formatted(stackReviewActivity.at)} (PH)`}</> : 'No matching recent result observed'}</p>
+          <details class="update-details" data-update-details="stack-packages" id="stack-packages">
+            <summary>View direct npm package versions</summary>
+            <div class="disclosure-body">
+              <h3>Direct npm dependencies</h3>
+              <p class="secondary">Installed versions come from this editor build. Main and private stage versions are resolved from their respective lockfiles. A release date or cooldown date requires official registry evidence. Security requests can follow their own review schedule.</p>
+              {technologyStack ? <div class="table-region stack-scroll" role="region" aria-label="Full-stack package versions" tabindex="0">
+                <table class="stack-table" aria-label="Full-stack npm versions"><thead><tr><th scope="col">Package</th><th scope="col">This build / main / stage</th><th scope="col">Latest stable</th><th scope="col">Change and review path</th></tr></thead><tbody>
+                  {stackDependencies.map(pkg => {
+                    const request = status?.openRequests.find(entry => entry.dependencyScopeState === 'verified' && entry.dependencyScope?.baseSha === status.currentMain && entry.dependencyScope?.changes.some(change => change.name === pkg.name && change.to === pkg.latest));
+                    return <tr data-stack-package={pkg.name}><th scope="row">{pkg.name}<span class="secondary">{pkg.kind} · {pkg.spec}</span></th><td class="version">{pkg.installed ?? '—'}<span class="secondary toolchain-peer">Main {status?.mainVersions?.[pkg.name] ?? 'unverified'}</span><span class="secondary toolchain-peer">Stage {status?.stagingVersions?.[pkg.name] ?? 'unverified'}</span></td><td class="version">{pkg.releaseUrl ? <a href={pkg.releaseUrl} target="_blank" rel="noopener noreferrer">{pkg.latest}</a> : '—'}{pkg.releasedAt && <span class="secondary toolchain-peer">Released {formatted(pkg.releasedAt)} (PH)</span>}</td><td><span class:list={['badge', pkg.state === 'current' ? 'good' : pkg.state === 'available' ? 'attention' : 'neutral']}>{pkg.change ? `${stackChanges[pkg.change]} update` : packageLabels[pkg.state]}</span>{pkg.state === 'available' && <><span class="secondary toolchain-peer">{stackPaths[pkg.path]}</span><span class="secondary toolchain-peer">{pkg.cooldownState === 'waiting' && pkg.eligibleAt ? `Cooldown until ${formatted(pkg.eligibleAt)} (PH)` : pkg.cooldownState === 'eligible' && pkg.eligibleAt ? `Eligible since ${formatted(pkg.eligibleAt)} (PH)` : 'Release eligibility date unverified'}</span>{request ? <a class="secondary" href={`#request-${request.number}`}>Matches exact PR #{request.number}</a> : <span class="secondary toolchain-peer">No matching current-base request verified</span>}</>}</td></tr>;
+                  })}
+                </tbody></table>
+              </div> : <p class="description">Official package release status could not be verified. Refresh before reviewing updates.</p>}
+            </div>
+          </details>
+          <div class="v4-grid">
+            <section class="v4-panel" aria-labelledby="stack-node-title"><h3 id="stack-node-title">Node.js runtime</h3><dl class="batch-summary typescript-summary"><div><dt>Latest supported LTS</dt><dd class="version">{technologyStack?.node.latest ?? '—'}</dd></div><div><dt>Latest LTS in configured major</dt><dd class="version">{technologyStack?.node.configuredLatest ?? '—'}</dd></div></dl>
+              <p class="description">{technologyStack?.node.configured.length ? technologyStack.node.configured.join(' · ') : 'Current main runtime configuration unverified.'}</p>
+              <p class="secondary">Package engine range {technologyStack?.node.engine ?? build.technologyStack?.nodeEngine ?? 'unverified'}. Build and CI selections are shown from current main. Hosted provider function/runtime patch support must be verified separately.</p>
+              <span class:list={['badge', technologyStack?.node.supported === false ? 'bad' : technologyStack?.node.state === 'available' ? 'attention' : technologyStack?.node.state === 'current' ? 'good' : 'neutral']}>{technologyStack?.node.supported === false ? 'Configured major outside supported LTS' : technologyStack?.node.state === 'available' ? 'Runtime upgrade available' : technologyStack?.node.state === 'current' ? 'Current supported LTS major' : 'Runtime release evidence unverified'}</span>
+              <p>The automatic LTS baseline test checks a newer supported runtime against current main. Enter <code>expected_node_version</code> to repeat it, or provide the exact <code>pull_request_number</code> and <code>expected_head_sha</code> to review a runtime candidate. Approve configuration and provider changes separately and review the resulting Ready deployment before launch.</p>
+              <a class="button" href={nodeReviewWorkflow} target="_blank" rel="noopener noreferrer">Open Node runtime review</a>
+              <p class="secondary">Exact current-main LTS baseline · {nodeBaseline?.url ? <a href={nodeBaseline.url} target="_blank" rel="noopener noreferrer">{qaLabels[nodeBaseline.state]}</a> : qaLabels[nodeBaseline?.state ?? 'unknown']}{nodeBaseline?.checkedAt && ` · ${formatted(nodeBaseline.checkedAt)} (PH)`}{nodeBaseline?.reason && ` · ${nodeBaseline.reason}`}</p>
+            </section>
+            <section class="v4-panel" aria-labelledby="stack-actions-title"><h3 id="stack-actions-title">GitHub Actions</h3><p>Workflow pins are read from current main. Installed and available stable releases require exact upstream tag commit evidence.</p>
+              {technologyStack?.actions.length ? <div class="table-region" role="region" aria-label="GitHub Actions release pins" tabindex="0"><table aria-label="GitHub Actions versions"><thead><tr><th scope="col">Action</th><th scope="col">Verified installed</th><th scope="col">Latest stable</th><th scope="col">Status</th></tr></thead><tbody>{technologyStack.actions.map(action => <tr><th scope="row">{action.name}<span class="secondary">{action.pins.map(pin => pin.slice(0, 7)).join(', ')} · {action.workflows.length} workflows</span></th><td>{action.installed ?? '—'}</td><td>{action.releaseUrl ? <a href={action.releaseUrl} target="_blank" rel="noopener noreferrer">{action.latest}</a> : '—'}</td><td>{action.change ? `${stackChanges[action.change]} update` : packageLabels[action.state]}</td></tr>)}</tbody></table></div> : <p class="secondary">Action pins or stable release metadata could not be verified.</p>}
+              <p class="secondary">The automatic review tests exact eligible Actions update PRs. Run without PR inputs to test current pins. For changes, provide the exact <code>pull_request_number</code> and <code>expected_head_sha</code> and verify trusted action-pin tests before an owner-approved manual merge.</p><a class="button" href={actionsReviewWorkflow} target="_blank" rel="noopener noreferrer">Open GitHub Actions review</a>
+              <p class="secondary">Exact current-main pin baseline · {actionsBaseline?.url ? <a href={actionsBaseline.url} target="_blank" rel="noopener noreferrer">{qaLabels[actionsBaseline.state]}</a> : qaLabels[actionsBaseline?.state ?? 'unknown']}{actionsBaseline?.checkedAt && ` · ${formatted(actionsBaseline.checkedAt)} (PH)`}{actionsBaseline?.reason && ` · ${actionsBaseline.reason}`}</p>
+            </section>
+          </div>
+          <details class="owner-setup"><summary>Managed hosting and integrations</summary><p>These hosted services have provider-managed versions and require separate provider configuration or compatibility reviews. The installed SDK packages are monitored above.</p><ul class="batch-list">{managedTechnologyServices.map(service => <li><a href={service.url} target="_blank" rel="noopener noreferrer">{service.name}</a> · {service.detail}</li>)}</ul></details>
+          <section class="v4-panel" id="provider-health" aria-labelledby="provider-health-title"><h3 id="provider-health-title">Provider health and API compatibility</h3>
+            <details class="update-details" data-update-details="provider-evidence" data-reveal-on-anchor>
+              <summary>View provider connections and service status</summary>
+              <div class="disclosure-body">
+                {providerCompatibility ? <><p class="secondary">Read-only compatibility checks · {formatted(providerCompatibility.checkedAt)} (PH). Service status and connectivity confirm limited upstream evidence. Review API changes and complete the signed-in private tests before release.</p><div class="table-region" role="region" aria-label="Managed provider compatibility" tabindex="0"><table aria-label="Provider health and API compatibility"><thead><tr><th scope="col">Provider</th><th scope="col">Configured API</th><th scope="col">Service / connection</th><th scope="col">Review</th></tr></thead><tbody>{providerCompatibility.providers.map(provider => <tr><th scope="row"><a href={provider.url} target="_blank" rel="noopener noreferrer">{provider.name}</a></th><td>{provider.apiVersion}</td><td><span class:list={['badge', provider.serviceState === 'operational' ? 'good' : provider.serviceState === 'disrupted' ? 'attention' : 'neutral']}>{provider.serviceState}</span><span class="secondary toolchain-peer">Connection {provider.connectionState}</span></td><td>{provider.lifecycle && <span class="secondary toolchain-peer">API lifecycle: {provider.lifecycle.state}{provider.lifecycle.reviewOn && ` · Review ${provider.lifecycle.reviewOn}`}{provider.lifecycle.retireOn && ` · Retire ${provider.lifecycle.retireOn}`}</span>}{provider.detail}</td></tr>)}</tbody></table></div></> : <p class="secondary">{verifiedOwnerId ? 'Provider evidence is temporarily unavailable.' : 'Provider connection checks require the verified DALAYON owner in the main editor.'}</p>}
+              </div>
+            </details>
+          </section>
+        </section>
+
+        <section class="card" data-typescript-migration-state={typescriptState} data-typescript-prepare-allowed={String(typescriptPrepareAllowed)} data-typescript-auto-state={automaticTypeScriptState} data-typescript-auto-approval={String(automaticTypeScriptReady)} aria-labelledby="typescript-migration-title">
+          <div class="section-heading">
+            <h2 id="typescript-migration-title">TypeScript 7 migration readiness</h2>
+            <div class="staging-check"><span class:list={['badge', typescriptState === 'installed' ? 'good' : typescriptState === 'unknown' ? 'neutral' : 'attention']}>{typescriptLabels[typescriptState]}</span>{typescriptState === 'waiting' && typescriptMigration?.reviewAvailable && <span class="badge attention">New evidence to review</span>}</div>
+          </div>
+          <p class="description">{typescriptMigration?.guidance ?? 'TypeScript compatibility evidence could not be verified. Refresh to check Astro, Netlify and their dependency chain before preparing a migration.'}</p>
+          <dl class="batch-summary typescript-summary">
+            <div><dt>Installed TypeScript</dt><dd class="version">{typescriptMigration?.installed ?? build.compiler?.typescript ?? '—'}</dd></div>
+            <div><dt>Requested TypeScript</dt><dd class="version">{typescriptMigration?.target ?? '—'}</dd></div>
+            <div><dt>Latest stable TypeScript</dt><dd class="version">{typescriptMigration?.latestTypeScript ?? '—'}</dd></div>
+          </dl>
+          <div class="v4-panel" aria-labelledby="typescript-auto-title">
+            <div class="section-heading">
+              <h3 id="typescript-auto-title">Automatic migration</h3>
+              <span class:list={['badge', ['ready', 'staged', 'installed'].includes(automaticTypeScriptState) ? 'good' : automaticTypeScriptState === 'failed' ? 'bad' : 'attention']}>{automaticTypeScriptLabels[automaticTypeScriptState]}</span>
+            </div>
+            <p>The scheduled checks prepare an isolated candidate when compatible updates become available, run the full website and TinaCMS test suite, and create a GitHub review notification for the DALAYON owner when the exact candidate passes.</p>
+            <p>{automaticTypeScript?.reason ?? 'Refresh System Updates to verify the automatic migration status.'}</p>
+            <div class="link-buttons">
+              <a href={automaticTypeScript?.automationUrl ?? github + '/actions/workflows/auto-typescript-7.yml'} class="text-link" target="_blank" rel="noopener noreferrer">View automatic migration checks</a>
+              {automaticTypeScript?.compareUrl && <a href={automaticTypeScript.compareUrl} class="text-link" target="_blank" rel="noopener noreferrer">Review candidate changes</a>}
+              {automaticTypeScript?.qa?.url && <a href={automaticTypeScript.qa.url} class="text-link" target="_blank" rel="noopener noreferrer">View migration tests</a>}
+            </div>
+            {automaticTypeScriptState === 'ready' && automaticTypeScript?.sha && automaticTypeScript.version && <div class="stage-candidate">
+              <h3>Review and approve for private staging</h3>
+              <p>Open the trusted staging workflow on main. Select <code>candidate_type</code> <strong>typescript-7-auto</strong>. Leave <code>pull_request_number</code> blank, enter <code>expected_typescript_version</code> <strong>{automaticTypeScript.version}</strong> and copy the commit below into <code>expected_head_sha</code>. Select <code>reviewed_migration</code> after reviewing the changes and tests.</p>
+              <label for="automatic-typescript-sha">Exact candidate commit SHA</label>
+              <input id="automatic-typescript-sha" readonly value={automaticTypeScript.sha} spellcheck="false" />
+              <div class="link-buttons">
+                <button class="button" type="button" data-copy-input="automatic-typescript-sha">Copy candidate SHA</button>
+                <span class="secondary" data-copy-status role="status"></span>
+              </div>
+            </div>}
+            <div class="link-buttons">
+              {automaticTypeScriptReady ? directActions ? <button class="button primary" type="button" data-update-action="stage-compiler" data-candidate-sha={automaticTypeScript?.sha} data-candidate-version={automaticTypeScript?.version}>Approve migration for private staging</button> : <a class="button" href={stageWorkflow} target="_blank" rel="noopener noreferrer">Approve migration for private staging</a> : <button class="button" disabled type="button">Approve migration for private staging</button>}
+              {automaticTypeScriptState === 'staged' && <a class="text-link" href="#staging-title">Review private staging</a>}
+            </div>
+            <p class="secondary">Owner approval is required for private staging. Release approval is a separate step.</p>
+          </div>
+          {typescriptMigration?.incomplete && <p class="secondary">Some registry or upstream issue results could not be verified. Refresh before relying on the migration assessment.</p>}
+          {typescriptMigration?.blockers.length ? <div class="v4-panel typescript-blockers">
+            <h3>Compatibility blockers</h3>
+            <ul>{typescriptMigration.blockers.map(blocker => <li>{blocker}</li>)}</ul>
+          </div> : null}
+          {typescriptMigration?.candidateRoute === 'mapper' && typescriptMigration.checkerRouteBlockers.length ? <div class="v4-panel typescript-blockers">
+            <h3>Astro checker route</h3>
+            <p class="secondary">The official content mapper is a possible alternative. The existing checker and language-service dependencies still have the following constraints.</p>
+            <ul>{typescriptMigration.checkerRouteBlockers.map(blocker => <li>{blocker}</li>)}</ul>
+          </div> : null}
+          <details class="update-details" data-update-details="typescript-evidence">
+            <summary>View dependencies, upstream issues and migration checks</summary>
+            <div class="disclosure-body">
+              <div class="v4-panel">
+                <h3>Monitored dependencies</h3>
+                <p class="secondary">Installed versions and official latest stable releases are checked across the toolchain. Declared peer ranges and upstream issue status guide the review. Successful compatibility tests are required for staging.</p>
+                {typescriptMigration?.packages.length ? <div class="table-region" role="region" aria-label="TypeScript toolchain versions" tabindex="0">
+                  <table class="typescript-table" aria-label="Monitored TypeScript dependencies">
+                    <thead><tr><th scope="col">Package</th><th scope="col">Installed</th><th scope="col">Latest stable</th><th scope="col">Latest TypeScript peer range</th></tr></thead>
+                    {typescriptGroups.map(group => {
+                      const packages = typescriptMigration.packages.filter(pkg => pkg.group === group);
+                      return packages.length ? <tbody>
+                        <tr class="toolchain-group"><th scope="rowgroup" colspan="4">{group}</th></tr>
+                        {packages.map(pkg => {
+                          const latest = pkg.latest && stableVersion(pkg.latest);
+                          const newer = latest && pkg.installed.some(version => stableVersion(version) && compareStableVersions(latest, version) > 0);
+                          return <tr>
+                            <th scope="row">{pkg.name}</th>
+                            <td class="version">{pkg.installed.length ? pkg.installed.join(', ') : '—'}</td>
+                            <td class="version">{latest ? pkg.releaseUrl ? <a href={pkg.releaseUrl} target="_blank" rel="noopener noreferrer">{latest}</a> : latest : '—'}{newer && <small class="secondary toolchain-peer">Newer release</small>}</td>
+                            <td><span class:list={['badge', pkg.peerSupport === 'excludes' ? 'attention' : 'neutral']}>{typescriptPeerLabels[pkg.peerSupport]}</span>{pkg.peer && <small class="secondary toolchain-peer">{pkg.peer}</small>}</td>
+                          </tr>;
+                        })}
+                      </tbody> : null;
+                    })}
+                  </table>
+                </div> : <p>Dependency results are unavailable. Refresh the status to check the toolchain.</p>}
+                {typescriptMigration?.checkedAt && <p class="secondary">Toolchain checked {formatted(typescriptMigration.checkedAt)} (PH)</p>}
+                <div class="link-buttons"><a class="text-link" href={`${systemUpdatesEditorRoute}?refresh=1#typescript-migration-title`}>Refresh compatibility evidence</a><a class="text-link" href={typescriptMonitorWorkflow} target="_blank" rel="noopener noreferrer">View scheduled TypeScript checks</a></div>
+              </div>
+              <div class="v4-grid">
+                <div class="v4-panel">
+                  <h3>Upstream compatibility tracking</h3>
+                  {typescriptMigration?.upstream.length ? <ul class="v4-packages">
+                    {typescriptMigration.upstream.map(issue => <li>
+                      <a href={issue.url} target="_blank" rel="noopener noreferrer">{issue.label}</a>
+                      <span class:list={['badge', issue.state === 'open' ? 'attention' : 'neutral']}>{typescriptIssueLabels[issue.state]}</span>
+                    </li>)}
+                  </ul> : <p>Upstream issue status is unavailable.</p>}
+                  <p class="secondary">A changed release or issue status can trigger a fresh migration review.</p>
+                </div>
+                <div class="v4-panel">
+                  <h3>Manual migration preparation</h3>
+                  {typescriptPrepareAllowed ? <p>Run the trusted preparation workflow on main, set <code>expected_typescript_version</code> to <strong>{typescriptMigration?.target}</strong> and select <code>confirm_preparation</code>. It creates a <code>cms-migration/typescript-7-*</code> review branch from the existing working revision. The developer reviews the dependency declarations, lockfile and permitted TypeScript configuration changes in that branch.</p> : <p>{typescriptState === 'installed' ? 'The current build uses TypeScript 7. Review future updates through the usual update requests.' : typescriptMigration?.prepareAllowed ? 'The verified owner can prepare a review branch from main.' : 'Preparation becomes available when the monitored evidence supports a fresh compatibility review.'}</p>}
+                  <div class="link-buttons">
+                    {typescriptPrepareAllowed ? <a class="button" href={prepareTypeScriptWorkflow} target="_blank" rel="noopener noreferrer">Prepare TypeScript 7 migration</a> : <button type="button" class="button" disabled>Prepare TypeScript 7 migration</button>}
+                  </div>
+                  <p class="secondary">Preparation creates a review-only branch for coordinated dependency changes and testing. Staging requires explicit approval.</p>
+                </div>
+              </div>
+              <div class="v4-panel v4-checklist">
+                <h3>TypeScript migration verification</h3>
+                <ol>
+                  <li><strong>Review the exact candidate.</strong> Review the exact automatic candidate and its test results. The manual preparation route remains available for developer review when changes are needed.</li>
+                  <li><strong>Website, TinaCMS and integrations.</strong> Verify normal locked installation, full build and diagnostics, schema lock, visual editing, draft previews, policies, privacy and every integration. Resolve failures before staging.</li>
+                  <li><strong>Private staging.</strong> Approve the exact passing migration through the trusted staging workflow using its version and tested commit SHA. Include a PR number only for the manual route. Check the staged website and signed-in editor.</li>
+                  <li><strong>Release and recovery.</strong> Record the preceding working commit and deployment. Review the verified Ready stage through the separate release approval workflow.</li>
+                </ol>
+                <div class="link-buttons">
+                  {manageBatch && <a class="text-link" href={stageWorkflow} target="_blank" rel="noopener noreferrer">View trusted staging workflow</a>}
+                  <a class="text-link" href="#release-title">Review release and recovery</a>
+                </div>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <section class="card" data-v4-release-state={v4State} aria-labelledby="v4-title">
+          <div class="section-heading">
+            <h2 id="v4-title">TinaCMS v4 readiness</h2>
+            <span class:list={['badge', v4State === 'installed' ? 'good' : v4State === 'available' || v4State === 'prerelease' ? 'attention' : 'neutral']}>{v4Labels[v4State]}</span>
+          </div>
+          <p class="description">{v4Guidance[v4State]}</p>
+          <p class="description">The announced TinaCMS v4 design includes a plugin-based editor and changes to its APIs and schema setup. Review the official migration tooling and DALAYON's custom features with each major migration.</p>
+          <div class="v4-grid">
+            <div class="v4-panel">
+              <h3>Release monitoring</h3>
+              <p class="secondary">The stable registry tags for both core package names are checked.</p>
+              {status?.v4.packages.length ? <ul class="v4-packages">
+                {status.v4.packages.map(pkg => <li>
+                  <div>
+                    <strong>{pkg.name}</strong>
+                    {pkg.latest && <p class="secondary version">{pkg.releaseUrl ? <a href={pkg.releaseUrl} target="_blank" rel="noopener noreferrer">{pkg.latest}</a> : pkg.latest}</p>}
+                  </div>
+                  <span class:list={['badge', pkg.state === 'available' ? 'attention' : 'neutral']}>{v4PackageLabels[pkg.state]}</span>
+                </li>)}
+              </ul> : <p>No registry results are available yet.</p>}
+              <div class="link-buttons">
+                <a class="text-link" href={systemUpdateV4Monitor} target="_blank" rel="noopener noreferrer">View scheduled release checks</a>
+                <a class="text-link" href={systemUpdateV4Progress} target="_blank" rel="noopener noreferrer">Official v4 progress</a>
+                <a class="text-link" href="https://github.com/tinacms/tinacms/issues/6933" target="_blank" rel="noopener noreferrer">Migration tooling progress</a>
+              </div>
+            </div>
+            <div class="v4-panel">
+              <h3>Prepare migration</h3>
+              {status?.v4.state === 'available' ? <>
+                <p>Open the preparation workflow from main and enter one of the verified core package and version combinations below. The workflow prepares a separate <code>cms-migration/v4-*</code> branch for the developer's migration and review.</p>
+                <ul class="v4-releases">{status.v4.releases.map(release => <li><a href={release.url} target="_blank" rel="noopener noreferrer">{release.name} {release.version}</a></li>)}</ul>
+                  <div class="link-buttons">{manageBatch ? <a class="button" href={prepareV4Workflow} target="_blank" rel="noopener noreferrer">Prepare TinaCMS v4 migration</a> : <button type="button" class="button" disabled>Prepare TinaCMS v4 migration</button>}</div>
+              </> : <>
+                <p>{v4State === 'installed' ? 'Use the migration candidate review and exact staging test results for this build.' : 'Migration preparation becomes available when a stable v4 release is verified.'}</p>
+                {v4State !== 'installed' && <button class="button" type="button" disabled>Prepare TinaCMS v4 migration</button>}
+              </>}
+              <p class="secondary">Migration changes stay on a review branch. The trusted workflow stages only an explicitly reviewed candidate with matching successful QA.</p>
+            </div>
+          </div>
+          <details class="update-details" data-update-details="v4-checks">
+            <summary>View required major upgrade checks</summary>
+            <div class="disclosure-body">
+              <div class="v4-panel v4-checklist">
+                <h3>Required checks before a major upgrade</h3>
+                <ol>
+                  <li><strong>Release and content baseline.</strong> Confirm the official stable version, current main, dependency lock and existing drafts. Keep the preceding working commit and deployment available for recovery.</li>
+                  <li><strong>Editor and schema.</strong> Review supported migration tooling, configuration, schema, generated types, content fields, sign-in and editing, preserving existing content.</li>
+                  <li><strong>Website and integrations.</strong> Run the full automated compatibility suite for website routes, responsive layout, forms, bookings, SEO and privacy safeguards.</li>
+                  <li><strong>DALAYON custom features.</strong> Verify the signed-in editor, System Updates, Policies, Privacy &amp; retention and every existing app and administrative workflow.</li>
+                  <li><strong>Private staging and recovery.</strong> Validate isolated staging, separate test data, exact candidate revision and matching deploy, then record owner release approval and a known working rollback target.</li>
+                </ol>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <section class="card" aria-labelledby="security-title">
+          <div class="section-heading">
+            <h2 id="security-title">Security advisory</h2>
+            <span class:list={['badge', security?.state === 'blocked' ? 'bad' : security?.state === 'passed' ? 'good' : 'neutral']}>{security?.state === 'passed' ? 'Audit checks passed' : security?.state === 'blocked' ? 'Blocking findings' : 'Audit unverified'}</span>
+          </div>
+          {security?.sha && <div class="staging-check"><span class="secondary">Audit for {status?.currentMain === security.sha ? 'current main' : 'this build'} · <a href={`${github}/commit/${security.sha}`} target="_blank" rel="noopener noreferrer">{security.sha.slice(0, 7)}</a>{security.checkedAt && ` · ${formatted(security.checkedAt)} (PH)`}</span>{security.url && <a href={security.url} target="_blank" rel="noopener noreferrer">View exact audit run</a>}</div>}
+          {security?.state !== 'unverified' && security && <dl class="batch-summary security-summary"><div><dt>Production findings</dt><dd>{security.production ?? '—'}</dd></div><div><dt>Accepted findings</dt><dd>{security.accepted ?? '—'}</dd></div><div><dt>Blocking findings</dt><dd>{security.blocking ?? '—'}</dd></div></dl>}
+          {security?.findings?.length ? <details class="update-details" data-update-details="security-findings" data-reveal-on-anchor open={security.state === 'blocked'}><summary>View package security findings</summary><div class="disclosure-body"><ul class="test-steps" aria-label="Security findings">{security.findings.map(finding => <li><span><strong>{finding.name}</strong> · {finding.severity}</span><span class:list={['badge', finding.category === 'blocking' || finding.category === 'production' ? 'bad' : finding.category === 'accepted' ? 'attention' : 'neutral']}>{finding.category}</span></li>)}</ul></div></details> : null}
+          {(security?.state === 'unverified' || !security) && <p class="description">{security?.reason ?? `The audit for ${status?.currentMain ? 'current main' : 'this build'} could not be verified.`} Use the QA audit reports to check its findings.</p>}
+          <p><strong>GHSA-mrhx-c7xc-m3w5</strong> · Zod availability vulnerability · High severity</p>
+          <p class="description">The earlier audit reported eight related package findings from this advisory. {status?.affectedZodVersions.length ? <>This build still locks affected Zod versions ({status.affectedZodVersions.join(', ')}). </> : ''}{security?.exception === 'resolved' ? 'The exact audit recorded the accepted finding as resolved.' : 'Confirm a compatible upstream fix and a passing audit before closing the exception. New security findings require separate review.'}</p>
+          {security?.reviewDueAt && <p class:list={['secondary', security.reviewOverdue && 'request-notice']}>Temporary exception owner review due {formatted(security.reviewDueAt)} (PH){security.reviewOverdue ? ' · Review overdue' : ' · Review checkpoint recorded'}. The existing scoped risk acceptance requires reassessment at this checkpoint.</p>}
+          <div class="link-buttons"><a class="text-link" href={systemUpdateAdvisory} target="_blank" rel="noopener noreferrer">View security advisory</a><a class="text-link" href={`${github}/actions/workflows/system-updates.yml`} target="_blank" rel="noopener noreferrer">View QA audit reports</a><a class="text-link" href={`${github}/settings/security_analysis`} target="_blank" rel="noopener noreferrer">GitHub security settings</a></div>
+        </section>
+
+        <section class="card" aria-labelledby="packages-title">
+          <div class="section-heading"><h2 id="packages-title">TinaCMS package versions</h2><a class="text-link" href="https://github.com/tinacms/tinacms/releases" target="_blank" rel="noopener noreferrer">TinaCMS release notes</a></div>
+          <details class="update-details" data-update-details="tina-packages" data-reveal-on-anchor>
+            <summary>View installed and available TinaCMS packages</summary>
+            <div class="disclosure-body">
+              {status ? <div class="table-region" role="region" aria-label="Installed and available package versions" tabindex="0">
+                <table>
+                  <thead><tr><th scope="col">Package</th><th scope="col">Installed</th><th scope="col">Latest stable</th><th scope="col">Status</th></tr></thead>
+                  <tbody>{status.packages.map(pkg => (
+                    <tr>
+                      <th scope="row">{pkg.name}<span class="secondary">{pkg.kind} dependency</span></th>
+                      <td class="version">{pkg.installed.join(', ') || 'Unavailable'}</td>
+                      <td class="version">{pkg.releaseUrl ? <a href={pkg.releaseUrl} target="_blank" rel="noopener noreferrer">{pkg.latest}</a> : 'Unavailable'}</td>
+                      <td><span class:list={['badge', pkg.state === 'current' ? 'good' : pkg.state === 'available' ? 'attention' : 'neutral']}>{packageLabels[pkg.state]}</span></td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div> : <p role="alert">Package release information is temporarily unavailable.</p>}
+            </div>
+          </details>
+        </section>
+
+        <section class="card" aria-labelledby="history-title">
+          <div class="section-heading"><h2 id="history-title">Recent update history</h2><a class="text-link" href={`${github}/actions/workflows/system-updates.yml`} target="_blank" rel="noopener noreferrer">All QA runs</a></div>
+          <details class="update-details" data-update-details="workflow-history" data-reveal-on-anchor>
+            <summary>View workflow runs and completed requests</summary>
+            <div class="disclosure-body">
+              {status?.activity?.length ? <ul class="test-steps" aria-label="Workflow history">{status.activity.map(event => <li><div><strong>{event.url ? <a href={event.url} target="_blank" rel="noopener noreferrer">{event.label}</a> : event.label}</strong><p class="secondary">{formatted(event.at)} (PH){event.actor && ` · ${event.actor}`}{event.sha && <> · <a href={`${github}/commit/${event.sha}`} target="_blank" rel="noopener noreferrer">{event.sha.slice(0, 7)}</a></>}</p></div><span class:list={['badge', event.state === 'success' ? 'good' : ['failure', 'cancelled', 'timed_out'].includes(event.state) ? 'bad' : 'neutral']}>{event.state.replaceAll('_', ' ')}</span></li>)}</ul> : null}
+              {monitor?.history?.length ? <details class="owner-setup"><summary>Recent automatic scans</summary><ul class="request-list">{monitor.history.map(entry => <li><div><strong>{formatted(entry.checkedAt)} (PH)</strong><p class="secondary">{entry.availablePackages} available packages · {entry.openRequests} requests · {entry.urgentSecurity} security findings{entry.incomplete && ' · Partial results'}</p></div><span class="badge neutral">{entry.notification.replaceAll('-', ' ')}</span></li>)}</ul></details> : null}
+              <h3>Completed update requests</h3>
+              {status?.githubHistoryState !== 'available' ? <p>Update history is currently unavailable.</p> : status.history.length ? <ul class="request-list">{status.history.map(request => <li><div><a class="request-title" href={request.url} target="_blank" rel="noopener noreferrer">{request.title}</a><p class="secondary">#{request.number} · {formatted(request.updatedAt)}{request.candidateType === 'tinacms-v4' && ' · TinaCMS v4 migration'}{request.candidateType === 'typescript-7' && ' · TypeScript 7 migration'}</p></div><span class:list={['badge', request.state === 'merged' || request.state === 'applied' ? 'good' : 'neutral']}>{historyLabels[request.state]}</span></li>)}</ul> : <p>No completed dependency or migration requests in the recent GitHub results.</p>}
+            </div>
+          </details>
+        </section>
+
         {verifiedOwnerId && <section class="card" aria-labelledby="owner-setup-title">
           <h2 id="owner-setup-title">Owner account setup</h2>
           <details class="owner-setup">
@@ -685,6 +739,42 @@ const qaGuidance = {
 </html>
 
 <script>
+  const sectionLinks = [...document.querySelectorAll<HTMLAnchorElement>('.section-nav a')];
+  function revealSection(hash: string) {
+    const target = document.getElementById(hash.slice(1));
+    if (!target) return;
+    for (let disclosure = target.closest('details'); disclosure; disclosure = disclosure.parentElement?.closest('details') ?? null) {
+      disclosure.open = true;
+    }
+    target.closest('section')?.querySelectorAll<HTMLDetailsElement>(':scope > details[data-reveal-on-anchor]').forEach(disclosure => {
+      disclosure.open = true;
+    });
+    return target;
+  }
+  function updateSectionNavigation() {
+    const target = location.hash ? revealSection(location.hash) : undefined;
+    const groupedSection = target?.closest('[aria-labelledby="v4-title"]') ? '#typescript-migration-title' :
+      target?.closest('[aria-labelledby="packages-title"]') ? '#technology-stack-title' :
+      target?.closest('[aria-labelledby="owner-update-flow"]') ? '#release-title' :
+      target?.closest('[aria-labelledby="owner-setup-title"]') ? '#history-title' : undefined;
+    const sectionLink = sectionLinks.find(link => link.hash === location.hash) ??
+      sectionLinks.find(link => link.hash === groupedSection) ??
+      (target && sectionLinks.find(link => document.getElementById(link.hash.slice(1))?.closest('section')?.contains(target))) ??
+      sectionLinks[0];
+    for (const link of sectionLinks) {
+      if (link === sectionLink) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+    if (target) requestAnimationFrame(() => target.scrollIntoView({ block: 'start' }));
+  }
+  // Open hidden evidence before native anchor navigation, including links from
+  // the attention list and direct links restored after a refresh.
+  document.querySelectorAll<HTMLAnchorElement>('a[href^="#"]').forEach(link => {
+    link.addEventListener('click', () => revealSection(link.hash));
+  });
+  window.addEventListener('hashchange', updateSectionNavigation);
+  updateSectionNavigation();
+
   const attention = document.querySelector<HTMLElement>('[data-system-update-attention]');
   if (attention && parent !== window) {
     const count = attention.dataset.attentionCount;
@@ -746,7 +836,7 @@ const qaGuidance = {
     for (const control of actionButtons) control.disabled = true;
     feedback.hidden = false;
     feedback.textContent = action === 'prepare' ? 'Starting combined update checks…' : 'Submitting the exact update review…';
-    if (action !== 'prepare') feedback.scrollIntoView({ block: 'nearest' });
+    feedback.scrollIntoView({ block: 'nearest' });
     feedback.classList.remove('warning-card');
     try {
       const response = await fetch('/_cms/system-updates/action', {
@@ -805,43 +895,51 @@ const qaGuidance = {
 </script>
 
 <style>
-  :global(html) { background: #f8f9fc; color: #16243b; color-scheme: light; font: 14px/1.55 system-ui, sans-serif; }
+  :global(html) { background: #f5f7fa; color: #16243b; color-scheme: light; font: 14px/1.5 system-ui, sans-serif; }
   :global(body) { margin: 0; }
-  main { display: grid; gap: 16px; max-width: 1160px; margin-inline: auto; padding: clamp(18px, 4vw, 44px); }
+  main { display: grid; gap: 14px; max-width: 1160px; margin-inline: auto; padding: clamp(16px, 3vw, 34px); }
   h1, h2, h3, p { margin: 0; }
-  h1 { font-size: clamp(1.85rem, 5vw, 2.5rem); line-height: 1.15; letter-spacing: -.025em; }
-  h2 { font-size: 1.08rem; line-height: 1.35; }
+  h1 { font-size: clamp(1.7rem, 4vw, 2rem); line-height: 1.18; letter-spacing: -.025em; }
+  h2 { font-size: 1.08rem; line-height: 1.35; font-weight: 700; }
   a { color: #244f8f; text-underline-offset: 2px; }
   .app-header, .section-heading, .build-context { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 20px; }
-  .app-header p { color: #43516a; margin-top: 7px; }
+  .app-header { align-items: center; }
+  .app-header p { color: #43516a; margin-top: 5px; }
   .button { display: inline-flex; align-items: center; min-height: 40px; max-width: 100%; padding: 6px 12px; box-sizing: border-box; border: 1px solid #77869d; border-radius: 7px; background: white; color: #244f8f; font: inherit; font-weight: 650; text-decoration: none; overflow-wrap: anywhere; cursor: pointer; }
   .button:not(:disabled):hover { background: #eef4fc; }
   .button.primary { background: #244f8f; border-color: #244f8f; color: white; }
   .button.primary:not(:disabled):hover { background: #193e72; }
   .button:disabled, .button.primary:disabled { color: #43516a; background: #eef2f7; border-color: #7b8ba3; opacity: 1; cursor: not-allowed; }
   :is(a, button, summary, input, .table-region):focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
-  .build-context { align-items: center; padding: 10px 14px; background: #edf2fa; border-radius: 8px; font-size: .85rem; color: #43516a; }
-  .overview-grid, .workflow-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .build-context { align-items: center; padding: 8px 12px; background: #edf2fa; border-radius: 7px; font-size: .82rem; color: #43516a; gap: 4px 14px; }
+  .build-context span { min-width: 0; overflow-wrap: anywhere; }
+  .overview-grid, .workflow-grid, .action-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
   .workflow-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
-  .card { min-width: 0; display: grid; align-content: start; gap: 12px; padding: 18px; background: #fff; border: 1px solid #d9dfe9; border-radius: 12px; }
+  .action-grid { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
+  .card { min-width: 0; display: grid; align-content: start; gap: 11px; padding: 16px; background: #fff; border: 1px solid #d6dfe9; border-radius: 10px; }
   .warning-card { background: #fffbf0; border-color: #d7b875; }
+  .section-nav { display: flex; flex-wrap: wrap; gap: 3px; padding: 5px; min-width: 0; background: #fff; border: 1px solid #d6dfe9; border-radius: 9px; }
+  .section-nav a { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 11px; box-sizing: border-box; border: 1px solid transparent; border-radius: 6px; color: #43516a; font-size: .87rem; font-weight: 650; text-decoration: none; white-space: nowrap; }
+  .section-nav a:hover, .section-nav a[aria-current='location'] { color: #153f76; background: #e7effb; }
+  .section-nav a[aria-current='location'] { border-color: #c6d9f1; }
   .attention-list, .test-steps { list-style: none; margin: 0; padding: 0; }
   .attention-list li + li, .test-steps li + li { border-top: 1px solid #e4e9f1; }
   .attention-list a, .test-steps li { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 7px 12px; padding: 9px 0; overflow-wrap: anywhere; }
-  .attention-list a { text-decoration: none; }
+  .attention-list a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; border-radius: 4px; text-decoration: none; }
   .attention-list a:hover strong { text-decoration: underline; }
   .attention-list small { display: block; margin-top: 3px; color: #43516a; font-size: .82rem; }
-  .action-feedback { background: #edf2fa; padding: 10px 12px; border: 1px solid #d9dfe9; border-radius: 7px; }
+  .action-feedback { background: #edf2fa; padding: 10px 12px; border: 1px solid #d9dfe9; border-radius: 7px; scroll-margin-top: 16px; }
   .action-feedback.warning-card { background: #fffbf0; border-color: #d7b875; }
   .action-feedback[hidden] { display: none; }
-  :is(h2, li[id]) { scroll-margin-top: 14px; }
+  :is(h2, h3[id], section[id], li[id], details[id]) { scroll-margin-top: 16px; }
   .next-action { grid-template-columns: minmax(0, 1fr) auto; align-items: center; background: #eef3fa; border-color: #d3e0f1; }
-  .next-action p { margin-top: 6px; }
-  .metric { gap: 6px; }
+  .next-action p { margin-top: 4px; }
+  .metric { gap: 4px; padding: 13px 16px; }
   .metric h2 { color: #43516a; font-size: .9rem; font-weight: 650; }
   .metric p:last-child, .secondary, .description { color: #52627a; }
-  .metric-value { font-size: 1.8rem; font-weight: 700; letter-spacing: -.025em; line-height: 1.22; overflow-wrap: anywhere; }
-  .metric-value.smaller { font-size: 1.28rem; }
+  .metric p:last-child { font-size: .83rem; }
+  .metric-value { font-size: 1.65rem; font-weight: 700; letter-spacing: -.025em; line-height: 1.22; overflow-wrap: anywhere; }
+  .metric-value.smaller { font-size: 1.2rem; }
   .badge { display: inline-flex; align-items: center; width: fit-content; max-width: 100%; align-self: start; padding: 3px 9px; border: 1px solid transparent; border-radius: 999px; font-size: .78rem; line-height: 1.4; font-weight: 650; overflow-wrap: anywhere; }
   .badge.good { color: #195e45; background: #e4f6ed; border-color: #c9ead9; }
   .badge.attention { color: #835200; background: #fff3d9; border-color: #f2deb0; }
@@ -849,6 +947,14 @@ const qaGuidance = {
   .badge.neutral { color: #43516a; background: #eef2f7; border-color: #d9e0e9; }
   .text-link { width: fit-content; font-weight: 600; }
   .description { max-width: 90ch; }
+  .update-details { min-width: 0; border: 1px solid #d6dfe9; border-radius: 8px; background: #fbfcfe; }
+  .update-details > summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 40px; padding: 8px 12px; box-sizing: border-box; color: #244f8f; font-weight: 650; cursor: pointer; list-style: none; }
+  .update-details > summary::-webkit-details-marker { display: none; }
+  .update-details > summary::after { content: ''; flex: 0 0 7px; width: 7px; height: 7px; margin-right: 3px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); }
+  .update-details[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
+  .update-details > summary:hover { background: #edf3fb; border-radius: 7px; }
+  .disclosure-body { min-width: 0; padding: 12px; border-top: 1px solid #d6dfe9; display: grid; gap: 12px; }
+  .disclosure-body > .batch-report { border: 0; padding: 0; }
   .v4-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .batch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .batch-report, .batch-approval { display: grid; gap: 10px; min-width: 0; padding: 14px; border: 1px solid #d9dfe9; border-radius: 8px; overflow-wrap: anywhere; }
@@ -918,6 +1024,25 @@ const qaGuidance = {
   .owner-setup label { display: block; font-size: .85rem; font-weight: 600; }
   .owner-setup input { box-sizing: border-box; width: 100%; max-width: 420px; margin-block: 4px 10px; padding: 8px; border: 1px solid #77869d; border-radius: 6px; background: white; color: #16243b; font: inherit; }
   .workflow-grid .button { justify-self: start; }
+  @media (min-width: 1000px) {
+    .section-nav { position: sticky; top: 0; z-index: 3; box-shadow: 0 2px 8px rgb(22 36 59 / 7%); }
+    :is(h2, h3[id], section[id], li[id], details[id], .action-feedback) { scroll-margin-top: 65px; }
+  }
+  @media (max-width: 950px) { .action-grid { grid-template-columns: 1fr; } }
   @media (max-width: 800px) { .workflow-grid, .v4-grid { grid-template-columns: 1fr; } }
-  @media (max-width: 600px) { .overview-grid, .next-action { grid-template-columns: 1fr; gap: 10px; } .card { padding: 14px; } .app-header .button, .next-action .button { width: 100%; justify-content: center; } }
+  @media (max-width: 600px) {
+    .overview-grid, .next-action { grid-template-columns: 1fr; gap: 8px; }
+    .metric { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
+    .metric p:last-child { grid-column: 1 / -1; }
+    .metric-value { font-size: 1.35rem; text-align: end; }
+    .metric-value.smaller { font-size: 1.05rem; }
+    .card { padding: 13px; }
+    .section-nav a { min-height: 36px; padding-inline: 9px; }
+    .app-header .button, .next-action .button { width: 100%; justify-content: center; }
+  }
+  @media (max-width: 420px) {
+    .attention-list a { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+    .batch-summary { gap: 5px; }
+    .batch-summary div { min-width: 0; padding: 7px; overflow-wrap: anywhere; }
+  }
 </style>
