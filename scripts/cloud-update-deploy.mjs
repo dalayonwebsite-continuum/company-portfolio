@@ -14,6 +14,23 @@ function deployOrigin(id) {
   return `https://${id}--${project}.netlify.app`;
 }
 
+function agreesWithDeployment(value, expected) {
+  return value == null || value === '' || value === expected;
+}
+
+function hasBuildError(value) {
+  return typeof value === 'string' ? Boolean(value.trim()) : Boolean(value);
+}
+
+function contradictsPermalink(value, id) {
+  if (typeof value !== 'string' || !value) return false;
+  try {
+    const url = new URL(value);
+    const atomicId = /^([a-f0-9]{24})--[^.]+\.netlify\.app$/i.exec(url.hostname)?.[1];
+    return Boolean(atomicId && url.origin !== deployOrigin(id));
+  } catch { return true; }
+}
+
 // This verifier deliberately has no Netlify mutation path. Its API response
 // is evidence about an already-built private deploy, never a request to build,
 // unlock or publish a site. Do not send the credential to preview origins.
@@ -65,12 +82,22 @@ export async function verifyCloudDeployment({ api, sha, branch, netlifyToken, si
   candidates.sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
   const latest = candidates[0];
   requireEvidence(latest.state === 'ready', 'The latest exact Netlify build has not passed.');
+  requireEvidence(latest.id !== publishedDeployId && !hasBuildError(latest.error_message), 'The latest exact Netlify build is published or reports a build error.');
   const deploy = await readDeploy(latest.id, 'exact private deployment');
   const origin = deployOrigin(latest.id);
-  requireEvidence(deploy?.id === latest.id && deploy.site_id === siteId && deploy.branch === branch &&
-    deploy.commit_ref === sha && deploy.context === context && deploy.state === 'ready' &&
-    deploy.id !== publishedDeployId && deploy.deploy_ssl_url === origin && !deploy.error_message,
-  'The exact Ready unpublished Netlify deployment could not be verified.');
+  // The authenticated site deployment list binds all exact fields. Individual
+  // deployment responses can omit fields or return an alias for deploy_ssl_url.
+  // Require the same ID and Ready state, and reject any conflicting evidence.
+  requireEvidence(deploy?.id === latest.id && deploy.state === 'ready', 'Netlify exact deployment identity or Ready status changed.');
+  requireEvidence(agreesWithDeployment(deploy.site_id, siteId) && agreesWithDeployment(deploy.branch, branch) &&
+    agreesWithDeployment(deploy.commit_ref, sha) && agreesWithDeployment(deploy.context, context),
+    'Netlify exact deployment metadata contradicts the authenticated project history.');
+  requireEvidence(!hasBuildError(deploy.error_message), 'Netlify exact deployment reports a build error.');
+  requireEvidence(!contradictsPermalink(latest.deploy_ssl_url, latest.id) && !contradictsPermalink(deploy.deploy_ssl_url, latest.id),
+    'Netlify exact deployment permalink contradicts its authenticated identity.');
+
+  // Netlify defines its immutable permalink using deploy ID and site name.
+  // Never fetch a URL supplied by the provider response.
 
   // The access check uses no token, no cookies, and a fixed allowlist of
   // DALAYON origins. The QA builds must be private in either launch state.

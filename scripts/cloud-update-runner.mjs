@@ -563,10 +563,15 @@ async function main() {
       'The cloud pull-request credential must belong to the DALAYON repository owner.');
     await prApi.request('/pulls?state=open&per_page=1');
     await verifyMainRules(api);
-    const deploy = await verifyCloudDeployment({ api, sha: env.GITHUB_SHA, branch: 'main',
-      netlifyToken: env.DALAYON_CLOUD_UPDATE_NETLIFY_TOKEN, siteId: env.DALAYON_CLOUD_UPDATE_NETLIFY_SITE_ID,
-      liveVisibility: env.DALAYON_CLOUD_UPDATE_LIVE_VISIBILITY || 'private' });
-    console.log(`Read-only cloud verification passed for private deploy ${deploy.deployId}. Published deploy ${deploy.publishedDeployId} remains locked.`);
+    const deploymentOptions = { api, netlifyToken: env.DALAYON_CLOUD_UPDATE_NETLIFY_TOKEN,
+      siteId: env.DALAYON_CLOUD_UPDATE_NETLIFY_SITE_ID, liveVisibility: env.DALAYON_CLOUD_UPDATE_LIVE_VISIBILITY || 'private' };
+    const stageSha = await readRef(api, stageBranch);
+    const [deploy, stage] = await Promise.all([
+      verifyCloudDeployment({ ...deploymentOptions, sha: env.GITHUB_SHA, branch: 'main' }),
+      verifyCloudDeployment({ ...deploymentOptions, sha: stageSha, branch: stageBranch }),
+    ]);
+    requireCondition(deploy.publishedDeployId === stage.publishedDeployId, 'Published deployment changed during setup verification.');
+    console.log(`Read-only cloud verification passed for private main ${deploy.deployId} and staging ${stage.deployId}. Published deploy ${deploy.publishedDeployId} remains locked.`);
     return;
   }
   const result = await runCloudUpdates(api, { workflowSha: env.GITHUB_SHA, runId: Number(env.GITHUB_RUN_ID),
