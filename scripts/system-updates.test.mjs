@@ -8,7 +8,7 @@ const bundle = async entry => {
 };
 const { loadSystemUpdateStatus, loadSystemUpdateBatchStatus, resolvedDirectChanges, loadPlatformReviewStatus, verifyPreparedReleaseCandidates } = await bundle('src/editor/system-updates.ts');
 const { systemUpdateBuildFromLock, systemUpdatePackages, typescriptMigrationPackages } = await bundle('src/lib/system-updates.ts');
-const { evaluateTinaV4ReleaseStatus, checkTinaV4Release } = await bundle('src/lib/tinacms-v4.ts');
+const { evaluateTinaV4ReleaseStatus, checkTinaV4Release, readSystemUpdateJson } = await bundle('src/lib/tinacms-v4.ts');
 const { loadTypeScriptMigrationStatus, typescriptMigrationIssues, typeScriptPeerSupport } = await bundle('src/lib/typescript-migration.ts');
 
 const candidateSha = 'a'.repeat(40);
@@ -767,6 +767,102 @@ test('v4 monitor distinguishes missing releases, prereleases, outages and mismat
   });
   assert.equal(invalid.state, 'unknown');
   assert.deepEqual(invalid.releases, []);
+});
+
+test('large canonical npm packuments preserve exact release evidence and limit retained metadata', async () => {
+  const name = '@tinacms/graphql', version = '4.2.0', publication = '2026-12-29T06:10:18.000Z';
+  const endpoint = `https://registry.npmjs.org/${encodeURIComponent(name)}`;
+  const response = { name, 'dist-tags': { latest: version }, time: { '4.1.2': '2026-12-01T00:00:00Z', [version]: publication },
+    versions: { [version]: { readme: 'x'.repeat(10_430_000) } } };
+  const result = await readSystemUpdateJson(endpoint, async (url, options) => {
+    assert.equal(url, endpoint);
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.headers.Authorization, undefined);
+    return ok(response);
+  });
+  assert.deepEqual(result, { state: 'ok', data: { name, time: { [version]: publication }, 'dist-tags': { latest: version } } });
+
+  for (const url of [endpoint + '/latest', endpoint + '/4.2.0', endpoint + '?extra=true',
+    'https://registry.npmjs.org.evil/%40tinacms%2Fgraphql', 'https://registry.npmjs.org/@tinacms/graphql', 'https://api.github.com/repos/dalayon/example']) {
+    assert.deepEqual(await readSystemUpdateJson(url, async () => ok(response)), { state: 'unavailable' });
+  }
+  for (const invalid of [{ ...response, name: '@wrong/graphql' }, { ...response, time: null }, { ...response, time: { [version]: 'unknown' } },
+    { ...response, 'dist-tags': {} }]) {
+    assert.deepEqual(await readSystemUpdateJson(endpoint, async () => ok(invalid)), { state: 'unavailable' });
+  }
+  assert.deepEqual(await readSystemUpdateJson(endpoint, async () => absent()), { state: 'missing' });
+  assert.deepEqual(await readSystemUpdateJson(endpoint, async () => new Response('', { status: 503 })), { state: 'unavailable' });
+  assert.deepEqual(await readSystemUpdateJson(endpoint, async () => { throw new Error('Registry unavailable'); }), { state: 'unavailable' });
+  assert.deepEqual(await readSystemUpdateJson(endpoint, async () => new Response('{}', { headers: { 'Content-Length': String(33 * 1024 * 1024) } })), { state: 'unavailable' });
+  let chunks = 0, cancelled = false;
+  const chunk = new Uint8Array(1024 * 1024);
+  assert.deepEqual(await readSystemUpdateJson(endpoint, async () => new Response(new ReadableStream({
+    pull(controller) { if (++chunks <= 34) controller.enqueue(chunk); else controller.close(); },
+    cancel() { cancelled = true; },
+  }))), { state: 'unavailable' });
+  assert.equal(cancelled, true, 'The decoded stream must stop at the larger cap even without a Content-Length header.');
+});
+
+test('large npm packument reads have bounded concurrency', async () => {
+  let active = 0, peak = 0;
+  const results = await Promise.all(Array.from({ length: 12 }, (_, index) => {
+    const name = `fixture-${index}`;
+    return readSystemUpdateJson(`https://registry.npmjs.org/${name}`, async () => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      active--;
+      return ok({ name, 'dist-tags': { latest: '1.0.1' }, time: { '1.0.1': '2026-12-29T00:00:00Z' } });
+    });
+  }));
+  assert.ok(results.every(result => result.state === 'ok'));
+  assert.equal(peak, 4);
+});
+
+test('large npm metadata reaches dashboard Tina and full-stack cooldown controls', async () => {
+  const targets = [
+    { name: '@tinacms/mdx', from: '2.4.2', to: '2.4.3', size: 6_480_000 },
+    { name: '@tinacms/graphql', from: '4.1.2', to: '4.2.0', size: 10_430_000 },
+    { name: '@tinacms/schema-tools', from: '2.11.0', to: '2.11.1', size: 4_470_000 },
+    { name: 'astro', from: '7.5.3', to: '7.5.5', size: 9_740_000 },
+  ];
+  const released = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
+  const eligibleAt = new Date(Date.parse(released) + 3 * 24 * 60 * 60_000).toISOString();
+  const fallback = fakeFetch({ branch: false });
+  const fetcher = (mdxReleasedAt = released) => async raw => {
+    const url = new URL(raw);
+    if (url.host === 'registry.npmjs.org') {
+      const name = decodeURIComponent(url.pathname.slice(1).replace(/\/latest$/, ''));
+      const target = targets.find(item => item.name === name);
+      if (target) {
+        if (url.pathname.endsWith('/latest')) return ok({ name, version: target.to });
+        return ok({ name, 'dist-tags': { latest: target.to },
+          time: { [target.to]: name === targets[0].name ? mdxReleasedAt : released },
+          versions: { [target.to]: { readme: 'x'.repeat(target.size) } } });
+      }
+    }
+    return fallback(raw);
+  };
+  const build = { ...snapshot, commit: previousSha, versions: { ...snapshot.versions, ...Object.fromEntries(targets.map(target => [target.name, [target.from]])) },
+    technologyStack: { dependencies: [targets[0], targets[3]].map(target => ({ name: target.name, kind: 'Development', spec: `^${target.from}`, installed: target.from })), transitiveCount: 0, incomplete: false } };
+  const status = await loadSystemUpdateStatus(build, fetcher());
+  for (const target of targets.slice(0, 3)) {
+    const pkg = status.packages.find(pkg => pkg.name === target.name);
+    assert.equal(pkg.state, 'available');
+    assert.equal(pkg.cooldownState, 'waiting');
+    assert.equal(pkg.eligibleAt, eligibleAt);
+    assert.equal(pkg.maintenanceEligible, false);
+  }
+  for (const target of [targets[0], targets[3]]) {
+    const pkg = status.technologyStack.dependencies.find(pkg => pkg.name === target.name);
+    assert.equal(pkg.cooldownState, 'waiting');
+    assert.equal(pkg.eligibleAt, eligibleAt);
+  }
+  const pastCooldown = new Date(Date.now() - 4 * 24 * 60 * 60_000).toISOString();
+  const afterCooldown = await loadSystemUpdateStatus(build, fetcher(pastCooldown));
+  const mdx = afterCooldown.packages.find(pkg => pkg.name === targets[0].name);
+  assert.equal(mdx.cooldownState, 'eligible');
+  assert.equal(mdx.maintenanceEligible, true);
 });
 
 test('scheduled monitor checks only official latest endpoints and recognizes a stable v4 core in either namespace', async () => {

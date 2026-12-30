@@ -200,6 +200,11 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-30 — Official npm metadata cooldown evidence
+
+- Corrected the hosted cooldown rows for large npm packuments. The shared reader grants only canonical HTTPS npm package metadata URLs a 32 MiB decoded limit and 12-second deadline, limits four concurrent large reads, verifies the returned package identity and keeps only the exact latest release tag and publication timestamp. The original 2 MB and five-second limits remain on version-specific, GitHub and other reads. The dashboard retains its existing 14-second budget and unknown evidence remains ineligible.
+- Regression coverage reproduces all four oversized package responses, checks release eligibility before and after cooldown, rejects malformed, wrong-package, oversized, and unavailable metadata, and verifies bounded concurrency. The 63 focused dashboard, technology and monitor checks passed. Local Tina schema/admin generation preserved the tracked schema lock. Astro diagnostics passed 282 files with zero errors, warnings or hints. Compiled-source reads of all six actual official packages confirmed verified waiting states: Netlify adapter 8.3.1 and Node adapter 11.2.3 eligible 1 Jan 2027 at 6:15 AM PH, Tina MDX 2.4.3 and schema-tools 2.11.1 at 2:08–2:10 PM PH, GraphQL 4.2.0 at 2:10 PM PH (security hold remains), and Astro 7.5.5 on 2 Jan at 5:57 AM PH. Protected QA and hosted preview confirmation pending. No dependency versions or approval gates changed, and publication remains on hold.
+
 ### 2026-12-30 — Actionable dependency maintenance and exact retest
 
 - Added **Prepare All**, individual **Prepare update**, **Fix security issue** and **Retest** controls. Needs your attention links to the relevant review and available action. The dashboard displays verified release cooldowns and exact prepared versions, with shared working and result feedback.

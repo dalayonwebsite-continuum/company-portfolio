@@ -80,6 +80,8 @@ function releasePath(dependency: TechnologyDependency, change: Change | undefine
 export const npmVersionCooldownDays = 3;
 
 export function npmReleaseCooldown(latest: string, packument: unknown, checkedAt: string): Pick<TechnologyDependencyStatus, 'releasedAt' | 'eligibleAt' | 'cooldownState'> {
+  const tags = record(packument)['dist-tags'];
+  if (tags !== undefined && record(tags).latest !== latest) return { cooldownState: 'unknown' };
   const publication = record(record(packument).time)[latest];
   const released = typeof publication === 'string' ? Date.parse(publication) : NaN;
   const now = Date.parse(checkedAt);
@@ -96,7 +98,7 @@ async function dependencyStatus(dependency: TechnologyDependency, read: Reader, 
   let timing: Pick<TechnologyDependencyStatus, 'releasedAt' | 'eligibleAt' | 'cooldownState'> = { cooldownState: 'not-applicable' };
   if (result.state === 'available' && latest) {
     // Version-specific registry responses omit publication times. The bounded
-    // packument reader may reject very large metadata; display unknown timing.
+    // packument reader retains only release tags and publication evidence.
     const times = await read(`https://registry.npmjs.org/${encodeURIComponent(dependency.name)}`);
     const packument = times.state === 'ok' ? record(times.data) : {};
     timing = packument.name === dependency.name ? npmReleaseCooldown(latest, packument, checkedAt) : { cooldownState: 'unknown' };
