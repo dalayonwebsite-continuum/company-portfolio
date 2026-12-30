@@ -196,6 +196,11 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-30 — Security dependency patch candidate
+
+- Patched the two newly reported development advisories, `minimatch` 11.0.23 to 11.0.25 in both existing scoped overrides and `tar` 8.2.1 to 8.2.2 in its existing override. The official npm resolver updated only those two locked packages and the minimatch-required `@isaacs/nonrecursive-glob-match` 1.1.11 to 1.1.14; the latter satisfies minimatch's new minimum. No direct dependency or runtime changed. [Minimatch advisory](https://github.com/advisories/GHSA-p9q2-3w37-w9wr) and [tar advisory](https://github.com/advisories/GHSA-h4px-73qx-fmc4).
+- Local exact candidate audit passed with 0 production findings, 8 previously accepted development findings, 0 blocking findings and 0 additional development findings. All 67 focused security, staging and Update All tests passed. Full compatibility QA and guarded owner review remain required before application. TypeScript, Fontsource and Node version holds remain pending, and the website stays unpublished.
+
 ### 2026-12-30 — Editor action progress and result notifications
 
 - Added a shared DALAYON spinner and dismissible notifications for working, success, warning, failed and informational results across System Updates, Policies, Privacy & retention, Inquiries, Klaviyo, Netlify Forms and Bookings. Native collection rename/delete actions now show a busy spinner and confirmed success feedback alongside Tina's existing save feedback.
