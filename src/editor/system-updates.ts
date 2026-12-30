@@ -1174,6 +1174,8 @@ function updateActivity(result: JsonResult): NonNullable<SystemUpdateStatus['act
     'prepare-typescript-7.yml': 'TypeScript 7 migration preparation', 'monitor-typescript-7.yml': 'TypeScript 7 compatibility monitor',
     'auto-typescript-7.yml': 'Automatic TypeScript 7 migration candidate',
     'auto-review-technology.yml': 'Automatic full-stack update review',
+    'owner-cloud-update-approval.yml': 'Owner-approved version permission',
+    'owner-cloud-updates.yml': 'Owner-approved cloud updates',
     'review-node-runtime.yml': 'Node runtime compatibility review',
     'review-github-actions.yml': 'GitHub Actions pin review',
     'retest-system-update.yml': 'Exact compatibility retest',

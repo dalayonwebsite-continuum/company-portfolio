@@ -262,10 +262,16 @@ async function followUpdateDashboardLink(root, link) {
   await target.waitFor({ state: 'visible' });
   assert.equal(await target.evaluate(() => location.hash), href, `Dashboard navigation did not reach ${href}.`);
   if (isSectionLink) {
-    const navigation = root.getByRole('navigation', { name: 'System Updates sections' });
-    await navigation.locator(`a[href="${href}"][aria-current="location"]`).waitFor({ state: 'visible' });
+    const navigation = root.locator('nav[aria-label="System Updates sections"]');
+    await navigation.locator(`a[href="${href}"][aria-current="location"]`).waitFor({ state: href === '#batch-title' ? 'attached' : 'visible' });
     assert.equal(await navigation.locator('[aria-current="location"]').count(), 1, 'System Updates must indicate one currently selected section.');
   }
+  const ownerMenu = root.locator('nav[data-owner-update-navigation][aria-label="System Updates menu"]');
+  const directMenuItem = ownerMenu.locator(`a[href="${href}"]`);
+  const selectedMenuHref = await directMenuItem.count() ? href : '#advanced-update-controls';
+  await ownerMenu.locator(`a[href="${selectedMenuHref}"][aria-current="location"]`).waitFor({ state: 'visible' });
+  assert.equal(await ownerMenu.locator('[aria-current="location"]').count(), 1,
+    'The owner menu must indicate one currently selected page.');
   assert.ok(await target.evaluate(element => new Promise(resolve => {
     const deadline = performance.now() + 2000;
     const check = () => {
@@ -279,16 +285,146 @@ async function followUpdateDashboardLink(root, link) {
 }
 
 async function verifySystemUpdatesLayout(root) {
+  const main = root.locator('main');
+  const ownerMenu = root.locator('nav[data-owner-update-navigation][aria-label="System Updates menu"]');
+  await ownerMenu.waitFor({ state: 'visible' });
+  const ownerLinks = ownerMenu.getByRole('link');
+  assert.deepEqual(await ownerLinks.evaluateAll(items => items.map(item => item.getAttribute('href'))), [
+    '#owner-overview-title', '#owner-technologies-title', '#owner-cloud-activity-title',
+    '#owner-review-title', '#batch-title', '#advanced-update-controls',
+  ], 'The owner menu must provide overview, update management, status, review, batch and advanced tools.');
+  const initialHash = await main.evaluate(() => location.hash);
+  const initialMenuHref = !initialHash ? '#owner-overview-title' :
+    await ownerMenu.locator(`a[href="${initialHash}"]`).count() ? initialHash : '#advanced-update-controls';
+  await ownerMenu.locator(`a[href="${initialMenuHref}"][aria-current="location"]`).waitFor({ state: 'visible' });
+  assert.equal(await ownerMenu.locator('[aria-current="location"]').count(), 1);
+  const goTo = async href => followUpdateDashboardLink(root, ownerMenu.locator(`a[href="${href}"]`));
+
+  assert.ok(await ownerMenu.evaluate(element => {
+    const menu = element.getBoundingClientRect();
+    return [...element.querySelectorAll('a')].every(item => {
+      const bounds = item.getBoundingClientRect();
+      return bounds.width >= 24 && bounds.height >= 24 && bounds.left >= menu.left - 1 && bounds.right <= menu.right + 1 &&
+        bounds.left >= -1 && bounds.right <= innerWidth + 1;
+    });
+  }), 'Owner menu actions must fit the dashboard viewport and remain usable.');
+  for (const link of await ownerLinks.all()) {
+    await assertControlContrast(link, 'System Updates owner menu');
+    assert.equal(await link.locator('svg[aria-hidden="true"]').count(), 1, 'Each owner menu option must have a decorative icon.');
+    await assertControlContrast(link, 'System Updates owner menu icon', { icon: true, minimum: 3 });
+  }
+
+  const overview = root.getByRole('region', { name: 'Update overview' });
+  const cloudActivity = root.getByRole('region', { name: 'Update status' });
+  const technologies = root.getByRole('region', { name: 'Your technologies' });
+  const review = root.locator('section[aria-labelledby="owner-review-title"]');
+  const advanced = root.locator('details[data-advanced-updates]');
   const navigation = root.getByRole('navigation', { name: 'System Updates sections' });
+
+  await goTo('#owner-overview-title');
+  await overview.waitFor({ state: 'visible' });
+  await cloudActivity.waitFor({ state: 'visible' });
+  await technologies.waitFor({ state: 'hidden' });
+  await review.waitFor({ state: 'hidden' });
+  await advanced.waitFor({ state: 'hidden' });
+  assert.deepEqual(await overview.locator('.owner-overview > div > span').allTextContents(), [
+    'Ready to approve', 'Already approved', 'Needs review',
+  ], 'The overview must surface the three actionable owner counts first.');
+  await overview.getByText('Last checked (PH)', { exact: false }).waitFor({ state: 'visible' });
+  assert.ok(await overview.evaluate(element => {
+    const panel = element.getBoundingClientRect();
+    const content = [...element.querySelectorAll('.owner-overview > div')];
+    return content.length === 3 && content.every(item => {
+      const bounds = item.getBoundingClientRect();
+      return bounds.width >= 24 && bounds.height >= 24 && bounds.left >= panel.left - 1 && bounds.right <= panel.right + 1 &&
+        bounds.left >= -1 && bounds.right <= innerWidth + 1;
+    });
+  }), 'Owner overview counts must remain visible and contained at the current viewport.');
+  await followUpdateDashboardLink(root, overview.getByRole('link', { name: 'Manage updates', exact: true }));
+  await technologies.waitFor({ state: 'visible' });
+  await goTo('#owner-overview-title');
+  await followUpdateDashboardLink(root, overview.getByRole('link', { name: 'Review updates', exact: true }));
+  await review.waitFor({ state: 'visible' });
+
+  await goTo('#owner-cloud-activity-title');
+  await overview.waitFor({ state: 'hidden' });
+  await cloudActivity.waitFor({ state: 'visible' });
+  await technologies.waitFor({ state: 'hidden' });
+  await review.waitFor({ state: 'hidden' });
+  await advanced.waitFor({ state: 'hidden' });
+  assert.equal(await cloudActivity.getAttribute('data-owner-cloud-activity'), 'unavailable', 'Credential-free local QA must not expose owner update records.');
+  assert.equal(await cloudActivity.getAttribute('data-cloud-progress-snapshot'), null);
+
+  await goTo('#owner-technologies-title');
+  await overview.waitFor({ state: 'hidden' });
+  await cloudActivity.waitFor({ state: 'hidden' });
+  await review.waitFor({ state: 'hidden' });
+  await advanced.waitFor({ state: 'hidden' });
+  await technologies.waitFor({ state: 'visible' });
+  for (const name of ['TinaCMS', 'Astro', 'TypeScript', 'React', 'Fonts', 'Website and integrations', 'Platform and services']) {
+    await technologies.locator(`[data-owner-technology-group="${name}"] > summary`).waitFor({ state: 'visible' });
+  }
+  const astroGroup = technologies.locator('[data-owner-technology-group="Astro"]');
+  await astroGroup.locator(':scope > summary').getByText('Website pages and hosting').waitFor({ state: 'visible' });
+  if (await astroGroup.getAttribute('open') === null) await astroGroup.locator(':scope > summary').press('Enter');
+  const astro = technologies.locator('[data-owner-technology-row="astro"]');
+  await astro.getByText('Installed', { exact: true }).waitFor({ state: 'visible' });
+  await astro.getByText('Latest', { exact: true }).waitFor({ state: 'visible' });
+  const integration = technologies.locator('[data-owner-technology-row="@astrojs/netlify"]');
+  if (await integration.count()) {
+    const details = integration.locator('.technology-name details');
+    assert.equal(await details.getAttribute('open'), null, 'Package identifiers should be collapsed by default.');
+    await details.locator('summary').press('Enter');
+    await details.getByText('Package: @astrojs/netlify').waitFor({ state: 'visible' });
+    await details.locator('summary').press('Enter');
+  }
+  assert.ok(await astro.evaluate(row => {
+    const bounds = row.getBoundingClientRect();
+    const columns = [...row.querySelectorAll(':scope > div, .technology-versions > .version')].map(item => item.getBoundingClientRect());
+    const fits = columns.length === 6 && columns.every(rect => rect.width > 0 && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 &&
+      rect.left >= -1 && rect.right <= innerWidth + 1);
+    if (!fits || innerWidth < 360 || innerWidth > 600) return fits;
+    const [current, available] = [...row.querySelectorAll('.technology-versions > .version')].map(item => item.getBoundingClientRect());
+    return Math.abs(current.top - available.top) <= 1 && available.left >= current.right - 1;
+  }), 'Version, update status and action columns must fit the actual technology row at the current viewport.');
+  await goTo('#owner-review-title');
+  await overview.waitFor({ state: 'hidden' });
+  await cloudActivity.waitFor({ state: 'hidden' });
+  await technologies.waitFor({ state: 'hidden' });
+  await review.waitFor({ state: 'visible' });
+  await advanced.waitFor({ state: 'hidden' });
+  await followUpdateDashboardLink(root, review.getByRole('link', { name: 'Detailed checks', exact: true }));
+  await root.getByRole('region', { name: 'Needs your attention' }).waitFor({ state: 'visible' });
+  await goTo('#owner-review-title');
+  await goTo('#batch-title');
+  await review.waitFor({ state: 'hidden' });
+  await root.locator('section[data-batch-update-state]').waitFor({ state: 'visible' });
+  await navigation.waitFor({ state: 'hidden' });
+  await root.getByRole('region', { name: 'Needs your attention' }).waitFor({ state: 'hidden' });
+  await root.locator('section[data-technology-stack-state]').waitFor({ state: 'hidden' });
+  await goTo('#advanced-update-controls');
+  assert.ok(await advanced.evaluate(element => element.open), 'The advanced tools menu must reveal the technical panel.');
+  const summary = advanced.locator(':scope > summary');
+  await summary.press('Enter');
+  assert.equal(await advanced.evaluate(element => element.open), false, 'The advanced controls must support keyboard collapse.');
+  await navigation.waitFor({ state: 'hidden' });
+  await summary.press('Enter');
+  assert.ok(await advanced.evaluate(element => element.open), 'The advanced controls must support keyboard expansion.');
+
+  assert.ok(await main.evaluate(element => {
+    const order = ['owner-overview-title', 'owner-cloud-activity-title', 'owner-technologies-title', 'advanced-update-controls'];
+    const sections = order.map(id => element.querySelector(`#${id}`));
+    return sections.every(Boolean) && sections.slice(1).every((section, index) =>
+      Boolean(sections[index].compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING));
+  }), 'The owner overview and cloud activity must precede the technology list and advanced controls.');
   await navigation.waitFor({ state: 'visible' });
   const links = navigation.getByRole('link');
   assert.deepEqual(await links.evaluateAll(items => items.map(item => item.getAttribute('href'))), [
     '#attention-title', '#batch-title', '#updates-title', '#staging-title', '#release-title',
     '#technology-stack-title', '#typescript-migration-title', '#security-title', '#history-title',
   ], 'The section navigation must prioritize update review and approval before technical details.');
-  const main = root.locator('main');
   assert.ok(await main.evaluate(element => {
-    const order = ['attention-title', 'batch-title', 'updates-title', 'staging-title', 'release-title', 'technology-stack-title'];
+    const order = ['owner-technologies-title', 'attention-title', 'batch-title', 'updates-title', 'staging-title', 'release-title', 'technology-stack-title'];
     const headings = order.map(id => element.querySelector(`#${id}`));
     return headings.every(Boolean) && headings.slice(1).every((heading, index) =>
       Boolean(headings[index].compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING));
@@ -302,7 +438,9 @@ async function verifySystemUpdatesLayout(root) {
 
   for (const link of await links.all()) {
     await assertControlContrast(link, 'System Updates section navigation');
+    const href = await link.getAttribute('href');
     await followUpdateDashboardLink(root, link);
+    if (href === '#batch-title') await goTo('#advanced-update-controls');
   }
   // Expand technical details through their native controls before existing workflow and approval checks.
   for (const disclosure of await disclosures.all()) {
@@ -923,7 +1061,11 @@ async function editorChecks() {
     await verifySystemUpdatesLayout(frame);
     const attentionSection = frame.getByRole('region', { name: 'Needs your attention' });
     await attentionSection.waitFor({ state: 'visible' });
-    for (const link of await attentionSection.locator('a[href^="#"]').all()) await followUpdateDashboardLink(frame, link);
+    for (const link of await attentionSection.locator('a[href^="#"]').all()) {
+      const href = await link.getAttribute('href');
+      await followUpdateDashboardLink(frame, link);
+      if (href === '#batch-title') await followUpdateDashboardLink(frame, frame.locator('nav[data-owner-update-navigation] a[href="#advanced-update-controls"]'));
+    }
     await frame.getByRole('list', { name: 'Release preparation checklist' }).waitFor({ state: 'visible' });
     const attentionEndpoint = origin + '/_cms/system-updates/attention';
     const attentionResponse = await context.request.get(attentionEndpoint);
@@ -938,6 +1080,8 @@ async function editorChecks() {
     }
     assert.equal((await context.request.get(attentionEndpoint, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status(), 403);
     assert.equal(await frame.locator('[data-update-action]').count(), 0, 'Unconfigured local editor must use GitHub workflow links.');
+    assert.equal((await context.request.post(origin + '/_cms/system-updates/action', { data: { action: 'owner-approve-version', name: 'astro', from: '7.5.3', to: '7.5.5' }, headers: { Origin: origin } })).status(), 403,
+      'Isolated QA must never grant actual owner cloud permissions.');
     assert.equal((await context.request.post(origin + '/_cms/system-updates/action', { data: { action: 'prepare' }, headers: { Origin: origin } })).status(), 403,
       'Isolated QA must never dispatch a real update workflow.');
     const releaseSection = frame.getByRole('region', { name: 'Release and recovery' });
@@ -1105,17 +1249,19 @@ async function editorChecks() {
     // button. The local endpoint itself continues to reject real dispatches.
     const fixtureSha = 'a'.repeat(40);
     const firstRun = 900001;
+    const ownerVersion = { name: 'astro', from: '7.5.3', to: '7.5.5' };
     const snapshotFor = (runId, state) => {
       const url = `https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/${runId}`;
       return { checkedAt: new Date().toISOString(), githubState: 'available', currentMain: fixtureSha,
         activity: [{ kind: 'update-all.yml', state: 'success', url, sha: fixtureSha }],
         batch: { state, preparationUrl: url, report: { runId, mainSha: fixtureSha } } };
     };
-    const mockPages = await mobileSystem.evaluate(snapshots => Object.fromEntries(Object.entries(snapshots).map(([name, snapshot]) => {
+    const mockPages = await mobileSystem.evaluate(({ snapshots, ownerVersion }) => Object.fromEntries(Object.entries(snapshots).map(([name, snapshot]) => {
       const documentCopy = document.documentElement.cloneNode(true);
       const main = documentCopy.querySelector('main');
       main.dataset.updateFeedbackSnapshot = JSON.stringify(snapshot);
       main.removeAttribute('data-auto-refresh');
+      if (snapshot.cloudProgressSummary) documentCopy.querySelector('[data-owner-cloud-activity]').dataset.cloudProgressSnapshot = JSON.stringify(snapshot.cloudProgressSummary);
       documentCopy.querySelector('[data-editor-feedback-container]')?.remove();
       const inline = documentCopy.querySelector('[data-update-feedback]');
       inline.hidden = true;
@@ -1133,9 +1279,32 @@ async function editorChecks() {
       const prepareAll = documentCopy.querySelector('section[data-batch-update-state] button[data-maintenance-mode="all"]');
       prepareAll.disabled = false;
       prepareAll.dataset.updateAction = 'prepare-maintenance';
+      const ownerActionArea = documentCopy.querySelector('[data-owner-technology-row="astro"] .technology-action');
+      if (!ownerActionArea) throw new Error('Rendered Astro update row unavailable');
+      ownerActionArea.closest('[data-owner-technology-group]').open = true;
+      const ownerButton = button.cloneNode(false);
+      delete ownerButton.dataset.updateProgress;
+      const waiting = snapshot.ownerCloudUpdates?.some(approval => approval.status === 'waiting');
+      ownerButton.dataset.updateAction = waiting ? 'owner-cancel-version' : 'owner-approve-version';
+      ownerButton.dataset.ownerName = ownerVersion.name;
+      ownerButton.dataset.ownerLabel = ownerActionArea.closest('[data-owner-technology-row]').querySelector('.technology-name strong').textContent.trim();
+      ownerButton.dataset.ownerFrom = ownerVersion.from;
+      ownerButton.dataset.ownerTo = ownerVersion.to;
+      ownerButton.textContent = waiting ? 'Cancel approval' : 'Update';
+      ownerActionArea.replaceChildren(ownerButton);
       return [name, '<!doctype html>' + documentCopy.outerHTML];
-    })), { old: snapshotFor(firstRun - 1, 'ready'), ready: snapshotFor(firstRun, 'ready'), empty: snapshotFor(firstRun + 1, 'no-updates'),
-      maintenance: (() => { const snapshot = snapshotFor(firstRun + 2, 'ready'); snapshot.batch.report.maintenanceMode = 'all'; return snapshot; })() });
+    })), { ownerVersion, snapshots: {
+      old: snapshotFor(firstRun - 1, 'ready'), ready: snapshotFor(firstRun, 'ready'), empty: snapshotFor(firstRun + 1, 'no-updates'),
+      maintenance: (() => { const snapshot = snapshotFor(firstRun + 2, 'ready'); snapshot.batch.report.maintenanceMode = 'all'; return snapshot; })(),
+      ownerWaiting: { ...snapshotFor(firstRun + 2, 'ready'),
+        activity: [{ kind: 'owner-cloud-update-approval.yml', state: 'success', url: `https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/${firstRun + 3}`, sha: fixtureSha }],
+        ownerCloudUpdates: [{ ...ownerVersion, status: 'waiting' }] },
+      ownerCancelled: { ...snapshotFor(firstRun + 2, 'ready'),
+        activity: [{ kind: 'owner-cloud-update-approval.yml', state: 'success', url: `https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/${firstRun + 4}`, sha: fixtureSha }],
+        ownerCloudUpdates: [{ ...ownerVersion, status: 'cancelled' }] },
+      ...Object.fromEntries(['cooldown', 'candidate-tests', 'staging', 'release-checks', 'applying', 'post-release', 'blocked', 'applied'].map(phase =>
+        [`cloud-${phase}`, { ...snapshotFor(firstRun + 2, 'ready'), cloudProgressSummary: [{ grantId: '7654321-1', phase, count: 5 }] }])),
+    } });
     const mockSystem = await context.newPage();
     const actionGate = Promise.withResolvers();
     let mockState = 'old';
@@ -1144,12 +1313,17 @@ async function editorChecks() {
       await mockSystem.route(url => url.origin === origin && url.pathname === '/_cms/system-updates', route =>
         route.fulfill({ contentType: 'text/html', body: mockPages[mockState] }));
       await mockSystem.route(origin + '/_cms/system-updates/action', async route => {
-        assert.deepEqual(route.request().postDataJSON(), dispatches === 2 ? { action: 'prepare-maintenance', mode: 'all' } : { action: 'prepare' });
+        const expected = [{ action: 'prepare' }, { action: 'prepare' }, { action: 'prepare-maintenance', mode: 'all' },
+          { action: 'owner-approve-version', ...ownerVersion }, { action: 'owner-cancel-version', ...ownerVersion }][dispatches];
+        assert.deepEqual(route.request().postDataJSON(), expected);
         const runId = firstRun + dispatches++;
         if (runId === firstRun) await actionGate.promise;
         await route.fulfill({ status: 202, json: { message: 'Update review started.', runId, baseSha: fixtureSha } });
       });
       await visit(mockSystem, '/_cms/system-updates');
+      const mockMenu = mockSystem.locator('nav[data-owner-update-navigation][aria-label="System Updates menu"]');
+      const openMockSection = async href => followUpdateDashboardLink(mockSystem, mockMenu.locator(`a[href="${href}"]`));
+      await openMockSection('#batch-title');
       const button = mockSystem.locator('[data-update-action="prepare"]');
       await button.click();
       await mockSystem.locator('[data-editor-feedback="pending"]').getByText('Starting combined update checks…').waitFor();
@@ -1165,6 +1339,8 @@ async function editorChecks() {
       // must retain the pending indicator and the duplicate-dispatch guard.
       await mockSystem.reload({ waitUntil: 'domcontentloaded' });
       await mockSystem.locator('[data-editor-feedback="pending"]').waitFor();
+      await mockMenu.locator('a[href="#batch-title"][aria-current="location"]').waitFor({ state: 'visible' });
+      await button.waitFor({ state: 'visible' });
       assert.equal(await button.getAttribute('aria-busy'), 'true');
       assert.ok(await button.isDisabled());
       assert.equal(await mockSystem.locator('[data-editor-feedback="success"]').count(), 0);
@@ -1193,12 +1369,68 @@ async function editorChecks() {
       await mockSystem.locator('[data-editor-feedback="success"]').getByText('Combined update tests passed.', { exact: false }).waitFor();
       assert.equal(dispatches, 3);
       assert.ok(await prepareAll.isEnabled());
+
+      await openMockSection('#owner-technologies-title');
+      const mockAstroGroup = mockSystem.locator('[data-owner-technology-group="Astro"]');
+      if (await mockAstroGroup.getAttribute('open') === null) await mockAstroGroup.locator(':scope > summary').press('Enter');
+      const ownerUpdate = mockSystem.locator('[data-update-action="owner-approve-version"]');
+      mockSystem.once('dialog', async dialog => {
+        assert.match(dialog.message(), /Approve Astro 7\.5\.3 → 7\.5\.5\?/);
+        await dialog.accept();
+      });
+      await ownerUpdate.click();
+      await mockSystem.locator('[data-editor-feedback="pending"]').getByText('Update review started. Results will refresh automatically.').waitFor();
+      assert.ok(await ownerUpdate.isDisabled());
+      mockState = 'ownerWaiting';
+      await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+      await mockSystem.locator('[data-editor-feedback="success"]').getByText('Permission recorded for this exact version.', { exact: false }).waitFor();
+      await mockMenu.locator('a[href="#owner-technologies-title"][aria-current="location"]').waitFor({ state: 'visible' });
+      assert.equal(dispatches, 4);
+
+      const ownerCancel = mockSystem.locator('[data-update-action="owner-cancel-version"]');
+      if (await mockAstroGroup.getAttribute('open') === null) await mockAstroGroup.locator(':scope > summary').press('Enter');
+      mockSystem.once('dialog', async dialog => {
+        assert.match(dialog.message(), /Cancel the approval for Astro 7\.5\.3 → 7\.5\.5\?/);
+        await dialog.accept();
+      });
+      await ownerCancel.click();
+      await mockSystem.locator('[data-editor-feedback="pending"]').getByText('Update review started. Results will refresh automatically.').waitFor();
+      mockState = 'ownerCancelled';
+      await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+      await mockSystem.locator('[data-editor-feedback="success"]').getByText('Cancellation recorded for this exact version.', { exact: false }).waitFor();
+      assert.equal(dispatches, 5);
+      await openMockSection('#batch-title');
+      await button.waitFor({ state: 'visible' });
+
+      // Scheduled cloud actions are performed elsewhere. Only meaningful
+      // owner-facing status changes announce once per exact verified grant.
+      mockState = 'cloud-cooldown';
+      await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+      await openMockSection('#owner-cloud-activity-title');
+      assert.equal(await mockSystem.locator('[data-editor-feedback]').count(), 0, 'First observation should display history without replaying popups.');
+      const phases = [ ['candidate-tests'], ['staging'], ['release-checks'], ['applying'], ['post-release'],
+        ['blocked', 'warning', 'Needs attention'], ['applied', 'success', 'Implemented'] ];
+      for (const [phase, tone, label] of phases) {
+        mockState = `cloud-${phase}`;
+        await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+        await mockSystem.waitForFunction(expected => JSON.parse(sessionStorage.getItem('dalayon-owner-cloud-progress') ?? '[]').some(group => group.phase === expected), phase);
+        if (!tone) {
+          assert.equal(await mockSystem.locator('[data-editor-feedback]').count(), 0, 'Internal phases must not trigger an additional progress popup.');
+          continue;
+        }
+        const notification = mockSystem.locator(`[data-editor-feedback="${tone}"]`).getByText(`${label} · 5 approved versions. See Update status.`, { exact: true });
+        await notification.waitFor({ state: 'visible' });
+        assert.equal(await notification.count(), 1, 'A five-package approval must announce its current stage only once.');
+        await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+        assert.equal(await notification.count(), 0, 'Reloading an identical cloud status must not replay its notification.');
+      }
+      assert.equal(dispatches, 5, 'Automatic activity display must not dispatch or apply updates.');
     } finally {
       actionGate.resolve();
       await mockSystem.close();
     }
     await mobileSystem.close();
-    console.log('[QA] System Updates section navigation, compact technical disclosures, TypeScript 7 and TinaCMS v4 readiness, Update All controls, guarded approvals, disabled button contrast and mobile dashboard verified.');
+    console.log('[QA] System Updates technology list, advanced navigation, migration readiness, Update All, exact owner approval and cancellation, disabled button contrast and mobile dashboard verified.');
 
     // Tina's collection menu can remain mounted during transitions. Use the dedicated visible tool navigation.
     for (let cycle = 0; cycle < 2; cycle++) {

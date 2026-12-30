@@ -1,0 +1,62 @@
+name: Owner-approved cloud updates
+
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+    inputs:
+      verify_setup:
+        description: Verify cloud connections and private deployment without processing approvals
+        type: boolean
+        default: false
+      send_notification_sample:
+        description: Send one fictional branded email sample without processing approvals
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: stage-system-update
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    name: Verify and reconcile exact owner-approved versions
+    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    runs-on: ubuntu-latest
+    environment: dalayon-cloud-updates
+    timeout-minutes: 24
+    permissions:
+      actions: write
+      checks: read
+      contents: write
+      deployments: read
+      pull-requests: write
+    steps:
+      - name: Check out trusted immutable main revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Configure trusted Node and npm resolver
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Reconcile immutable approval, tests and protected release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFY_SETUP: ${{ inputs.verify_setup }}
+          SEND_NOTIFICATION_SAMPLE: ${{ inputs.send_notification_sample }}
+          DALAYON_CLOUD_UPDATE_NETLIFY_TOKEN: ${{ secrets.DALAYON_CLOUD_UPDATE_NETLIFY_TOKEN }}
+          DALAYON_CLOUD_UPDATE_NETLIFY_SITE_ID: ${{ vars.DALAYON_CLOUD_UPDATE_NETLIFY_SITE_ID }}
+          DALAYON_CLOUD_UPDATE_LIVE_VISIBILITY: ${{ vars.DALAYON_CLOUD_UPDATE_LIVE_VISIBILITY }}
+          DALAYON_CLOUD_UPDATE_PR_TOKEN: ${{ secrets.DALAYON_CLOUD_UPDATE_PR_TOKEN }}
+          DALAYON_CLOUD_EMAIL_ENABLED: ${{ vars.DALAYON_CLOUD_EMAIL_ENABLED }}
+          DALAYON_CLOUD_EMAIL_CLIENT_ID: ${{ secrets.DALAYON_CLOUD_EMAIL_CLIENT_ID }}
+          DALAYON_CLOUD_EMAIL_CLIENT_SECRET: ${{ secrets.DALAYON_CLOUD_EMAIL_CLIENT_SECRET }}
+          DALAYON_CLOUD_EMAIL_REFRESH_TOKEN: ${{ secrets.DALAYON_CLOUD_EMAIL_REFRESH_TOKEN }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/cloud-update-runner.mjs

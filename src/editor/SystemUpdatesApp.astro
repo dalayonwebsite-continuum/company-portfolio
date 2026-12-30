@@ -9,6 +9,11 @@ import { getSystemUpdateAttention, type SystemUpdateAttentionItem } from '../lib
 import { getSystemUpdateMonitorStatus, loadSystemUpdateSecurityAudit } from './system-update-monitor';
 import { managedTechnologyServices } from '../lib/technology-stack';
 import { loadProviderCompatibility } from './provider-compatibility';
+import { loadOwnerCloudUpdates } from './owner-cloud-updates';
+import { isActiveOwnerApproval, ownerTechnologyGroups } from './owner-technology-list';
+import { cloudPhaseLabels, cloudPhaseTone } from './owner-cloud-progress';
+import OwnerCloudActivity from './OwnerCloudActivity.astro';
+import { iconPaths } from '../../tina/admin-menu-icon-paths';
 
 export const prerender = false;
 
@@ -25,14 +30,18 @@ Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 if (!authorized) Astro.response.status = user ? 403 : 401;
 
-const [status, monitor, providerCompatibility] = await Promise.all([
+const [status, monitor, providerCompatibility, ownerCloud] = await Promise.all([
   authorized ? getSystemUpdateStatus(build, Astro.url.searchParams.get('refresh') === '1').catch(() => undefined) : undefined,
   authorized && hosted ? getSystemUpdateMonitorStatus().catch(() => undefined) : undefined,
   authorized && verifiedOwnerId ? loadProviderCompatibility({ ownerVerified: true, isolated: false }).catch(() => undefined) : undefined,
+  authorized && verifiedOwnerId ? loadOwnerCloudUpdates().catch(() => undefined) : undefined,
 ]);
 const auditedSha = status?.currentMain ?? build.commit;
 const security = authorized && auditedSha ? await loadSystemUpdateSecurityAudit(auditedSha).catch(() => undefined) : undefined;
 const attention = getSystemUpdateAttention(status, security);
+const providerEvidenceMissing = Boolean(verifiedOwnerId && (!providerCompatibility || providerCompatibility.providers.some(provider =>
+  ['unknown', 'disrupted'].includes(provider.serviceState) || ['unavailable', 'unconfigured'].includes(provider.connectionState) ||
+  provider.lifecycle && provider.lifecycle.state !== 'supported')));
 const dateFormat = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' });
 const github = `https://github.com/${systemUpdateRepository}`;
 const stageWorkflow = `${github}/actions/workflows/stage-system-update.yml`;
@@ -52,6 +61,43 @@ const batch = status?.batch;
 const batchState = batch?.state ?? 'unverified';
 const manageBatch = !isUpdatePreview && (!hosted || Boolean(verifiedOwnerId));
 const directActions = manageBatch && hosted && getSystemUpdateActionAvailability(build).configured;
+const ownerApprovals = ownerCloud?.approvals ?? [];
+const activeOwnerApprovals = ownerApprovals.filter(isActiveOwnerApproval);
+const implementedVersions = new Set(ownerApprovals.filter(approval => approval.status === 'applied' && approval.phase === 'applied')
+  .map(approval => `${approval.name}@${approval.to}`));
+const ownerGroups = ownerTechnologyGroups(build, status, ownerApprovals);
+const ownerUpdateCount = ownerGroups.flatMap(group => group.rows).filter(row => row.state === 'available' || row.state === 'cooldown').length;
+const packageReviewCount = ownerGroups.flatMap(group => group.rows).filter(row => row.state === 'review' || row.state === 'blocked' || row.approval?.phase === 'blocked').length;
+const ownerCloudReady = Boolean(directActions && ownerCloud?.state === 'available');
+const ownerNavigation = [
+  { label: 'Overview', href: '#owner-overview-title', icon: 'homepage' },
+  { label: 'Manage updates', href: '#owner-technologies-title', icon: 'updates' },
+  { label: 'Update status', href: '#owner-cloud-activity-title', icon: 'eventLog' },
+  { label: 'Needs review', href: '#owner-review-title', icon: 'policies' },
+  { label: 'Update All', href: '#batch-title', icon: 'cloud' },
+  { label: 'Advanced tools', href: '#advanced-update-controls', icon: 'settings' },
+] as const;
+const ownerRowLabels = { current: 'Up to date', available: 'Ready to approve', cooldown: 'Can schedule', review: 'Needs review', blocked: 'On hold', unknown: 'Check needed', approved: 'Scheduled' };
+const groupDescriptions = {
+  TinaCMS: 'Website editor and content', Astro: 'Website pages and hosting', TypeScript: 'Website code checks',
+  React: 'Interactive website features', Fonts: 'Website typography', 'Website and integrations': 'Forms, bookings and website tools',
+};
+const corePackageByGroup: Partial<Record<keyof typeof groupDescriptions, string>> = { TinaCMS: 'tinacms', Astro: 'astro', TypeScript: 'typescript', React: 'react' };
+const ownerGroupSummary = (rows: (typeof ownerGroups)[number]['rows']) => {
+  const approvable = rows.filter(row => row.state === 'available' || row.state === 'cooldown').length;
+  const scheduled = rows.filter(row => row.approval && cloudPhaseLabels[row.approval.phase] === 'Scheduled').length;
+  const running = rows.filter(row => row.approval && cloudPhaseLabels[row.approval.phase] === 'In progress').length;
+  const review = rows.filter(row => row.state === 'review' || row.state === 'blocked' || row.approval?.phase === 'blocked').length;
+  const unknown = rows.filter(row => row.state === 'unknown').length;
+  const items = [
+    { count: approvable, text: `${approvable} to approve`, tone: 'attention' },
+    { count: scheduled, text: `${scheduled} scheduled`, tone: 'neutral' },
+    { count: running, text: `${running} in progress`, tone: 'attention' },
+    { count: review, text: `${review} ${review === 1 ? 'needs' : 'need'} review`, tone: 'attention' },
+    { count: unknown, text: `${unknown} to check`, tone: 'neutral' },
+  ].filter(item => item.count > 0);
+  return items.length ? items : [{ text: 'Up to date', tone: 'good' }];
+};
 const batchInProgress = ['preparing', 'awaiting-tests', 'testing'].includes(batchState);
 const maintenanceReady = Boolean(directActions && status?.githubState === 'available' && status.currentMain && !batchInProgress && batchState !== 'unverified');
 function retestAllowed(target: Extract<SystemUpdateAction, {action: 'retest'}>['target'], sha?: string, number?: number) {
@@ -70,7 +116,7 @@ function attentionAction(item: SystemUpdateAttentionItem): { label: string; acti
   if (item.href === '#staging-title' && status.staging.sha && status.staging.qa?.state !== 'passed' && retestAllowed('stage', status.staging.sha)) return { label: 'Retest', action: { action: 'retest', target: 'stage', sha: status.staging.sha } };
   return undefined;
 }
-const anyTesting = batchInProgress || ['preparing', 'testing'].includes(status?.automaticTypeScript?.state ?? '') || status?.mainQa?.state === 'running' || status?.staging.qa?.state === 'running' || status?.openRequests.some(request => request.qa?.state === 'running' || request.platformQa?.state === 'running') || status?.activity?.some(run => ['apply-system-release.yml', 'retest-system-update.yml'].includes(run.kind) && ['queued', 'in_progress', 'requested', 'waiting'].includes(run.state));
+const anyTesting = activeOwnerApprovals.length > 0 || batchInProgress || ['preparing', 'testing'].includes(status?.automaticTypeScript?.state ?? '') || status?.mainQa?.state === 'running' || status?.staging.qa?.state === 'running' || status?.openRequests.some(request => request.qa?.state === 'running' || request.platformQa?.state === 'running') || status?.activity?.some(run => ['apply-system-release.yml', 'retest-system-update.yml'].includes(run.kind) && ['queued', 'in_progress', 'requested', 'waiting'].includes(run.state));
 const appliedStage = status?.staging.appliedRelease ?? status?.staging.appliedMigration;
 const stageFresh = status?.staging.mainFreshness === 'current';
 const previewReady = stageFresh && status?.staging.preview === 'verified';
@@ -79,18 +125,18 @@ const batchLabels = {
   'not-run': 'Ready to check', preparing: 'Preparing', 'awaiting-tests': 'Awaiting tests', testing: 'Testing', failed: 'Verification failed', blocked: 'Updates need attention', stale: 'Refresh required', unverified: 'Status unavailable', ready: 'Ready for approval', staged: 'Approved for private staging', released: 'Applied to main', 'no-updates': 'No compatible updates pending',
 };
 const batchGuidance = {
-  'not-run': 'Start a new batch to check all current compatible package requests together.',
-  preparing: 'The trusted workflow is reviewing and preparing the current requests. Refresh here when preparation finishes.',
-  'awaiting-tests': 'The batch is prepared. The combined compatibility checks have not completed yet.',
-  testing: 'The combined candidate is undergoing compatibility and security checks.',
-  failed: 'Review the combined results and resolve any failures before preparing another batch.',
-  blocked: 'One or more required requests still need attention. Approval remains disabled until a new batch resolves every blocker.',
-  stale: 'Prepare a fresh batch against the latest main and current update requests.',
-  unverified: 'The batch status could not be verified. Refresh the status or open the preparation workflow.',
-  ready: 'The exact combined candidate passed the required checks and is current. Review the included updates before approval.',
-  staged: 'The tested batch was approved for private staging. Check the staging results below before deciding on a separate release.',
-  released: 'The verified batch was applied to main. Website publication is a separate step.',
-  'no-updates': 'The preparation found no compatible updates to include. Check the listed separate reviews for any other pending changes.',
+  'not-run': 'Start a check to see which updates can be tested together.',
+  preparing: 'The system is preparing updates for testing. Results will refresh automatically.',
+  'awaiting-tests': 'Updates are prepared and waiting for tests.',
+  testing: 'The system is checking that the updates work safely together.',
+  failed: 'Some tests failed. Review the results before trying again.',
+  blocked: 'Some updates need attention. Approval is available once all required checks pass.',
+  stale: 'New changes were made since testing. Run a fresh check before approving.',
+  unverified: 'Results could not be confirmed. Refresh to check again.',
+  ready: 'All required tests passed. Review the listed updates and approve when ready.',
+  staged: 'The updates are approved for a private test preview. Review it before approving installation.',
+  released: 'The verified updates were implemented. Website publication requires separate approval.',
+  'no-updates': 'No compatible updates are ready to test. Check the separate reviews for other updates.',
 };
 const batchClass = ['ready', 'staged', 'released'].includes(batchState) ? 'good' : batchState === 'failed' ? 'bad' : ['preparing', 'awaiting-tests', 'testing', 'blocked', 'stale'].includes(batchState) ? 'attention' : 'neutral';
 const qaLabels = { passed: 'Tests passed', failed: 'Tests failed', running: 'Testing', 'not-run': 'Awaiting tests', stale: 'QA needs refresh', unknown: 'Status unavailable' };
@@ -100,12 +146,21 @@ const v4PackageLabels = { missing: 'No latest release', older: 'Pre-v4 release',
 const historyLabels = { closed: 'Closed', merged: 'Merged', applied: 'Applied to main', open: 'Open' };
 const statusClass = (qa: QaStatus | undefined) => !qa ? 'neutral' : qa.state === 'passed' ? 'good' : qa.state === 'failed' ? 'bad' : qa.state === 'running' || qa.state === 'not-run' || qa.state === 'stale' ? 'attention' : 'neutral';
 const technologyStack = status?.technologyStack;
+const configuredNodeVersions = new Set(technologyStack?.node.configured.map(runtime => runtime.split(': ').at(-1)).filter(Boolean) ?? []);
+const configuredNode = technologyStack?.node.installed ?? (configuredNodeVersions.size === 1 ? `${[...configuredNodeVersions][0]} (configured)` : undefined);
 const checkedPackages = technologyStack?.dependencies ?? status?.packages ?? [];
 const updateCount = checkedPackages.filter(pkg => pkg.state === 'available').length;
 const unknownCount = checkedPackages.filter(pkg => pkg.state === 'unknown').length;
 const majorCount = technologyStack?.dependencies.filter(pkg => pkg.state === 'available' && pkg.change === 'major').length ?? 0;
 const infrastructureReview = Boolean(technologyStack?.node.state === 'available' || technologyStack?.node.supported === false ||
   technologyStack?.actions.some(action => action.state === 'available'));
+const ownerReviewCount = packageReviewCount + Number(technologyStack?.node.state === 'available' || technologyStack?.node.supported === false) +
+  (technologyStack?.actions.filter(action => action.state === 'available').length ?? 0);
+const ownerReviewRows = ownerGroups.flatMap(group => group.rows
+  .filter(row => row.state === 'review' || row.state === 'blocked' || row.approval?.phase === 'blocked')
+  .map(row => ({ ...row, group: group.name })));
+const nodeNeedsReview = technologyStack?.node.state === 'available' || technologyStack?.node.supported === false;
+const actionsNeedingReview = technologyStack?.actions.filter(action => action.state === 'available') ?? [];
 const stackDependencies = [...(technologyStack?.dependencies ?? [])].sort((a, b) => {
   const rank = (item: typeof a) => item.state === 'available' ? item.change === 'major' ? 0 : 1 : item.state === 'unknown' ? 2 : 3;
   return rank(a) - rank(b) || a.name.localeCompare(b.name);
@@ -242,11 +297,12 @@ const qaGuidance = {
     <main data-auto-refresh={anyTesting ? 'true' : undefined} data-update-feedback-snapshot={authorized && status ? JSON.stringify({
       checkedAt: status.checkedAt, githubState: status.githubState, currentMain: status.currentMain, activity: status.activity,
       batch: { state: status.batch.state, preparationUrl: status.batch.preparationUrl, report: status.batch.report && { runId: status.batch.report.runId, mainSha: status.batch.report.mainSha, maintenanceMode: status.batch.report.maintenanceMode, maintenancePackage: status.batch.report.maintenancePackage } },
+      ownerCloudUpdates: ownerApprovals,
     }) : undefined}>
       <header class="app-header">
         <div>
           <h1>System Updates</h1>
-          {authorized && <p>Check stable releases across the technology stack and verify updates in private staging.</p>}
+          {authorized && <p>Approve updates and keep your website and editor up to date.</p>}
         </div>
       {authorized && <a class="button primary" data-refresh-updates href={`${systemUpdatesEditorRoute}?refresh=1`}>Check for updates</a>}
       </header>
@@ -254,6 +310,119 @@ const qaGuidance = {
       {!authorized ? (
         <section class="card"><p role="alert">{user ? 'System Updates is available to the project owner and TinaCloud admins.' : 'Sign in to the TinaCloud editor to view System Updates.'}</p></section>
       ) : <>
+        <p class="action-feedback" role="status" aria-live="polite" data-update-feedback hidden></p>
+        <div class="owner-workspace">
+          <nav class="owner-navigation" aria-label="System Updates menu" data-owner-update-navigation>
+            {ownerNavigation.map((item, index) => <a href={item.href} aria-current={index === 0 ? 'location' : undefined}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d={iconPaths[item.icon]} /></svg>
+              <span>{item.label}</span>
+            </a>)}
+          </nav>
+          <div class="owner-workspace-content">
+        <section class="card owner-summary" aria-labelledby="owner-overview-title" data-owner-panel="overview">
+          <div class="section-heading">
+            <div class="owner-summary-heading">
+              <h2 id="owner-overview-title">Update overview</h2>
+              <span class="secondary">Last checked (PH) · {status ? <time datetime={status.checkedAt}>{formatted(status.checkedAt)}</time> : '—'}</span>
+            </div>
+            <span class:list={['badge', ownerCloudReady ? 'good' : 'neutral']}>{ownerCloudReady ? 'Owner access verified' : verifiedOwnerId ? 'Approval access unavailable' : 'Owner access required'}</span>
+          </div>
+          <div class="owner-overview" aria-label="Technology update summary">
+            <div><span>Ready to approve</span><strong>{status?.githubState === 'available' ? ownerUpdateCount : '—'}</strong></div>
+            <div><span>Already approved</span><strong>{ownerCloud?.state === 'available' ? activeOwnerApprovals.length : '—'}</strong></div>
+            <div><span>Needs review</span><strong>{status?.githubState === 'available' ? ownerReviewCount : '—'}</strong></div>
+          </div>
+          <p class="description">Approve a version to let the system test and install it when safe. Automatic checks run even when your computer is off.</p>
+          <p class="secondary">Website publication requires separate approval.</p>
+          {!ownerCloudReady && <p class="secondary">{directActions ? 'Update approval is temporarily unavailable. Check again before approving.' : 'Only the DALAYON owner can approve or cancel an update in the latest editor.'}</p>}
+          {security?.state === 'blocked' && <div class="owner-next-action warning-card"><div><strong>Security review required</strong><p class="secondary">Review the security findings before applying an update.</p></div><a class="button" href="#security-title">Review security</a></div>}
+          {(!status || status.githubState !== 'available' || unknownCount > 0 || technologyStack?.incomplete) && <p class="owner-evidence-note"><strong>Some update checks are incomplete.</strong> <a href="#attention-title">See details</a></p>}
+          {providerEvidenceMissing && <p class="owner-evidence-note"><strong>Some connected services need review.</strong> <a href="#provider-health-title">Review services</a></p>}
+          <div class="owner-overview-actions"><a class="button primary" href="#owner-technologies-title">Manage updates</a><a class="button" href="#owner-review-title">Review updates</a></div>
+        </section>
+        <div data-owner-panel="status"><OwnerCloudActivity owner={Boolean(verifiedOwnerId)} cloud={ownerCloud} /></div>
+        <section class="card owner-technologies" aria-labelledby="owner-technologies-title" data-owner-panel="technologies" data-owner-cloud-state={ownerCloud?.state ?? 'unavailable'}>
+          <div class="section-heading">
+            <div class="owner-summary-heading">
+              <h2 id="owner-technologies-title">Your technologies</h2>
+              <p class="secondary">Open a technology to see versions and choose which updates to approve.</p>
+            </div>
+          </div>
+          {activeOwnerApprovals.length > 0 && <p class="secondary owner-cancellation">You can cancel scheduled updates before installation begins. Updates approved together are cancelled together.</p>}
+          <div class="owner-groups">
+            {ownerGroups.map(group => {
+              const installed = group.rows.find(row => row.name === corePackageByGroup[group.name])?.current ?? (group.name === 'TinaCMS' ? group.rows.find(row => row.name === '@tinacms/tinacms')?.current : undefined);
+              return <details class="owner-group" data-owner-technology-group={group.name} open={group.rows.some(row => row.state === 'available' || row.state === 'cooldown')}>
+              <summary><span class="owner-group-title"><strong>{group.name}</strong><small>{groupDescriptions[group.name]}{installed && <> · v{installed}</>}</small></span><span class="group-badges">{ownerGroupSummary(group.rows).map(item => <span class:list={['badge', item.tone]}>{item.text}</span>)}</span></summary>
+              <ul class="owner-technology-list" aria-label={`${group.name} technologies`}>
+                {group.rows.map(row => <li class="owner-technology-row" data-owner-technology-row={row.name} data-owner-row-state={row.state}>
+                  <div class="technology-name">
+                    <strong>{row.label}</strong>
+                    {(row.label !== row.name || row.approval && row.latest && row.latest !== row.approval.to) && <details class="owner-result-details"><summary>Details</summary><p class="secondary">Package: {row.name}</p>{row.approval && row.latest && row.latest !== row.approval.to && <p class="secondary">Latest release: {row.latest}</p>}</details>}
+                  </div>
+                  <div class="technology-versions">
+                    <span class="version"><small>Installed</small> {row.current ?? '—'}</span>
+                    <span class="version"><small>{row.approval ? 'Approved' : 'Latest'}</small> {row.approval?.to ?? row.latest ?? '—'}</span>
+                  </div>
+                  <div class="technology-status">
+                    <span class:list={['badge', row.approval ? cloudPhaseTone(row.approval.phase) : row.state === 'current' ? 'good' : row.state === 'blocked' ? 'bad' : ['unknown', 'review'].includes(row.state) ? 'neutral' : 'attention']}>{row.approval ? cloudPhaseLabels[row.approval.phase] : row.state === 'current' && implementedVersions.has(`${row.name}@${row.current}`) ? 'Implemented' : ownerRowLabels[row.state]}</span>
+                    {row.approval ? <>
+                      {row.approval.eligibleAt && row.approval.status === 'waiting' && <p class="secondary">This version is eligible after {formatted(row.approval.eligibleAt)} (PH)</p>}
+                      {row.approval.message && <details class="owner-result-details"><summary>Update details</summary><p class="secondary">{row.approval.message}</p></details>}
+                      {row.approval.runUrl && <a class="secondary" href={row.approval.runUrl} target="_blank" rel="noopener noreferrer">View results</a>}
+                    </> : <>
+                      {row.state === 'cooldown' && row.eligibleAt && <p class="secondary">Approve now. Checks start after {formatted(row.eligibleAt)} (PH).</p>}
+                      {row.guidance && <p class="secondary">{row.guidance}</p>}
+                    </>}
+                  </div>
+                  <div class="technology-action">
+                    {row.approval ? row.approval.cancellable !== false ? <button class="button" type="button" data-update-action={ownerCloudReady ? 'owner-cancel-version' : undefined} data-owner-label={row.label} data-owner-name={row.approval.name} data-owner-from={row.approval.from} data-owner-to={row.approval.to} disabled={!ownerCloudReady}>Cancel approval</button> : <a class="button" href="#owner-cloud-activity-title">See status</a> :
+                      (row.state === 'available' || row.state === 'cooldown') && row.current && row.latest ? <button class="button primary" type="button" data-update-action={ownerCloudReady ? 'owner-approve-version' : undefined} data-owner-label={row.label} data-owner-name={row.name} data-owner-from={row.current} data-owner-to={row.latest} disabled={!ownerCloudReady}>{row.state === 'cooldown' ? 'Schedule update' : 'Update'}</button> :
+                      row.reviewHref ? <a class="button" href={row.reviewHref}>Review update</a> : <span class="secondary">{row.state === 'current' ? 'No action needed' : 'Check again'}</span>}
+                  </div>
+                </li>)}
+              </ul>
+            </details>;
+            })}
+            <details class="owner-group" data-owner-technology-group="Platform and services">
+              <summary><span class="owner-group-title"><strong>Platform and services</strong><small>Hosting and connected services</small></span><span class="group-badges"><span class:list={['badge', infrastructureReview || providerEvidenceMissing ? 'attention' : 'neutral']}>{infrastructureReview || providerEvidenceMissing ? 'Needs review' : 'View services'}</span></span></summary>
+              <ul class="owner-technology-list" aria-label="Platform technologies">
+                <li class="owner-technology-row" data-owner-technology-row="node">
+                  <div class="technology-name"><strong>Node.js</strong><span class="secondary">Website runtime</span></div>
+                  <div class="technology-versions"><span class="version"><small>Installed</small> {configuredNode ?? '—'}</span><span class="version"><small>Latest</small> {technologyStack?.node.latest ?? '—'}</span></div>
+                  <div class="technology-status"><span class:list={['badge', technologyStack?.node.state === 'current' ? 'good' : nodeBaseline?.state === 'failed' ? 'bad' : 'neutral']}>{technologyStack?.node.state === 'current' ? 'Up to date' : nodeBaseline?.state === 'failed' ? 'On hold' : 'Needs review'}</span><p class="secondary">Website hosting needs to support this version.</p></div>
+                  <div class="technology-action"><a class="button" href="#stack-node-title">Review update</a></div>
+                </li>
+                {technologyStack?.actions.map(action => <li class="owner-technology-row" data-owner-technology-row={action.name}>
+                  <div class="technology-name"><strong>{action.name}</strong><span class="secondary">GitHub Actions</span></div>
+                  <div class="technology-versions"><span class="version"><small>Installed</small> {action.installed ?? '—'}</span><span class="version"><small>Latest</small> {action.latest ?? '—'}</span></div>
+                  <div class="technology-status"><span class:list={['badge', action.state === 'current' ? 'good' : 'neutral']}>{action.state === 'current' ? 'Up to date' : 'Needs review'}</span></div>
+                  <div class="technology-action">{action.state === 'current' ? <span class="secondary">No action needed</span> : <a class="button" href="#stack-actions-title">Review update</a>}</div>
+                </li>)}
+                {managedTechnologyServices.map(service => <li class="owner-technology-row">
+                  <div class="technology-name"><strong>{service.name}</strong><span class="secondary">{service.detail}</span></div>
+                  <div class="technology-versions"><span class="secondary">Updated by service</span></div>
+                  <div class="technology-status"><span class="badge neutral">Managed service</span></div>
+                  <div class="technology-action"><a class="button" href="#provider-health-title">Review service</a></div>
+                </li>)}
+              </ul>
+            </details>
+          </div>
+        </section>
+        <section class="card owner-review" aria-labelledby="owner-review-title" data-owner-panel="review">
+          <div class="section-heading"><div><h2 id="owner-review-title">Needs review</h2><p class="secondary">These updates need extra checks before they can be approved.</p></div><span class:list={['badge', ownerReviewCount ? 'attention' : 'neutral']}>{status?.githubState === 'available' ? `${ownerReviewCount} to review` : 'Check needed'}</span></div>
+          {(!status || status.githubState !== 'available' || unknownCount > 0 || technologyStack?.incomplete) && <p class="owner-evidence-note"><strong>Some update checks are incomplete.</strong> <a href="#attention-title">See detailed results</a></p>}
+          {security?.state === 'blocked' && <div class="owner-next-action warning-card"><div><strong>Security issues need attention</strong><p class="secondary">Review the security checks before applying updates.</p></div><a class="button" href="#security-title">Review security</a></div>}
+          {ownerReviewRows.length || nodeNeedsReview || actionsNeedingReview.length ? <ul class="owner-review-list">
+            {ownerReviewRows.map(row => <li><div><strong>{row.label}</strong><span class="secondary">{row.group} · {row.current ?? 'Version unknown'} → {row.approval?.to ?? row.latest ?? 'Check needed'}</span><p class="secondary">{row.approval?.phase === 'blocked' ? 'The update is on hold. Review its status for the next step.' : row.guidance ?? 'Review the checks before approving.'}</p></div><span class:list={['badge', row.state === 'blocked' || row.approval?.phase === 'blocked' ? 'bad' : 'attention']}>{row.state === 'blocked' || row.approval?.phase === 'blocked' ? 'On hold' : 'Needs review'}</span><a class="button" href={row.approval?.phase === 'blocked' ? '#owner-cloud-activity-title' : row.reviewHref ?? '#attention-title'}>View details</a></li>)}
+            {nodeNeedsReview && <li><div><strong>Node.js</strong><p class="secondary">Website hosting needs to support this version.</p></div><span class="badge attention">Needs review</span><a class="button" href="#stack-node-title">View details</a></li>}
+            {actionsNeedingReview.length > 0 && <li><div><strong>Automatic maintenance tools</strong><p class="secondary">{actionsNeedingReview.length} {actionsNeedingReview.length === 1 ? 'update needs' : 'updates need'} a compatibility check.</p></div><span class="badge attention">Needs review</span><a class="button" href="#stack-actions-title">View details</a></li>}
+          </ul> : <p class="secondary">{status?.githubState === 'available' ? 'No version updates need review right now.' : 'Check for updates to refresh the review list.'}</p>}
+          <div class="owner-review-footer"><div><strong>Security checks and connected services</strong><p class="secondary">View safety checks, temporary security exceptions and service details.</p></div><a class="button" href="#attention-title">Detailed checks</a></div>
+        </section>
+        <details class="update-details advanced-dashboard" id="advanced-update-controls" data-owner-panel="advanced" data-advanced-updates>
+          <summary>Advanced tools <span class="secondary">Detailed checks, Update All and release history</span></summary>
+          <div class="advanced-dashboard-body">
         <div class="build-context">
           <span>This editor build · {build.branch || 'Local workspace'} {build.commit && <>· <a href={`${github}/commit/${build.commit}`} target="_blank" rel="noopener noreferrer">{build.commit.slice(0, 7)}</a></>}</span>
           {status?.currentMain && <span>Current main · <a href={`${github}/commit/${status.currentMain}`} target="_blank" rel="noopener noreferrer">{status.currentMain.slice(0, 7)}</a></span>}
@@ -278,8 +447,6 @@ const qaGuidance = {
           <a href="#security-title">Security</a>
           <a href="#history-title">Activity</a>
         </nav>
-        <p class="action-feedback" role="status" aria-live="polite" data-update-feedback hidden></p>
-
         <section class="card next-action" aria-labelledby="next-action-title">
           <div>
             <h2 id="next-action-title">{nextAction.title}</h2>
@@ -308,7 +475,7 @@ const qaGuidance = {
             <h2 id="batch-title">Update All</h2>
             <span class:list={['badge', batchClass]}>{batchLabels[batchState]}</span>
           </div>
-          <p class="description">Review and test compatible npm updates across the stack together. Prepare All discovers eligible stable releases and compatible security fixes, including packages without a pending request. New majors, dedicated TinaCMS and TypeScript migrations, Node runtime changes and GitHub Actions pins use separate review paths.</p>
+          <p class="description">Test compatible updates together. Use Update All to review existing updates, or Prepare All to check for more. Larger updates need extra testing before approval.</p>
           <div class="batch-actions">
             {manageBatch && !batchInProgress ? directActions ? <button class="button primary" type="button" data-update-action="prepare" data-update-progress="prepare">Update All</button> : <a class="button primary" href={batchWorkflow} target="_blank" rel="noopener noreferrer">Update All</a> : <button class="button primary" type="button" data-update-progress="prepare" data-batch-testing={batchInProgress ? 'true' : undefined} disabled>Update All</button>}
             <button class="button primary" type="button" data-update-action={maintenanceReady ? 'prepare-maintenance' : undefined} data-maintenance-mode="all" data-update-progress="maintenance-all" disabled={!maintenanceReady}>Prepare All</button>
@@ -316,8 +483,9 @@ const qaGuidance = {
             {batch?.preparationUrl && <a class="text-link" href={batch.preparationUrl} target="_blank" rel="noopener noreferrer">View preparation results</a>}
             <a class="text-link" href={stackMonitorWorkflow} target="_blank" rel="noopener noreferrer">View scheduled review</a>
           </div>
-          {manageBatch ? <p class="secondary">{directActions ? 'Prepare All starts discovery, creates an isolated candidate and tests it. Update All reviews existing compatible requests. Every tested candidate still requires your approval.' : 'Open Update All in GitHub and run the workflow from main with your administrator account. Prepare All requires the configured owner connection.'} {batchInProgress && 'A review is in progress. Results refresh automatically while this page is visible.'}</p> : <p class="secondary">Open System Updates in the main editor using the DALAYON owner account to prepare or approve a batch.</p>}
-          <p class="description" role="status">{batch?.reason ?? batch?.qa?.reason ?? batchGuidance[batchState]}</p>
+          {manageBatch ? <p class="secondary">{directActions ? 'You will need to approve the listed updates after testing.' : 'The owner connection is unavailable. Open Update All in GitHub to run the checks.'} {batchInProgress && 'Results refresh automatically while this page is visible.'}</p> : <p class="secondary">Sign in as the DALAYON owner in the latest editor to prepare or approve updates.</p>}
+          <p class="description" role="status">{batchGuidance[batchState]}</p>
+          {(batch?.reason || batch?.qa?.reason) && <details class="owner-result-details"><summary>Test details</summary><p class="secondary">{batch?.reason ?? batch?.qa?.reason}</p></details>}
           {batch?.report && <div class="batch-report">
             <div class="section-heading"><h3>Combined review results</h3>{batch.sha && <a class="text-link" href={`${github}/commit/${batch.sha}`} target="_blank" rel="noopener noreferrer">Candidate {batch.sha.slice(0, 7)}</a>}</div>
             <dl class="batch-summary">
@@ -359,7 +527,7 @@ const qaGuidance = {
           </details>
           <div class="batch-approval">
             <h3>Approve tested batch</h3>
-            <p class="description">Approval applies only to the listed included updates and prepares private staging. Review the signed-in staging editor and site before a separate release decision.</p>
+            <p class="description">Approve the listed updates to create a private test preview. Review that preview before deciding to install the updates.</p>
             {batchState === 'ready' && manageBatch && batch?.sha ? <>
               <label for="batch-sha">Exact tested candidate SHA</label>
               <input id="batch-sha" readonly value={batch.sha} spellcheck="false" />
@@ -766,6 +934,10 @@ const qaGuidance = {
             <div class="link-buttons"><button class="button" type="button" data-copy-owner-id>Copy owner identifier</button><span class="secondary" role="status" data-owner-id-status></span></div>
           </details>
         </section>}
+          </div>
+        </details>
+          </div>
+        </div>
       </>}
     </main>
   </body>
@@ -774,12 +946,29 @@ const qaGuidance = {
 <script>
   import { beginEditorAction, setEditorControlBusy, showEditorFeedback, type EditorFeedbackTone } from './action-feedback.client';
   import { getSystemUpdateFeedback, isPendingSystemUpdate, type PendingSystemUpdate, type UpdateFeedbackSnapshot } from './system-update-feedback';
+  import { changedCloudProgress, cloudPhaseLabels } from './owner-cloud-progress';
   import { systemUpdateRepository } from '../lib/system-updates';
 
   const sectionLinks = [...document.querySelectorAll<HTMLAnchorElement>('.section-nav a')];
+  const ownerLinks = [...document.querySelectorAll<HTMLAnchorElement>('[data-owner-update-navigation] a')];
+  const ownerPanels = [...document.querySelectorAll<HTMLElement>('[data-owner-panel]')];
+  function showOwnerPanel(hash: string, target?: HTMLElement) {
+    const panel = target?.closest<HTMLElement>('[data-owner-panel]')?.dataset.ownerPanel ?? 'overview';
+    for (const section of ownerPanels) {
+      section.hidden = section.dataset.ownerPanel !== panel && !(panel === 'overview' && section.dataset.ownerPanel === 'status');
+    }
+    document.querySelector('[data-advanced-updates]')?.toggleAttribute('data-owner-batch-view', hash === '#batch-title');
+    const fallback = panel === 'technologies' ? '#owner-technologies-title' : panel === 'status' ? '#owner-cloud-activity-title' : panel === 'review' ? '#owner-review-title' : panel === 'advanced' ? '#advanced-update-controls' : '#owner-overview-title';
+    const link = ownerLinks.find(item => item.hash === hash) ?? ownerLinks.find(item => item.hash === fallback);
+    for (const item of ownerLinks) {
+      if (item === link) item.setAttribute('aria-current', 'location');
+      else item.removeAttribute('aria-current');
+    }
+  }
   function revealSection(hash: string) {
     const target = document.getElementById(hash.slice(1));
     if (!target) return;
+    showOwnerPanel(hash, target);
     for (let disclosure = target.closest('details'); disclosure; disclosure = disclosure.parentElement?.closest('details') ?? null) {
       disclosure.open = true;
     }
@@ -790,6 +979,7 @@ const qaGuidance = {
   }
   function updateSectionNavigation() {
     const target = location.hash ? revealSection(location.hash) : undefined;
+    if (!target) showOwnerPanel('');
     const groupedSection = target?.closest('[aria-labelledby="v4-title"]') ? '#typescript-migration-title' :
       target?.closest('[aria-labelledby="packages-title"]') ? '#technology-stack-title' :
       target?.closest('[aria-labelledby="owner-update-flow"]') ? '#release-title' :
@@ -835,8 +1025,35 @@ const qaGuidance = {
       else sessionStorage.setItem(key, JSON.stringify(value));
     } catch { /* Current-page feedback remains available when browser storage is blocked. */ }
   }
+  const groupPreferenceKey = 'dalayon-system-update-groups';
+  const savedGroupPreferences = readStored(groupPreferenceKey);
+  const groupPreferences: Record<string, boolean> = savedGroupPreferences && typeof savedGroupPreferences === 'object' && !Array.isArray(savedGroupPreferences) ? savedGroupPreferences : {};
+  document.querySelectorAll<HTMLDetailsElement>('details[data-owner-technology-group]').forEach(group => {
+    const name = group.dataset.ownerTechnologyGroup;
+    if (!name) return;
+    if (typeof groupPreferences[name] === 'boolean') group.open = groupPreferences[name];
+    group.querySelector(':scope > summary')?.addEventListener('click', () => {
+      groupPreferences[name] = !group.open;
+      store(groupPreferenceKey, groupPreferences);
+    });
+  });
   const storedPending = readStored(pendingKey);
   let pendingAction: PendingSystemUpdate | undefined = isPendingSystemUpdate(storedPending) ? storedPending : undefined;
+  const cloudProgress = document.querySelector<HTMLElement>('[data-cloud-progress-snapshot]')?.dataset.cloudProgressSnapshot;
+  if (cloudProgress) {
+    try {
+      const key = 'dalayon-owner-cloud-progress';
+      const current = JSON.parse(cloudProgress);
+      if (Array.isArray(current)) {
+        const changes = changedCloudProgress(readStored(key), current);
+        store(key, current);
+        for (const change of changes.slice(0, 3)) {
+          const tone = change.phase === 'applied' ? 'success' : 'warning';
+          showEditorFeedback(tone, `${cloudPhaseLabels[change.phase]} · ${change.count} approved version${change.count === 1 ? '' : 's'}. See Update status.`);
+        }
+      }
+    } catch { /* The recorded activity panel remains available when browser storage is blocked. */ }
+  }
   let submitting = false;
   let refreshing = false;
   let refreshTimer: number | undefined;
@@ -876,12 +1093,15 @@ const qaGuidance = {
       (!pending.candidateSha || button.dataset.candidateSha === pending.candidateSha) &&
       (!pending.number || Number(button.dataset.candidateNumber) === pending.number) &&
       (!pending.mode || button.dataset.maintenanceMode === pending.mode) &&
-      (!pending.name || button.dataset.maintenanceName === pending.name) &&
+      (!pending.name || button.dataset.maintenanceName === pending.name || button.dataset.ownerName === pending.name) &&
+      (!pending.from || button.dataset.ownerFrom === pending.from) &&
+      (!pending.to || button.dataset.ownerTo === pending.to) &&
       (!pending.target || button.dataset.retestTarget === pending.target));
     if (matching) return matching;
     if (pending.action === 'prepare') return document.querySelector<HTMLElement>('[data-update-progress="prepare"]');
     if (pending.action === 'prepare-maintenance') return [...document.querySelectorAll<HTMLElement>('[data-maintenance-mode]')].find(button => button.dataset.maintenanceMode === pending.mode && (button.dataset.maintenanceName ?? '') === (pending.name ?? '')) ?? null;
     if (pending.action === 'retest') return [...document.querySelectorAll<HTMLElement>('[data-retest-target]')].find(button => button.dataset.retestTarget === pending.target && button.dataset.candidateSha === pending.candidateSha && (!pending.number || Number(button.dataset.candidateNumber) === pending.number)) ?? null;
+    if (pending.action === 'owner-approve-version' || pending.action === 'owner-cancel-version') return [...document.querySelectorAll<HTMLElement>('[data-owner-name]')].find(button => button.dataset.ownerName === pending.name && button.dataset.ownerFrom === pending.from && button.dataset.ownerTo === pending.to) ?? null;
     return null;
   }
   if (pendingAction && feedback) {
@@ -937,7 +1157,16 @@ const qaGuidance = {
     if (!feedback || pendingAction || submitting || refreshing) return;
     const payload: Record<string, string | number | undefined> = { action };
     let confirmation = '';
-    if (action === 'prepare-maintenance') {
+    if (action === 'owner-approve-version' || action === 'owner-cancel-version') {
+      payload.name = button.dataset.ownerName;
+      payload.from = button.dataset.ownerFrom;
+      payload.to = button.dataset.ownerTo;
+      if (!payload.name || !payload.from || !payload.to) return;
+      const label = button.dataset.ownerLabel ?? payload.name;
+      confirmation = action === 'owner-approve-version' ?
+        `Approve ${label} ${payload.from} → ${payload.to}? We will test this version and install it when all checks pass. Website publication is a separate decision.` :
+        `Cancel the approval for ${label} ${payload.from} → ${payload.to}? Updates approved together will be cancelled together. Only pending updates can be cancelled.`;
+    } else if (action === 'prepare-maintenance') {
       payload.mode = button.dataset.maintenanceMode;
       if (button.dataset.maintenanceName) payload.name = button.dataset.maintenanceName;
     } else if (action === 'retest') {
@@ -977,7 +1206,8 @@ const qaGuidance = {
     if (confirmation && !window.confirm(confirmation)) return;
     submitting = true;
     disableActions(true);
-    const message = action === 'prepare' ? 'Starting combined update checks…' : action === 'prepare-maintenance' ?
+    const message = action === 'owner-approve-version' ? 'Saving your approval…' : action === 'owner-cancel-version' ? 'Cancelling approval…' :
+      action === 'prepare' ? 'Starting combined update checks…' : action === 'prepare-maintenance' ?
       payload.mode === 'security' ? `Checking compatible security fixes for ${payload.name}…` : payload.mode === 'package' ? `Preparing ${payload.name} for private tests…` : 'Discovering eligible updates and preparing private tests…' :
       action === 'retest' ? 'Starting the exact compatibility retest…' : 'Submitting the exact update review…';
     const progress = beginEditorAction(button, message);
@@ -991,7 +1221,7 @@ const qaGuidance = {
       const result = await response.json().catch(() => undefined);
       const message = typeof result?.message === 'string' ? result.message : 'The update request could not be verified. Refresh to check its status.';
       if (response.status === 202) {
-        const tracking = { action, runId: result?.runId, baseSha: result?.baseSha, startedAt: Date.now(), candidateSha: payload.sha, number: payload.number, mode: payload.mode, name: payload.name, target: payload.target };
+        const tracking = { action, runId: result?.runId, baseSha: result?.baseSha, startedAt: Date.now(), candidateSha: payload.sha, number: payload.number, mode: payload.mode, name: payload.name, target: payload.target, from: payload.from, to: payload.to };
         if (isPendingSystemUpdate(tracking)) {
           pendingAction = tracking;
           store(pendingKey, tracking);
@@ -1054,7 +1284,7 @@ const qaGuidance = {
 <style>
   :global(html) { background: #f5f7fa; color: #16243b; color-scheme: light; font: 14px/1.5 system-ui, sans-serif; }
   :global(body) { margin: 0; }
-  main { display: grid; gap: 14px; max-width: 1160px; margin-inline: auto; padding: clamp(16px, 3vw, 34px); }
+  main { display: grid; gap: 12px; max-width: 1360px; margin-inline: auto; padding: clamp(14px, 3vw, 28px); }
   h1, h2, h3, p { margin: 0; }
   h1 { font-size: clamp(1.7rem, 4vw, 2rem); line-height: 1.18; letter-spacing: -.025em; }
   h2 { font-size: 1.08rem; line-height: 1.35; font-weight: 700; }
@@ -1079,6 +1309,76 @@ const qaGuidance = {
   .section-nav a { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 11px; box-sizing: border-box; border: 1px solid transparent; border-radius: 6px; color: #43516a; font-size: .87rem; font-weight: 650; text-decoration: none; white-space: nowrap; }
   .section-nav a:hover, .section-nav a[aria-current='location'] { color: #153f76; background: #e7effb; }
   .section-nav a[aria-current='location'] { border-color: #c6d9f1; }
+  .owner-workspace { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 16px; align-items: start; min-width: 0; }
+  .owner-workspace-content { display: grid; gap: 12px; min-width: 0; align-content: start; }
+  .owner-workspace-content > [hidden] { display: none !important; }
+  .owner-navigation { position: sticky; top: 12px; display: grid; gap: 3px; background: #fff; padding: 8px; border: 1px solid #d6dfe9; border-radius: 10px; min-width: 0; }
+  .owner-navigation a { display: flex; align-items: center; gap: 9px; min-height: 38px; padding: 7px 9px; border-radius: 6px; color: #43516a; font-size: .93rem; font-weight: 550; line-height: 1.4; text-decoration: none; box-sizing: border-box; }
+  .owner-navigation svg { flex: 0 0 18px; }
+  .owner-navigation a:hover { background: #f1f5fa; color: #244f8f; }
+  .owner-navigation a[aria-current='location'] { background: #e5eefb; color: #153f76; font-weight: 700; }
+  .owner-overview-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .owner-overview-actions .button { min-height: 36px; font-size: .85rem; }
+  .owner-review-list { list-style: none; padding: 0; margin: 0; border: 1px solid #d6dfe9; border-radius: 8px; overflow: hidden; }
+  .owner-review-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 12px; padding: 12px; border-top: 1px solid #e4e9f1; }
+  .owner-review-list li:first-child { border-top: 0; }
+  .owner-review-list li > div { display: grid; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+  .owner-review-list .button, .owner-review-footer .button { font-size: .85rem; min-height: 34px; }
+  .owner-review-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid #e4e9f1; padding-top: 10px; }
+  .owner-summary, .owner-technologies { gap: 10px; }
+  .owner-summary-heading { display: grid; gap: 2px; min-width: 0; }
+  .owner-summary-heading .secondary { overflow-wrap: anywhere; }
+  .owner-overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid #dce5f1; border-radius: 8px; background: #f4f7fc; overflow: hidden; }
+  .owner-overview div { display: grid; align-content: start; min-width: 0; padding: 8px 14px 9px; gap: 2px; }
+  .owner-overview div + div { border-left: 1px solid #dce5f1; }
+  .owner-overview strong { font-size: 1.5rem; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .owner-overview span { color: #43516a; font-size: .81rem; font-weight: 600; line-height: 1.35; }
+  .owner-summary .description { max-width: none; line-height: 1.4; font-size: .9rem; }
+  .owner-evidence-note { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; padding: 7px 9px; border-left: 3px solid #d7b875; background: #fffbf0; color: #6d4b0c; font-size: .83rem; }
+  .owner-evidence-note a { font-weight: 650; }
+  .owner-cancellation { background: #f4f7fc; padding: 7px 10px; border-radius: 6px; line-height: 1.4; }
+  .owner-groups { display: grid; gap: 6px; }
+  .owner-group { min-width: 0; border: 1px solid #d6dfe9; border-radius: 8px; }
+  .owner-group > summary { min-height: 58px; display: flex; align-items: center; gap: 8px 12px; padding: 10px 14px; cursor: pointer; color: #244f8f; box-sizing: border-box; }
+  .owner-group-title { display: grid; flex: 1; min-width: 0; gap: 2px; line-height: 1.3; }
+  .owner-group-title strong { color: #16243b; font-size: .98rem; font-weight: 650; }
+  .owner-group-title small { color: #52627a; font-size: .82rem; font-weight: 400; }
+  .group-badges { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; max-width: 60%; }
+  .group-badges .badge { white-space: normal; text-align: center; }
+  .owner-group[open] > summary { background: #f7f9fc; border-bottom: 1px solid #e4e9f1; border-radius: 7px 7px 0 0; }
+  .owner-group > summary::after { content: ''; flex: 0 0 7px; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); }
+  .owner-group[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
+  .owner-group > summary:hover { background: #edf3fb; border-radius: 7px; }
+  .owner-group > summary::-webkit-details-marker { display: none; }
+  .owner-technology-list { margin: 0; padding: 0; list-style: none; }
+  .owner-technology-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .85fr) minmax(0, 1.2fr) minmax(110px, auto); gap: 6px 12px; align-items: center; padding: 8px 10px; border-top: 1px solid #e4e9f1; }
+  .owner-technology-row:first-child { border-top: 0; }
+  .owner-technology-row > div { min-width: 0; overflow-wrap: anywhere; }
+  .owner-technology-row .secondary { line-height: 1.35; font-size: .78rem; }
+  .technology-name { display: grid; gap: 1px; line-height: 1.35; }
+  .technology-name strong { font-size: .93rem; }
+  .technology-versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; font-variant-numeric: tabular-nums; }
+  .technology-versions .version { display: grid; gap: 1px; font-weight: 600; min-width: 0; line-height: 1.35; }
+  .technology-versions small { color: #43516a; font-size: .73rem; font-weight: 400; }
+  .technology-versions > .secondary:only-child { grid-column: 1 / -1; }
+  .technology-status { display: grid; gap: 3px; }
+  .technology-action { display: flex; justify-content: flex-end; }
+  .technology-action .button { min-height: 34px; text-align: center; justify-content: center; font-size: .83rem; padding: 4px 10px; }
+  .technology-action .secondary { text-align: right; }
+  .owner-result-details summary { cursor: pointer; font-weight: 600; color: #244f8f; font-size: .82rem; }
+  .owner-result-details p { margin-top: 5px; }
+  .advanced-dashboard > summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .advanced-dashboard > summary > .secondary { margin-left: auto; font-weight: 400; font-size: .8rem; }
+  .owner-next-action { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 15px; background: #eef3fa; border-radius: 7px; padding: 12px; }
+  .owner-next-action.warning-card { background: #fffbf0; border: 1px solid #d7b875; }
+  .owner-next-action p { margin-top: 2px; }
+  .advanced-dashboard-body { display: grid; gap: 14px; border-top: 1px solid #d6dfe9; padding: 12px; }
+  .advanced-dashboard[data-owner-batch-view] { border: 0; padding: 0; background: transparent; }
+  .advanced-dashboard[data-owner-batch-view] > summary { display: none; }
+  .advanced-dashboard[data-owner-batch-view] > .advanced-dashboard-body { padding: 0; border: 0; }
+  .advanced-dashboard[data-owner-batch-view] > .advanced-dashboard-body > :not(.action-grid) { display: none; }
+  .advanced-dashboard[data-owner-batch-view] .action-grid { grid-template-columns: minmax(0, 1fr); }
+  .advanced-dashboard[data-owner-batch-view] .action-grid > :not([data-batch-update-state]) { display: none; }
   .attention-list, .test-steps { list-style: none; margin: 0; padding: 0; }
   .attention-list li + li, .test-steps li + li { border-top: 1px solid #e4e9f1; }
   .attention-list a, .test-steps li { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 7px 12px; padding: 9px 0; overflow-wrap: anywhere; }
@@ -1188,10 +1488,42 @@ const qaGuidance = {
     .section-nav { position: sticky; top: 0; z-index: 3; box-shadow: 0 2px 8px rgb(22 36 59 / 7%); }
     :is(h2, h3[id], section[id], li[id], details[id], .action-feedback) { scroll-margin-top: 65px; }
   }
-  @media (max-width: 950px) { .action-grid { grid-template-columns: 1fr; } }
-  @media (max-width: 800px) { .workflow-grid, .v4-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 1150px) {
+    .action-grid { grid-template-columns: 1fr; }
+    .owner-technology-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 5px 10px; }
+  }
+  @media (max-width: 900px) {
+    .owner-workspace { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .owner-navigation { position: static; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .owner-navigation a { min-width: 0; }
+  }
+  @media (max-width: 800px) {
+    .workflow-grid, .v4-grid { grid-template-columns: 1fr; }
+    .technology-action { justify-content: flex-end; align-self: center; }
+  }
   @media (max-width: 600px) {
     .overview-grid, .next-action { grid-template-columns: 1fr; gap: 8px; }
+    .owner-overview div { padding: 8px; }
+    .owner-overview strong { font-size: 1.3rem; }
+    .owner-overview span { font-size: .75rem; }
+    .owner-technology-row { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 5px 10px; }
+    .technology-versions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .technology-action { justify-content: flex-end; }
+    .technology-action .button { width: fit-content; min-height: 36px; }
+    .owner-navigation { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .owner-navigation a { min-height: 40px; font-size: .88rem; }
+    .owner-review-list li { grid-template-columns: minmax(0, 1fr) auto; }
+    .owner-review-list li > div { grid-column: 1 / -1; }
+    .owner-review-list .button { justify-self: end; }
+    .owner-review-footer { align-items: flex-start; flex-direction: column; }
+    .owner-group > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 10px; }
+    .owner-group-title { grid-column: 1; grid-row: 1; }
+    .group-badges { grid-column: 1 / -1; grid-row: 2; max-width: none; justify-content: flex-start; }
+    .owner-group > summary::after { grid-column: 2; grid-row: 1; justify-self: end; }
+    .advanced-dashboard > summary > .secondary { flex-basis: 100%; margin-left: 0; }
+    .owner-next-action { grid-template-columns: minmax(0, 1fr); }
+    .owner-next-action .button { justify-content: center; }
+    .advanced-dashboard-body { padding: 6px; }
     .metric { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
     .metric p:last-child { grid-column: 1 / -1; }
     .metric-value { font-size: 1.35rem; text-align: end; }
@@ -1201,6 +1533,13 @@ const qaGuidance = {
     .app-header .button, .next-action .button { width: 100%; justify-content: center; }
   }
   @media (max-width: 420px) {
+    .owner-overview { grid-template-columns: 1fr; }
+    .owner-overview div { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; padding: 7px 10px; }
+    .owner-overview div + div { border-left: 0; border-top: 1px solid #dce5f1; }
+    .owner-overview strong { font-size: 1.15rem; text-align: end; }
+    .owner-technology-row { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); }
+    .technology-name { grid-column: 1 / -1; }
+    .technology-versions { grid-column: 1 / -1; }
     .attention-list a { grid-template-columns: minmax(0, 1fr); gap: 5px; }
     .batch-summary { gap: 5px; }
     .batch-summary div { min-width: 0; padding: 7px; overflow-wrap: anywhere; }
