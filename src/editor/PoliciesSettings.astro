@@ -61,6 +61,8 @@ const policies = policyDefinitions.map((definition, index) => {
   const statusStyle = !document ? 'neutral' : ready ? 'good' : 'attention';
   return { ...definition, document, metadata, reviewItems, status, statusStyle };
 });
+const unavailableCount = policies.filter(policy => !policy.document).length + Number(!legalInformation);
+const refreshResult = unavailableCount === policies.length + 1 ? 'failed' : unavailableCount > 0 ? 'warning' : 'success';
 
 const descriptions = {
   'privacy-policy': 'How DALAYON handles personal information, website inquiries, bookings, and newsletter signups.',
@@ -87,14 +89,14 @@ const editorUrl = (route: string) => `/admin/index.html#/~${route}`;
     <title>Policies | DALAYON</title>
   </head>
   <body>
-    <main>
+    <main data-policy-refresh-result={refreshResult}>
       <header class="page-heading">
         <div>
           <nav class="breadcrumb" aria-label="Breadcrumb"><a href={editorUrl('/_cms/settings')} target="_top">Global Settings</a><span aria-hidden="true">/</span><span aria-current="page">Policies</span></nav>
           <h1>Policies</h1>
           <p>Manage your website's privacy policy, terms and shared legal information.</p>
         </div>
-        <a class="button secondary" href={policiesEditorRoute}>Refresh status</a>
+        <a class="button secondary" href={policiesEditorRoute} data-policy-refresh>Refresh status</a>
       </header>
 
       <section aria-labelledby="written-policies">
@@ -168,6 +170,41 @@ const editorUrl = (route: string) => `/admin/index.html#/~${route}`;
     </main>
   </body>
 </html>
+
+<script>
+  import { beginEditorAction } from './action-feedback.client';
+  let refreshing = false;
+  document.addEventListener('click', async event => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const refreshLink = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('[data-policy-refresh]') : null;
+    if (!refreshLink) return;
+    event.preventDefault();
+    if (refreshing) return;
+    refreshing = true;
+    const feedback = beginEditorAction(refreshLink, 'Refreshing saved policy and legal details…');
+    try {
+      const response = await fetch(refreshLink.href, { credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok) throw new Error('Policy status response unavailable.');
+      const updatedPage = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const updatedMain = updatedPage.querySelector<HTMLElement>('main[data-policy-refresh-result]');
+      const currentMain = document.querySelector<HTMLElement>('main[data-policy-refresh-result]');
+      const result = updatedMain?.dataset.policyRefreshResult;
+      if (!currentMain || !updatedMain || !['success', 'warning', 'failed'].includes(result ?? '')) throw new Error('Policy status response invalid.');
+      // Use the same server-rendered view as a regular refresh, keeping the notification visible.
+      const focused = document.activeElement === refreshLink;
+      const replacement = document.importNode(updatedMain, true);
+      currentMain.replaceWith(replacement);
+      if (focused) replacement.querySelector<HTMLAnchorElement>('[data-policy-refresh]')?.focus({ preventScroll: true });
+      if (result === 'failed') feedback.finish('failed', 'Policy status could not be loaded. Please try again.');
+      else if (result === 'warning') feedback.finish('warning', 'Some saved policy or legal information is unavailable.');
+      else feedback.finish('success', 'Saved policy and legal details refreshed.');
+    } catch {
+      feedback.finish('failed', 'Policy status refresh failed. Displayed details may be out of date.');
+    } finally {
+      refreshing = false;
+    }
+  });
+</script>
 
 <style>
   :global(html) { background: #f8f9fc; color: #16243b; color-scheme: light; font: 14px/1.5 system-ui, sans-serif; }

@@ -77,6 +77,8 @@ export function createFilteredDocumentActions(cms: TinaCMS, container: HTMLEleme
       }
       pending = true;
       input.disabled = cancel.disabled = submit.disabled = true;
+      submit.setAttribute('aria-busy', 'true');
+      submit.textContent = rename ? 'Renaming…' : 'Deleting…';
       errorMessage.textContent = '';
       try {
         const newPath = await perform(name);
@@ -89,6 +91,8 @@ export function createFilteredDocumentActions(cms: TinaCMS, container: HTMLEleme
       } finally {
         pending = false;
         input.disabled = cancel.disabled = submit.disabled = false;
+        submit.removeAttribute('aria-busy');
+        submit.textContent = label;
       }
     };
   }

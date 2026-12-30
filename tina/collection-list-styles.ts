@@ -56,6 +56,22 @@ ${dialog} {
 ${dialog}::backdrop { background: #12132666; }
 ${dialog} form label { display: grid; gap: 4px; }
 ${dialog} button:focus-visible, ${dialog} a:focus-visible { outline: 2px solid #2563eb; }
+${dialog} button[aria-busy="true"]::before {
+  content: '';
+  display: inline-block;
+  width: .9em;
+  height: .9em;
+  margin-inline-end: .45em;
+  vertical-align: -.1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: dalayon-collection-action-spin .8s linear infinite;
+}
+@keyframes dalayon-collection-action-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  ${dialog} button[aria-busy="true"]::before { animation: none; }
+}
 
 @media (max-width: 739px) {
   /* Tina's search input wrapper otherwise reserves 200px beside the submit button. */

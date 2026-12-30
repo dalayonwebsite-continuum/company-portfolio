@@ -11,7 +11,7 @@ declare const __DALAYON_SYSTEM_UPDATE_BUILD__: SystemUpdateBuild;
 
 const headers = { 'Cache-Control': 'private, no-store, no-transform', 'X-Robots-Tag': 'noindex, nofollow',
   'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' };
-const respond = (status: number, message: string) => Response.json({ message }, { status, headers });
+const respond = (status: number, message: string, details?: { runId?: number; baseSha?: string }) => Response.json({ message, ...details }, { status, headers });
 let dispatching = false;
 
 async function claimAction(action: string) {
@@ -50,7 +50,8 @@ export const POST: APIRoute = async ({ request, url, cookies }) => {
     const unavailable = validateSystemUpdateAction(action, status);
     if (unavailable) return respond(status.currentMain && status.githubState === 'available' ? 409 : 503, unavailable);
     if (!await claimAction(action.action)) return respond(409, 'An update request was recently submitted. Check the workflow before retrying.');
-    if (!await dispatchSystemUpdate(action, token)) return respond(503, 'GitHub could not accept the request. Check the Actions connection.');
+    const dispatched = await dispatchSystemUpdate(action, token);
+    if (!dispatched) return respond(503, 'GitHub could not accept the request. Check the Actions connection.');
     const confirmations = { prepare: 'Update review started. Check the testing progress shortly.',
       approve: 'Private staging approval submitted. Check the staging results shortly.',
       'stage-major': 'Major update private staging approval submitted. Check the staging results shortly.',
@@ -58,7 +59,7 @@ export const POST: APIRoute = async ({ request, url, cookies }) => {
       'review-actions': 'Infrastructure review started. Check the exact workflow results shortly.',
       'apply-release': 'Final release approval submitted. Verify the guarded workflow result and the new private Ready deployment. Website publication remains separate.',
       'prepare-release': 'Private release preparation submitted. Review the isolated candidate and its new tests before applying it to main.' };
-    return respond(202, confirmations[action.action]);
+    return respond(202, confirmations[action.action], { ...dispatched, baseSha: status.currentMain });
   } catch {
     return respond(503, 'The request could not be confirmed. Check the workflow status before retrying.');
   } finally { dispatching = false; }
