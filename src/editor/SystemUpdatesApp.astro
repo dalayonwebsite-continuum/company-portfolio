@@ -4,8 +4,8 @@ import { compareStableVersions, stableVersion, systemUpdateAdvisory, systemUpdat
 import { isUpdatePreview } from '../lib/update-preview';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
 import { getSystemUpdateStatus, systemUpdateCacheMinutes, type QaStatus } from './system-updates';
-import { getSystemUpdateActionAvailability } from './system-update-actions';
-import { getSystemUpdateAttention } from '../lib/system-update-monitor';
+import { getSystemUpdateActionAvailability, maintenancePackageEligible, maintenanceSecurityEligible, validateSystemUpdateAction, type SystemUpdateAction } from './system-update-actions';
+import { getSystemUpdateAttention, type SystemUpdateAttentionItem } from '../lib/system-update-monitor';
 import { getSystemUpdateMonitorStatus, loadSystemUpdateSecurityAudit } from './system-update-monitor';
 import { managedTechnologyServices } from '../lib/technology-stack';
 import { loadProviderCompatibility } from './provider-compatibility';
@@ -53,7 +53,24 @@ const batchState = batch?.state ?? 'unverified';
 const manageBatch = !isUpdatePreview && (!hosted || Boolean(verifiedOwnerId));
 const directActions = manageBatch && hosted && getSystemUpdateActionAvailability(build).configured;
 const batchInProgress = ['preparing', 'awaiting-tests', 'testing'].includes(batchState);
-const anyTesting = batchInProgress || ['preparing', 'testing'].includes(status?.automaticTypeScript?.state ?? '') || status?.staging.qa?.state === 'running' || status?.openRequests.some(request => request.qa?.state === 'running' || request.platformQa?.state === 'running') || status?.activity?.some(run => run.kind === 'apply-system-release.yml' && ['queued', 'in_progress', 'requested', 'waiting'].includes(run.state));
+const maintenanceReady = Boolean(directActions && status?.githubState === 'available' && status.currentMain && !batchInProgress && batchState !== 'unverified');
+function retestAllowed(target: Extract<SystemUpdateAction, {action: 'retest'}>['target'], sha?: string, number?: number) {
+  return Boolean(directActions && status && sha && !validateSystemUpdateAction({ action: 'retest', target, sha, number }, status));
+}
+function attentionAction(item: SystemUpdateAttentionItem): { label: string; action: Extract<SystemUpdateAction, { action: 'prepare-maintenance' | 'retest' }> } | undefined {
+  if (!status) return undefined;
+  const pkg = status.packages.find(pkg => item.key === `package:${pkg.name}:${pkg.latest}`);
+  if (maintenanceReady && pkg && maintenancePackageEligible(status, pkg.name)) return { label: 'Prepare update', action: { action: 'prepare-maintenance', mode: 'package', name: pkg.name } };
+  const finding = security?.findings?.find(finding => item.key === `security:${finding.category}:${finding.name}:${finding.severity}`);
+  if (maintenanceReady && finding && maintenanceSecurityEligible(status, security, finding.name)) return { label: 'Fix security issue', action: { action: 'prepare-maintenance', mode: 'security', name: finding.name } };
+  if (maintenanceReady && item.key.startsWith('stack:batch:')) return { label: 'Prepare All', action: { action: 'prepare-maintenance', mode: 'all' } };
+  const request = status.openRequests.find(request => item.href === `#request-${request.number}`);
+  if (request && retestAllowed('request', request.sha, request.number)) return { label: 'Retest', action: { action: 'retest', target: 'request', sha: request.sha, number: request.number } };
+  if (item.href === '#batch-title' && batch?.sha && retestAllowed('batch', batch.sha)) return { label: 'Retest', action: { action: 'retest', target: 'batch', sha: batch.sha } };
+  if (item.href === '#staging-title' && status.staging.sha && status.staging.qa?.state !== 'passed' && retestAllowed('stage', status.staging.sha)) return { label: 'Retest', action: { action: 'retest', target: 'stage', sha: status.staging.sha } };
+  return undefined;
+}
+const anyTesting = batchInProgress || ['preparing', 'testing'].includes(status?.automaticTypeScript?.state ?? '') || status?.mainQa?.state === 'running' || status?.staging.qa?.state === 'running' || status?.openRequests.some(request => request.qa?.state === 'running' || request.platformQa?.state === 'running') || status?.activity?.some(run => ['apply-system-release.yml', 'retest-system-update.yml'].includes(run.kind) && ['queued', 'in_progress', 'requested', 'waiting'].includes(run.state));
 const appliedStage = status?.staging.appliedRelease ?? status?.staging.appliedMigration;
 const stageFresh = status?.staging.mainFreshness === 'current';
 const previewReady = stageFresh && status?.staging.preview === 'verified';
@@ -224,7 +241,7 @@ const qaGuidance = {
   <body>
     <main data-auto-refresh={anyTesting ? 'true' : undefined} data-update-feedback-snapshot={authorized && status ? JSON.stringify({
       checkedAt: status.checkedAt, githubState: status.githubState, currentMain: status.currentMain, activity: status.activity,
-      batch: { state: status.batch.state, preparationUrl: status.batch.preparationUrl, report: status.batch.report && { runId: status.batch.report.runId, mainSha: status.batch.report.mainSha } },
+      batch: { state: status.batch.state, preparationUrl: status.batch.preparationUrl, report: status.batch.report && { runId: status.batch.report.runId, mainSha: status.batch.report.mainSha, maintenanceMode: status.batch.report.maintenanceMode, maintenancePackage: status.batch.report.maintenancePackage } },
     }) : undefined}>
       <header class="app-header">
         <div>
@@ -275,7 +292,12 @@ const qaGuidance = {
         <section class:list={['card', (attention.count || attention.incomplete) && 'warning-card']} aria-labelledby="attention-title" data-system-update-attention={status?.checkedAt ?? new Date().toISOString()} data-attention-count={attention.count === null ? '' : attention.count} data-attention-incomplete={String(attention.incomplete)}>
           <div class="section-heading"><h2 id="attention-title">Needs your attention</h2><span class:list={['badge', attention.count || attention.incomplete ? 'attention' : 'good']}>{attention.count === null ? 'Count unavailable' : `${attention.count}${attention.incomplete ? '+' : ''} to review`}</span></div>
           {attention.incomplete && <p class="description">Some update or security results could not be verified. The available count may be incomplete.</p>}
-          {attention.items.length ? <ul class="attention-list">{attention.items.map(item => <li><a href={item.href}><span><strong>{item.label}</strong>{item.detail && <small>{item.detail}</small>}</span><span class:list={['badge', item.state === 'ready' ? 'good' : item.state === 'warning' ? 'attention' : 'neutral']}>{item.state === 'ready' ? 'Ready' : item.state === 'warning' ? 'Needs attention' : 'Review'}</span></a></li>)}</ul> : <p class="description">{attention.incomplete ? 'Refresh to check unavailable results.' : 'No new items require review.'}</p>}
+          {attention.items.length ? <ul class="attention-list">{attention.items.map(item => {
+            const direct = attentionAction(item);
+            return <li><a href={item.href}><span><strong>{item.label}</strong>{item.detail && <small>{item.detail}</small>}</span><span class:list={['badge', item.state === 'ready' ? 'good' : item.state === 'warning' ? 'attention' : 'neutral']}>{item.state === 'ready' ? 'Ready' : item.state === 'warning' ? 'Needs attention' : 'Review'}</span></a>
+              {direct && <div class="attention-actions"><button class="button" type="button" data-update-action={direct.action.action} data-maintenance-mode={direct.action.action === 'prepare-maintenance' ? direct.action.mode : undefined} data-maintenance-name={direct.action.action === 'prepare-maintenance' ? direct.action.name : undefined} data-retest-target={direct.action.action === 'retest' ? direct.action.target : undefined} data-candidate-sha={direct.action.action === 'retest' ? direct.action.sha : undefined} data-candidate-number={direct.action.action === 'retest' ? direct.action.number : undefined}>{direct.label}</button></div>}
+            </li>;
+          })}</ul> : <p class="description">{attention.incomplete ? 'Refresh to check unavailable results.' : 'No new items require review.'}</p>}
           <p class="secondary">Next scheduled discovery: {formatted(nextDiscovery)} (PH) · Next stack review: {formatted(nextStackReview)} (PH). Actual start time depends on GitHub scheduling.</p>
           {monitor ? <><p class="secondary">Automatic owner email checks: {monitor.enabled ? 'Enabled for the live website' : 'Pending activation'} · {monitor.senderConfigured ? 'Sender configured' : 'Sender unverified or unavailable'} · {monitor.checkedAt ? `Last scan ${formatted(monitor.checkedAt)} (PH)` : 'No scheduled scan recorded'}{monitor.lastNotificationAt && ` · Last notification ${formatted(monitor.lastNotificationAt)} (PH)`} · Last delivery status: {monitor.notification.replaceAll('-', ' ')}.</p>
             {['failed', 'unknown'].includes(monitor.notification) && <p class="request-notice">Notification delivery needs review. Check the owner inbox and automatic scan history before retrying.</p>}</> : <p class="secondary">Automatic email monitor status unavailable.</p>}
@@ -286,24 +308,28 @@ const qaGuidance = {
             <h2 id="batch-title">Update All</h2>
             <span class:list={['badge', batchClass]}>{batchLabels[batchState]}</span>
           </div>
-          <p class="description">Review and test all compatible npm dependency requests across the stack together. New majors, dedicated TinaCMS and TypeScript migrations, Node runtime changes and GitHub Actions pins use individual review paths. Automatic daily checks prepare eligible batches and notify the owner when the exact tests pass.</p>
+          <p class="description">Review and test compatible npm updates across the stack together. Prepare All discovers eligible stable releases and compatible security fixes, including packages without a pending request. New majors, dedicated TinaCMS and TypeScript migrations, Node runtime changes and GitHub Actions pins use separate review paths.</p>
           <div class="batch-actions">
             {manageBatch && !batchInProgress ? directActions ? <button class="button primary" type="button" data-update-action="prepare" data-update-progress="prepare">Update All</button> : <a class="button primary" href={batchWorkflow} target="_blank" rel="noopener noreferrer">Update All</a> : <button class="button primary" type="button" data-update-progress="prepare" data-batch-testing={batchInProgress ? 'true' : undefined} disabled>Update All</button>}
+            <button class="button primary" type="button" data-update-action={maintenanceReady ? 'prepare-maintenance' : undefined} data-maintenance-mode="all" data-update-progress="maintenance-all" disabled={!maintenanceReady}>Prepare All</button>
             <a class="button" data-refresh-updates href={`${systemUpdatesEditorRoute}?refresh=1#batch-title`}>Refresh results</a>
             {batch?.preparationUrl && <a class="text-link" href={batch.preparationUrl} target="_blank" rel="noopener noreferrer">View preparation results</a>}
             <a class="text-link" href={stackMonitorWorkflow} target="_blank" rel="noopener noreferrer">View scheduled review</a>
           </div>
-          {manageBatch ? <p class="secondary">{directActions ? 'Select Update All to start an isolated candidate and test compatible updates together.' : 'Open Update All in GitHub and run the workflow from main with your administrator account.'} {batchInProgress && 'A review is in progress. Results refresh automatically while this page is visible.'}</p> : <p class="secondary">Open System Updates in the main editor using the DALAYON owner account to prepare or approve a batch.</p>}
+          {manageBatch ? <p class="secondary">{directActions ? 'Prepare All starts discovery, creates an isolated candidate and tests it. Update All reviews existing compatible requests. Every tested candidate still requires your approval.' : 'Open Update All in GitHub and run the workflow from main with your administrator account. Prepare All requires the configured owner connection.'} {batchInProgress && 'A review is in progress. Results refresh automatically while this page is visible.'}</p> : <p class="secondary">Open System Updates in the main editor using the DALAYON owner account to prepare or approve a batch.</p>}
           <p class="description" role="status">{batch?.reason ?? batch?.qa?.reason ?? batchGuidance[batchState]}</p>
           {batch?.report && <div class="batch-report">
             <div class="section-heading"><h3>Combined review results</h3>{batch.sha && <a class="text-link" href={`${github}/commit/${batch.sha}`} target="_blank" rel="noopener noreferrer">Candidate {batch.sha.slice(0, 7)}</a>}</div>
             <dl class="batch-summary">
-              <div><dt>Included</dt><dd>{batch.report.included.length}</dd></div>
+              <div><dt>Included requests</dt><dd>{batch.report.included.length}</dd></div>
+              {(batch.report.prepared?.length ?? 0) > 0 && <div><dt>Prepared packages</dt><dd>{batch.report.prepared?.length}</dd></div>}
               <div><dt>Blocked</dt><dd>{batch.report.blocked.length}</dd></div>
               <div><dt>Separate review</dt><dd>{batch.report.excluded.length}</dd></div>
             </dl>
             <div class="staging-check"><span class:list={['badge', batchState === 'released' ? 'good' : statusClass(batch.qa)]}>{batchState === 'released' ? 'Released after verification' : batch.qa ? qaLabels[batch.qa.state] : 'Combined QA not run'}</span>{batch.qa?.url && <a href={batch.qa.url} target="_blank" rel="noopener noreferrer">View combined test results</a>} <span class="secondary">Base <a href={`${github}/commit/${batch.report.mainSha}`} target="_blank" rel="noopener noreferrer">{batch.report.mainSha.slice(0, 7)}</a>{batch.qa?.checkedAt && ` · ${formatted(batch.qa.checkedAt)} (PH)`}</span></div>
+            {batch.sha && ['failed', 'stale', 'unverified', 'awaiting-tests'].includes(batchState) && <button class="button" type="button" data-update-action={retestAllowed('batch', batch.sha) ? 'retest' : undefined} data-retest-target="batch" data-candidate-sha={batch.sha} disabled={!retestAllowed('batch', batch.sha)}>Retest combined candidate</button>}
             {batch.qa?.steps?.length ? <ul class="test-steps" aria-label="Combined compatibility test results">{batch.qa.steps.map(step => <li><span>{step.name}</span><span class:list={['badge', step.state === 'success' ? 'good' : ['failure', 'cancelled', 'timed_out'].includes(step.state) ? 'bad' : 'neutral']}>{step.state.replaceAll('_', ' ')}</span></li>)}</ul> : null}
+            {batch.report.prepared?.length ? <div><h3>Prepared dependency changes</h3><ul class="batch-list">{batch.report.prepared.map(pkg => <li><strong>{pkg.name}</strong> · {pkg.from} → {pkg.to} <span class="secondary">({pkg.kind})</span></li>)}</ul></div> : null}
             {batch.report.included.length > 0 && <div>
               <h3>Included for testing</h3>
               <ul class="batch-list">{batch.report.included.map(request => <li><a href={`${github}/pull/${request.number}`} target="_blank" rel="noopener noreferrer">#{request.number} {request.title}</a><span class="secondary"> · <a href={`${github}/commit/${request.sha}`} target="_blank" rel="noopener noreferrer">{request.sha.slice(0, 7)}</a> · <a href={`${github}/actions/runs/${request.qaRunId}/attempts/${request.qaAttempt}`} target="_blank" rel="noopener noreferrer">Individual tests</a></span>{request.reapplied && <p class="secondary">Reapplied to current main after verifying its dependency baseline. Included in the fresh combined tests.</p>}</li>)}</ul>
@@ -355,6 +381,7 @@ const qaGuidance = {
                   <span class:list={['badge', statusClass(request.reviewPath ? request.platformQa : request.qa)]}>{request.compatibility?.state === 'waiting' && request.qa?.state === 'failed' ? 'Last tests failed' : qaLabels[(request.reviewPath ? request.platformQa : request.qa)?.state ?? 'unknown']}</span>
                   {request.requiresMigrationReview ? <span class="badge attention">Migration review required</span> : request.reviewReason && request.compatibility?.state !== 'waiting' && <span class="badge attention">Separate review</span>}
                   {(request.reviewPath ? request.platformQa : request.qa)?.url && <a href={(request.reviewPath ? request.platformQa : request.qa)?.url} target="_blank" rel="noopener noreferrer">View exact tests</a>}<a href={request.url} target="_blank" rel="noopener noreferrer">Review update</a>
+                  {!request.reviewPath && ['failed', 'stale'].includes(request.qa?.state ?? '') && <button class="button" type="button" data-update-action={retestAllowed('request', request.sha, request.number) ? 'retest' : undefined} data-retest-target="request" data-candidate-sha={request.sha} data-candidate-number={request.number} disabled={!retestAllowed('request', request.sha, request.number)}>Retest</button>}
                 </div>
                 {request.platformQa?.reason && <p class="request-notice">{request.platformQa.reason}</p>}
                 {request.dependencyScopeState === 'verified' && request.dependencyScope ? <details class="owner-setup"><summary>Verified dependency scope ({request.dependencyScope.changes.length} direct increases)</summary><p class="secondary">Compared with current main {request.dependencyScope.baseSha.slice(0, 7)}. Review these exact versions and the PR for any additional resolved dependency changes.</p><ul class="batch-list">{request.dependencyScope.changes.map(change => <li>{change.name} · {change.from} → {change.to}</li>)}</ul></details> : request.dependencyScopeState === 'unverified' ? <p class="request-notice">Current-base resolved dependency scope is unverified. The request may be stale or its evidence is unavailable.</p> : null}
@@ -396,6 +423,7 @@ const qaGuidance = {
             {status?.staging.state === 'available' ? <>
               <p><a href={`${github}/tree/${systemUpdateBranch}`} target="_blank" rel="noopener noreferrer">{systemUpdateBranch}</a> · <a href={`${github}/commit/${status.staging.sha}`} target="_blank" rel="noopener noreferrer">{status.staging.sha?.slice(0, 7)}</a></p>
               <div class="staging-check"><span class:list={['badge', statusClass(status.staging.qa)]}>{qaLabels[status.staging.qa?.state ?? 'unknown']}</span>{status.staging.qa?.url && <a href={status.staging.qa.url} target="_blank" rel="noopener noreferrer">View tests</a>}{status.staging.qa?.checkedAt && <span class="secondary">{formatted(status.staging.qa.checkedAt)} (PH)</span>}</div>
+              {status.staging.sha && <button class="button" type="button" data-update-action={retestAllowed('stage', status.staging.sha) ? 'retest' : undefined} data-retest-target="stage" data-candidate-sha={status.staging.sha} disabled={!retestAllowed('stage', status.staging.sha)}>Retest private staging</button>}
               {status.staging.qa?.steps?.length ? <ul class="test-steps" aria-label="Staging test results">{status.staging.qa.steps.map(step => <li><span>{step.name}</span><span class:list={['badge', step.state === 'success' ? 'good' : ['failure', 'cancelled', 'timed_out'].includes(step.state) ? 'bad' : 'neutral']}>{step.state.replaceAll('_', ' ')}</span></li>)}</ul> : null}
               {appliedStage ? <>
                 <div class="staging-check"><span class="badge good">Verified release</span><a href={`${github}/commit/${appliedStage.sha}`} target="_blank" rel="noopener noreferrer">Release {appliedStage.sha.slice(0, 7)}</a></div>
@@ -472,7 +500,8 @@ const qaGuidance = {
                 <table class="stack-table" aria-label="Full-stack npm versions"><thead><tr><th scope="col">Package</th><th scope="col">This build / main / stage</th><th scope="col">Latest stable</th><th scope="col">Change and review path</th></tr></thead><tbody>
                   {stackDependencies.map(pkg => {
                     const request = status?.openRequests.find(entry => entry.dependencyScopeState === 'verified' && entry.dependencyScope?.baseSha === status.currentMain && entry.dependencyScope?.changes.some(change => change.name === pkg.name && change.to === pkg.latest));
-                    return <tr data-stack-package={pkg.name}><th scope="row">{pkg.name}<span class="secondary">{pkg.kind} · {pkg.spec}</span></th><td class="version">{pkg.installed ?? '—'}<span class="secondary toolchain-peer">Main {status?.mainVersions?.[pkg.name] ?? 'unverified'}</span><span class="secondary toolchain-peer">Stage {status?.stagingVersions?.[pkg.name] ?? 'unverified'}</span></td><td class="version">{pkg.releaseUrl ? <a href={pkg.releaseUrl} target="_blank" rel="noopener noreferrer">{pkg.latest}</a> : '—'}{pkg.releasedAt && <span class="secondary toolchain-peer">Released {formatted(pkg.releasedAt)} (PH)</span>}</td><td><span class:list={['badge', pkg.state === 'current' ? 'good' : pkg.state === 'available' ? 'attention' : 'neutral']}>{pkg.change ? `${stackChanges[pkg.change]} update` : packageLabels[pkg.state]}</span>{pkg.state === 'available' && <><span class="secondary toolchain-peer">{stackPaths[pkg.path]}</span><span class="secondary toolchain-peer">{pkg.cooldownState === 'waiting' && pkg.eligibleAt ? `Cooldown until ${formatted(pkg.eligibleAt)} (PH)` : pkg.cooldownState === 'eligible' && pkg.eligibleAt ? `Eligible since ${formatted(pkg.eligibleAt)} (PH)` : 'Release eligibility date unverified'}</span>{request ? <a class="secondary" href={`#request-${request.number}`}>Matches exact PR #{request.number}</a> : <span class="secondary toolchain-peer">No matching current-base request verified</span>}</>}</td></tr>;
+                    const eligible = maintenanceReady && maintenancePackageEligible(status, pkg.name);
+                    return <tr data-stack-package={pkg.name}><th scope="row">{pkg.name}<span class="secondary">{pkg.kind} · {pkg.spec}</span></th><td class="version">{pkg.installed ?? '—'}<span class="secondary toolchain-peer">Main {status?.mainVersions?.[pkg.name] ?? 'unverified'}</span><span class="secondary toolchain-peer">Stage {status?.stagingVersions?.[pkg.name] ?? 'unverified'}</span></td><td class="version">{pkg.releaseUrl ? <a href={pkg.releaseUrl} target="_blank" rel="noopener noreferrer">{pkg.latest}</a> : '—'}{pkg.releasedAt && <span class="secondary toolchain-peer">Released {formatted(pkg.releasedAt)} (PH)</span>}</td><td><span class:list={['badge', pkg.state === 'current' ? 'good' : pkg.state === 'available' ? 'attention' : 'neutral']}>{pkg.change ? `${stackChanges[pkg.change]} update` : packageLabels[pkg.state]}</span>{pkg.state === 'available' && <><span class="secondary toolchain-peer">{stackPaths[pkg.path]}</span><span class="secondary toolchain-peer">{pkg.cooldownState === 'waiting' && pkg.eligibleAt ? `Cooldown until ${formatted(pkg.eligibleAt)} (PH)` : pkg.cooldownState === 'eligible' && pkg.eligibleAt ? `Eligible since ${formatted(pkg.eligibleAt)} (PH)` : 'Release eligibility date unverified'}</span>{request ? <a class="secondary" href={`#request-${request.number}`}>Matches exact PR #{request.number}</a> : <span class="secondary toolchain-peer">No matching current-base request verified</span>}{pkg.path === 'batch' ? <div class="link-buttons package-action"><button class="button" type="button" data-update-action={eligible ? 'prepare-maintenance' : undefined} data-maintenance-mode="package" data-maintenance-name={pkg.name} disabled={!eligible}>Prepare update</button></div> : <a class="secondary" href={pkg.path === 'typescript' ? '#typescript-migration-title' : pkg.path === 'tina' ? '#v4-title' : '#updates-title'}>Review separately</a>}</>}</td></tr>;
                   })}
                 </tbody></table>
               </div> : <p class="description">Official package release status could not be verified. Refresh before reviewing updates.</p>}
@@ -683,12 +712,13 @@ const qaGuidance = {
           </div>
           {security?.sha && <div class="staging-check"><span class="secondary">Audit for {status?.currentMain === security.sha ? 'current main' : 'this build'} · <a href={`${github}/commit/${security.sha}`} target="_blank" rel="noopener noreferrer">{security.sha.slice(0, 7)}</a>{security.checkedAt && ` · ${formatted(security.checkedAt)} (PH)`}</span>{security.url && <a href={security.url} target="_blank" rel="noopener noreferrer">View exact audit run</a>}</div>}
           {security?.state !== 'unverified' && security && <dl class="batch-summary security-summary"><div><dt>Production findings</dt><dd>{security.production ?? '—'}</dd></div><div><dt>Accepted findings</dt><dd>{security.accepted ?? '—'}</dd></div><div><dt>Blocking findings</dt><dd>{security.blocking ?? '—'}</dd></div></dl>}
-          {security?.findings?.length ? <details class="update-details" data-update-details="security-findings" data-reveal-on-anchor open={security.state === 'blocked'}><summary>View package security findings</summary><div class="disclosure-body"><ul class="test-steps" aria-label="Security findings">{security.findings.map(finding => <li><span><strong>{finding.name}</strong> · {finding.severity}</span><span class:list={['badge', finding.category === 'blocking' || finding.category === 'production' ? 'bad' : finding.category === 'accepted' ? 'attention' : 'neutral']}>{finding.category}</span></li>)}</ul></div></details> : null}
+          {security?.findings?.length ? <details class="update-details" data-update-details="security-findings" data-reveal-on-anchor open={security.state === 'blocked'}><summary>View package security findings</summary><div class="disclosure-body"><p class="secondary">Fix security issue checks for a compatible repair, prepares it for testing and leaves the current exception or finding in place until a verified release resolves it.</p><ul class="test-steps" aria-label="Security findings">{security.findings.map(finding => { const eligible = maintenanceReady && maintenanceSecurityEligible(status, security, finding.name); return <li><span><strong>{finding.name}</strong> · {finding.severity}</span><div class="request-actions"><span class:list={['badge', finding.category === 'blocking' || finding.category === 'production' ? 'bad' : finding.category === 'accepted' ? 'attention' : 'neutral']}>{finding.category}</span><button class="button" type="button" data-update-action={eligible ? 'prepare-maintenance' : undefined} data-maintenance-mode="security" data-maintenance-name={finding.name} disabled={!eligible}>Fix security issue</button></div></li>; })}</ul></div></details> : null}
           {(security?.state === 'unverified' || !security) && <p class="description">{security?.reason ?? `The audit for ${status?.currentMain ? 'current main' : 'this build'} could not be verified.`} Use the QA audit reports to check its findings.</p>}
           <p><strong>GHSA-mrhx-c7xc-m3w5</strong> · Zod availability vulnerability · High severity</p>
           <p class="description">The earlier audit reported eight related package findings from this advisory. {status?.affectedZodVersions.length ? <>This build still locks affected Zod versions ({status.affectedZodVersions.join(', ')}). </> : ''}{security?.exception === 'resolved' ? 'The exact audit recorded the accepted finding as resolved.' : 'Confirm a compatible upstream fix and a passing audit before closing the exception. New security findings require separate review.'}</p>
           {security?.reviewDueAt && <p class:list={['secondary', security.reviewOverdue && 'request-notice']}>Temporary exception owner review due {formatted(security.reviewDueAt)} (PH){security.reviewOverdue ? ' · Review overdue' : ' · Review checkpoint recorded'}. The existing scoped risk acceptance requires reassessment at this checkpoint.</p>}
           <div class="link-buttons"><a class="text-link" href={systemUpdateAdvisory} target="_blank" rel="noopener noreferrer">View security advisory</a><a class="text-link" href={`${github}/actions/workflows/system-updates.yml`} target="_blank" rel="noopener noreferrer">View QA audit reports</a><a class="text-link" href={`${github}/settings/security_analysis`} target="_blank" rel="noopener noreferrer">GitHub security settings</a></div>
+          {status?.currentMain && <div class="staging-check"><span class="secondary">Current main compatibility</span><span class:list={['badge', statusClass(status.mainQa)]}>{qaLabels[status.mainQa?.state ?? 'unknown']}</span>{status.mainQa?.url && <a href={status.mainQa.url} target="_blank" rel="noopener noreferrer">View tests</a>}<button class="button" type="button" data-update-action={retestAllowed('main', status.currentMain) ? 'retest' : undefined} data-retest-target="main" data-candidate-sha={status.currentMain} disabled={!retestAllowed('main', status.currentMain)}>Retest current main</button></div>}
         </section>
 
         <section class="card" aria-labelledby="packages-title">
@@ -704,7 +734,7 @@ const qaGuidance = {
                       <th scope="row">{pkg.name}<span class="secondary">{pkg.kind} dependency</span></th>
                       <td class="version">{pkg.installed.join(', ') || 'Unavailable'}</td>
                       <td class="version">{pkg.releaseUrl ? <a href={pkg.releaseUrl} target="_blank" rel="noopener noreferrer">{pkg.latest}</a> : 'Unavailable'}</td>
-                      <td><span class:list={['badge', pkg.state === 'current' ? 'good' : pkg.state === 'available' ? 'attention' : 'neutral']}>{packageLabels[pkg.state]}</span></td>
+                      <td><span class:list={['badge', pkg.state === 'current' ? 'good' : pkg.state === 'available' ? 'attention' : 'neutral']}>{packageLabels[pkg.state]}</span>{pkg.state === 'available' && <><span class="secondary toolchain-peer">{pkg.cooldownState === 'waiting' && pkg.eligibleAt ? `Cooldown until ${formatted(pkg.eligibleAt)} (PH)` : pkg.maintenanceEligible ? 'Eligible for isolated preparation' : 'Separate review or release evidence required'}</span><div class="link-buttons package-action"><button class="button" type="button" data-update-action={maintenanceReady && maintenancePackageEligible(status, pkg.name) ? 'prepare-maintenance' : undefined} data-maintenance-mode="package" data-maintenance-name={pkg.name} disabled={!maintenanceReady || !maintenancePackageEligible(status, pkg.name)}>Prepare update</button></div></>}</td>
                     </tr>
                   ))}</tbody>
                 </table>
@@ -842,10 +872,17 @@ const qaGuidance = {
     for (const control of actionButtons) control.disabled = disabled;
   }
   function matchingControl(pending: PendingSystemUpdate) {
-    return actionButtons.find(button => button.dataset.updateAction === pending.action &&
+    const matching = actionButtons.find(button => button.dataset.updateAction === pending.action &&
       (!pending.candidateSha || button.dataset.candidateSha === pending.candidateSha) &&
-      (!pending.number || Number(button.dataset.candidateNumber) === pending.number)) ??
-      (pending.action === 'prepare' ? document.querySelector<HTMLElement>('[data-update-progress="prepare"]') : null);
+      (!pending.number || Number(button.dataset.candidateNumber) === pending.number) &&
+      (!pending.mode || button.dataset.maintenanceMode === pending.mode) &&
+      (!pending.name || button.dataset.maintenanceName === pending.name) &&
+      (!pending.target || button.dataset.retestTarget === pending.target));
+    if (matching) return matching;
+    if (pending.action === 'prepare') return document.querySelector<HTMLElement>('[data-update-progress="prepare"]');
+    if (pending.action === 'prepare-maintenance') return [...document.querySelectorAll<HTMLElement>('[data-maintenance-mode]')].find(button => button.dataset.maintenanceMode === pending.mode && (button.dataset.maintenanceName ?? '') === (pending.name ?? '')) ?? null;
+    if (pending.action === 'retest') return [...document.querySelectorAll<HTMLElement>('[data-retest-target]')].find(button => button.dataset.retestTarget === pending.target && button.dataset.candidateSha === pending.candidateSha && (!pending.number || Number(button.dataset.candidateNumber) === pending.number)) ?? null;
+    return null;
   }
   if (pendingAction && feedback) {
     const result = getSystemUpdateFeedback(pendingAction, snapshot);
@@ -900,7 +937,14 @@ const qaGuidance = {
     if (!feedback || pendingAction || submitting || refreshing) return;
     const payload: Record<string, string | number | undefined> = { action };
     let confirmation = '';
-    if (action === 'approve' || action === 'stage-major' || action === 'stage-compiler') {
+    if (action === 'prepare-maintenance') {
+      payload.mode = button.dataset.maintenanceMode;
+      if (button.dataset.maintenanceName) payload.name = button.dataset.maintenanceName;
+    } else if (action === 'retest') {
+      payload.target = button.dataset.retestTarget;
+      payload.sha = button.dataset.candidateSha;
+      if (button.dataset.candidateNumber) payload.number = Number(button.dataset.candidateNumber);
+    } else if (action === 'approve' || action === 'stage-major' || action === 'stage-compiler') {
       payload.sha = button.dataset.candidateSha;
       if (action === 'stage-major') payload.number = Number(button.dataset.candidateNumber);
       if (action === 'stage-compiler') payload.version = button.dataset.candidateVersion;
@@ -933,7 +977,9 @@ const qaGuidance = {
     if (confirmation && !window.confirm(confirmation)) return;
     submitting = true;
     disableActions(true);
-    const message = action === 'prepare' ? 'Starting combined update checks…' : 'Submitting the exact update review…';
+    const message = action === 'prepare' ? 'Starting combined update checks…' : action === 'prepare-maintenance' ?
+      payload.mode === 'security' ? `Checking compatible security fixes for ${payload.name}…` : payload.mode === 'package' ? `Preparing ${payload.name} for private tests…` : 'Discovering eligible updates and preparing private tests…' :
+      action === 'retest' ? 'Starting the exact compatibility retest…' : 'Submitting the exact update review…';
     const progress = beginEditorAction(button, message);
     inlineFeedback(message);
     feedback.scrollIntoView({ block: 'nearest' });
@@ -945,7 +991,7 @@ const qaGuidance = {
       const result = await response.json().catch(() => undefined);
       const message = typeof result?.message === 'string' ? result.message : 'The update request could not be verified. Refresh to check its status.';
       if (response.status === 202) {
-        const tracking = { action, runId: result?.runId, baseSha: result?.baseSha, startedAt: Date.now(), candidateSha: payload.sha, number: payload.number };
+        const tracking = { action, runId: result?.runId, baseSha: result?.baseSha, startedAt: Date.now(), candidateSha: payload.sha, number: payload.number, mode: payload.mode, name: payload.name, target: payload.target };
         if (isPendingSystemUpdate(tracking)) {
           pendingAction = tracking;
           store(pendingKey, tracking);
@@ -1039,6 +1085,8 @@ const qaGuidance = {
   .attention-list a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; border-radius: 4px; text-decoration: none; }
   .attention-list a:hover strong { text-decoration: underline; }
   .attention-list small { display: block; margin-top: 3px; color: #43516a; font-size: .82rem; }
+  .attention-actions { display: flex; justify-content: flex-end; padding-bottom: 9px; }
+  .attention-actions .button { min-height: 32px; padding-block: 3px; font-size: .82rem; }
   .action-feedback { background: #edf2fa; padding: 10px 12px; border: 1px solid #d9dfe9; border-radius: 7px; scroll-margin-top: 16px; }
   .action-feedback.warning-card { background: #fffbf0; border-color: #d7b875; }
   .action-feedback[hidden] { display: none; }
@@ -1123,6 +1171,7 @@ const qaGuidance = {
   .request-title { font-weight: 650; }
   .secondary { font-size: .82rem; }
   .request-actions, .staging-check, .link-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .package-action { margin-top: 8px; }
   .request-actions { font-size: .85rem; }
   .request-notice { flex-basis: 100%; color: #52627a; font-size: .85rem; }
   .stage-candidate { flex-basis: 100%; box-sizing: border-box; border: 1px solid #d9dfe9; border-radius: 8px; padding: 10px; min-width: 0; }

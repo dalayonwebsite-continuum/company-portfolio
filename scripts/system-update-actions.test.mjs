@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { build } from 'esbuild';
+import { readRetestInputs, retestSystemUpdate } from './retest-system-update.mjs';
 
 const bundle = await build({ entryPoints: ['src/editor/system-update-actions.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const { dispatchSystemUpdate, parseSystemUpdateAction, getSystemUpdateActionAvailability, validateSystemUpdateAction } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);
@@ -136,4 +137,142 @@ test('owner actions fail closed against stale evidence or changed candidate scop
   for (const changed of [{ currentMain: 'f'.repeat(40) }, { openRequests: [{ ...prepared, qa: { state: 'stale' } }] },
     { openRequests: [{ ...prepared, releaseCandidate: undefined }] }, { staging: { ...status.staging, sha: 'f'.repeat(40) } },
     { openRequests: [{ ...prepared, releaseReason: 'unverified' }] }]) assert.ok(validateSystemUpdateAction(apply, { ...readyStatus, ...changed }));
+});
+
+test('maintenance and retest dispatches accept only their fixed scopes and current immutable targets', async () => {
+  const actions = [{ action: 'prepare-maintenance', mode: 'all' }, { action: 'prepare-maintenance', mode: 'package', name: '@tinacms/graphql' },
+    { action: 'prepare-maintenance', mode: 'security', name: 'zod' }, { action: 'retest', target: 'main', sha }, { action: 'retest', target: 'stage', sha },
+    { action: 'retest', target: 'batch', sha }, { action: 'retest', target: 'request', sha, number: 42 }];
+  const currentMain = 'b'.repeat(40);
+  const requests = [];
+  const fetcher = async (url, options) => { requests.push({ url, payload: JSON.parse(options.body) }); return Response.json({ workflow_run_id: 12345 }); };
+  for (const action of actions) {
+    assert.deepEqual(parseSystemUpdateAction(JSON.stringify(action)), action);
+    assert.deepEqual(await dispatchSystemUpdate(action, 'test-token', fetcher, currentMain), { runId: 12345 });
+    assert.equal(parseSystemUpdateAction(JSON.stringify({ ...action, ref: 'arbitrary' })), undefined);
+  }
+  for (const input of [{ action: 'prepare-maintenance', mode: 'package' }, { action: 'prepare-maintenance', mode: 'all', name: 'zod' },
+    { action: 'prepare-maintenance', mode: 'security', name: '../zod' }, { action: 'prepare-maintenance', mode: 'package', name: 'https://example.com/x' },
+    { action: 'retest', target: 'release', sha }, { action: 'retest', target: 'request', sha }, { action: 'retest', target: 'stage', sha, number: 42 }]) {
+    assert.equal(parseSystemUpdateAction(JSON.stringify(input)), undefined);
+  }
+  assert.deepEqual(requests[0].payload.inputs, { maintenance_mode: 'all', package_name: '' });
+  assert.deepEqual(requests[1].payload.inputs, { maintenance_mode: 'package', package_name: '@tinacms/graphql' });
+  assert.deepEqual(requests[2].payload.inputs, { maintenance_mode: 'security', package_name: 'zod' });
+  assert.match(requests[6].url, /\/retest-system-update\.yml\/dispatches$/);
+  assert.deepEqual(requests[6].payload.inputs, { target: 'request', expected_head_sha: sha, expected_main_sha: currentMain, pull_request_number: '42' });
+  assert.equal(await dispatchSystemUpdate(actions[3], 'test-token', fetcher), undefined);
+});
+
+test('maintenance preparation and retest reject cooldown, separate paths, mismatched audits and stale identities', () => {
+  const currentMain = 'b'.repeat(40);
+  const direct = { name: 'astro', installed: '7.5.3', state: 'available', path: 'batch', cooldownState: 'eligible' };
+  const status = { currentMain, githubState: 'available', packages: [{ name: '@tinacms/graphql', maintenanceEligible: true }], mainVersions: { astro: '7.5.3' },
+    technologyStack: { mainSha: currentMain, dependencies: [direct] }, batch: { state: 'failed', sha, report: { mainSha: currentMain }, qa: { state: 'failed' } },
+    mainQa: { state: 'failed' }, staging: { state: 'available', sha, mainSha: currentMain, mainFreshness: 'current', qa: { state: 'failed' } },
+    openRequests: [{ state: 'open', number: 42, sha, retestEligible: true, qa: { state: 'failed' } }] };
+  const packageAction = { action: 'prepare-maintenance', mode: 'package', name: 'astro' };
+  assert.equal(validateSystemUpdateAction(packageAction, status), undefined);
+  assert.equal(validateSystemUpdateAction({ ...packageAction, name: '@tinacms/graphql' }, status), undefined);
+  for (const change of [{ cooldownState: 'waiting' }, { path: 'major' }, { path: 'typescript' }]) {
+    assert.ok(validateSystemUpdateAction(packageAction, { ...status, technologyStack: { ...status.technologyStack, dependencies: [{ ...direct, ...change }] } }));
+  }
+  assert.ok(validateSystemUpdateAction(packageAction, { ...status, mainVersions: { astro: '7.5.4' } }));
+  assert.ok(validateSystemUpdateAction({ action: 'prepare-maintenance', mode: 'all' }, { ...status, batch: { state: 'testing' } }));
+  const repair = { action: 'prepare-maintenance', mode: 'security', name: 'zod' };
+  const audit = { state: 'passed', sha: currentMain, findings: [{ name: 'zod', category: 'accepted' }] };
+  assert.equal(validateSystemUpdateAction(repair, status, audit), undefined);
+  for (const name of ['tar', 'minimatch']) assert.equal(validateSystemUpdateAction({ ...repair, name }, status, { ...audit, findings: [{ name, category: 'other' }] }), undefined);
+  assert.ok(validateSystemUpdateAction(repair, status, { ...audit, sha }));
+  assert.ok(validateSystemUpdateAction(repair, status, { ...audit, state: 'unverified' }));
+  assert.ok(validateSystemUpdateAction(repair, status, { ...audit, findings: [] }));
+  assert.equal(validateSystemUpdateAction({ action: 'retest', target: 'main', sha: currentMain }, status), undefined);
+  assert.equal(validateSystemUpdateAction({ action: 'retest', target: 'stage', sha }, status), undefined);
+  assert.equal(validateSystemUpdateAction({ action: 'retest', target: 'batch', sha }, status), undefined);
+  assert.equal(validateSystemUpdateAction({ action: 'retest', target: 'request', sha, number: 42 }, status), undefined);
+  assert.ok(validateSystemUpdateAction({ action: 'retest', target: 'stage', sha }, { ...status, staging: { ...status.staging, mainFreshness: 'behind' } }));
+  assert.ok(validateSystemUpdateAction({ action: 'retest', target: 'request', sha, number: 43 }, status));
+  assert.ok(validateSystemUpdateAction({ action: 'retest', target: 'request', sha, number: 42 }, { ...status, openRequests: [{ ...status.openRequests[0], retestEligible: false }] }));
+});
+
+test('maintenance feedback requires exact selection receipt, and Retest waits for actual wrapper completion', () => {
+  const maintenance = { ...pendingUpdate, action: 'prepare-maintenance', mode: 'security', name: 'zod' };
+  assert.ok(isPendingSystemUpdate(maintenance));
+  const batch = { ...batchFeedback.batch, report: { ...batchFeedback.batch.report, maintenanceMode: 'security', maintenancePackage: 'zod' } };
+  assert.equal(getSystemUpdateFeedback(maintenance, { ...batchFeedback, batch: { ...batch, state: 'ready' } }).tone, 'success');
+  assert.equal(getSystemUpdateFeedback(maintenance, { ...batchFeedback, batch: { ...batch, state: 'no-updates' } }).tone, 'warning');
+  assert.equal(getSystemUpdateFeedback(maintenance, { ...batchFeedback, batch: { ...batch, state: 'ready', report: { ...batch.report, maintenancePackage: 'other' } } }).tone, 'pending');
+  const retest = { ...pendingUpdate, action: 'retest', target: 'main', candidateSha: sha };
+  assert.ok(isPendingSystemUpdate(retest));
+  const activity = { kind: 'retest-system-update.yml', url: runUrl, sha };
+  assert.equal(getSystemUpdateFeedback(retest, { ...batchFeedback, activity: [{ ...activity, state: 'in_progress' }] }).tone, 'pending');
+  assert.equal(getSystemUpdateFeedback(retest, { ...batchFeedback, activity: [{ ...activity, state: 'success' }] }).tone, 'success');
+  assert.equal(getSystemUpdateFeedback(retest, { ...batchFeedback, activity: [{ ...activity, state: 'failure' }] }).tone, 'failed');
+});
+
+const retestEnv = { RETEST_TARGET: 'main', EXPECTED_HEAD_SHA: sha, EXPECTED_MAIN_SHA: sha, GITHUB_SHA: sha, GITHUB_EVENT_NAME: 'workflow_dispatch',
+  GITHUB_REPOSITORY: 'dalayonwebsite-continuum/company-portfolio', GITHUB_REF: 'refs/heads/main', GITHUB_ACTOR: 'DalayonOwner', GITHUB_TRIGGERING_ACTOR: 'DalayonOwner' };
+const requiredRetestSteps = ['Verify checked-out revision', 'Install locked dependencies', 'Test the security policy', 'Test the staging policy',
+  'Evaluate production and development advisories', 'Install Chromium for browser checks', 'Run isolated update compatibility tests'];
+const qaFile = '.github/workflows/system-updates.yml';
+function retestMock({ target = 'main', admin = true, failure = false, mismatch = false, active = false, changedWorkflow = false } = {}) {
+  const repository = retestEnv.GITHUB_REPOSITORY;
+  const head = target === 'main' ? sha : 'b'.repeat(40);
+  const branch = target === 'request' ? 'dependabot/npm_and_yarn/example' : target === 'stage' ? 'cms-updates' : 'main';
+  const pull = { number: 42, head: { ref: branch, sha: head, repo: { full_name: repository } }, base: { ref: 'main', sha, repo: { full_name: repository } },
+    state: 'open', draft: false, user: { login: 'dependabot[bot]', type: 'Bot' } };
+  const run = { id: 100, workflow_id: 20, name: 'System Updates QA', head_sha: head, head_branch: branch, head_repository: { full_name: repository },
+    event: target === 'request' ? 'pull_request' : 'workflow_dispatch', pull_requests: target === 'request' ? [pull] : [],
+    created_at: '2026-12-30T00:00:00Z', run_attempt: target === 'request' ? 2 : 1, status: 'completed', conclusion: 'success' };
+  const writes = [];
+  const api = { async request(path, options = {}) {
+    if (options.method === 'POST') {
+      writes.push({ path, body: options.body });
+      if (path.endsWith('/dispatches')) return { workflow_run_id: 100 };
+      if (path === '/actions/runs/100/rerun') return null;
+      throw new Error('Unexpected write: ' + path);
+    }
+    if (path.endsWith('/permission')) return { permission: admin ? 'admin' : 'write' };
+    if (path === '/git/ref/heads/main') return { ref: 'refs/heads/main', object: { type: 'commit', sha } };
+    if (path === '/git/ref/heads/' + branch) return { ref: 'refs/heads/' + branch, object: { type: 'commit', sha: head } };
+    if (path === '/pulls/42') return pull;
+    if (path.startsWith('/compare/')) return { status: 'ahead', behind_by: 0, base_commit: { sha }, merge_base_commit: { sha } };
+    if (path.startsWith('/contents/' + qaFile)) return { type: 'file', path: qaFile, sha: changedWorkflow && path.endsWith(head) && head !== sha ? head : sha };
+    if (path === '/actions/workflows/system-updates.yml') return { id: 20, path: qaFile, state: 'active' };
+    if (path.startsWith('/actions/workflows/system-updates.yml/runs?')) {
+      const workflow_runs = target === 'request' || active ? [{ ...run, run_attempt: 1, status: active ? 'in_progress' : 'completed' }] : [];
+      return { total_count: workflow_runs.length, workflow_runs };
+    }
+    if (path.endsWith('/jobs?per_page=100')) return { total_count: 1, jobs: [{ name: 'Compatibility and security', conclusion: 'success', steps: requiredRetestSteps.map(name => ({ name, conclusion: 'success' })) }] };
+    if (path === '/actions/runs/100/attempts/' + run.run_attempt) return { ...run, head_sha: mismatch ? 'c'.repeat(40) : head, conclusion: failure ? 'failure' : 'success' };
+    throw new Error('Unexpected read: ' + path);
+  } };
+  const inputs = readRetestInputs({ ...retestEnv, RETEST_TARGET: target, EXPECTED_HEAD_SHA: head, ...(target === 'request' ? { RETEST_PR: '42' } : {}) });
+  return { api, inputs, writes };
+}
+
+test('trusted retest dispatches only the known QA branch or reruns the exact PR attempt and checks all required jobs', async () => {
+  for (const target of ['main', 'stage', 'request']) {
+    const mock = retestMock({ target });
+    const result = await retestSystemUpdate(mock.api, mock.inputs, async () => {});
+    assert.deepEqual(result, { runId: 100, attempt: target === 'request' ? 2 : 1 });
+    assert.equal(mock.writes.length, 1);
+    assert.equal(mock.writes[0].path, target === 'request' ? '/actions/runs/100/rerun' : '/actions/workflows/system-updates.yml/dispatches');
+  }
+  assert.throws(() => readRetestInputs({ ...retestEnv, GITHUB_REF: 'refs/heads/other' }), /DALAYON main/);
+  assert.throws(() => readRetestInputs({ ...retestEnv, RETEST_TARGET: 'other' }), /approved retest target/);
+  assert.throws(() => readRetestInputs({ ...retestEnv, RETEST_PR: '42' }), /Invalid pull request/);
+});
+
+test('trusted retest rejects unverified access, changed QA workflow, active tests, failed results and mismatched exact run', async () => {
+  for (const options of [{ admin: false }, { active: true }, { target: 'stage', changedWorkflow: true }]) {
+    const mock = retestMock(options);
+    await assert.rejects(retestSystemUpdate(mock.api, mock.inputs, async () => {}));
+    assert.equal(mock.writes.length, 0);
+  }
+  for (const options of [{ failure: true }, { mismatch: true }]) {
+    const mock = retestMock(options);
+    await assert.rejects(retestSystemUpdate(mock.api, mock.inputs, async () => {}));
+    assert.equal(mock.writes.length, 1);
+  }
 });

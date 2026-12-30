@@ -20,6 +20,14 @@ on:
         description: Exact update request snapshot reviewed automatically (leave blank for manual preparation)
         required: false
         type: string
+      maintenance_mode:
+        description: Optional discovered dependency maintenance (all, package, or security)
+        required: false
+        type: string
+      package_name:
+        description: Exact npm package for a single package or security review
+        required: false
+        type: string
 
 permissions: {}
 
@@ -56,6 +64,8 @@ jobs:
           AUTOMATIC_REVIEW_ATTEMPT: ${{ inputs.automatic_review_attempt }}
           AUTOMATIC_MAIN_SHA: ${{ inputs.automatic_main_sha }}
           AUTOMATIC_PLAN_KEY: ${{ inputs.automatic_plan_key }}
+          MAINTENANCE_MODE: ${{ inputs.maintenance_mode }}
+          MAINTENANCE_PACKAGE: ${{ inputs.package_name }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node --input-type=module -e "import * as policy from './scripts/stage-system-update.mjs'; import { runUpdateAll } from './scripts/update-all.mjs'; await runUpdateAll(policy);"
