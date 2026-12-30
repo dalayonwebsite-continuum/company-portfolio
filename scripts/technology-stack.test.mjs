@@ -107,6 +107,7 @@ test('version cooldown uses the exact official publication, never an assumed dat
   assert.equal(npmReleaseCooldown('6.0.0', data, '2026-12-28T16:41:32.952Z').cooldownState, 'waiting');
   assert.equal(npmReleaseCooldown('6.0.0', data, '2026-12-28T16:41:32.953Z').cooldownState, 'eligible');
   assert.equal(npmReleaseCooldown('6.0.1', data, checkedAt).cooldownState, 'unknown');
+  assert.equal(npmReleaseCooldown('6.0.0', { ...data, 'dist-tags': { latest: '6.0.1' } }, '2026-12-28T16:41:32.953Z').cooldownState, 'unknown');
 });
 
 test('only official first-party stable action endpoints can receive read authorization', () => {
