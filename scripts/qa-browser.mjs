@@ -1084,22 +1084,18 @@ async function editorChecks() {
     const checkUpdates = mobileSystem.getByRole('link', { name: 'Check for updates', exact: true });
     const checkUrl = new URL(await checkUpdates.getAttribute('href'), origin).href;
     const renderedSnapshot = await mobileSystem.content();
-    const checkGate = Promise.withResolvers();
-    await mobileSystem.route(checkUrl, async intercepted => {
-      await checkGate.promise;
-      await intercepted.fulfill({ contentType: 'text/html', body: renderedSnapshot });
+    await mobileSystem.route(checkUrl, intercepted => intercepted.fulfill({ contentType: 'text/html', body: renderedSnapshot }));
+    const pendingCheck = await checkUpdates.evaluate(element => {
+      element.click();
+      const pending = document.querySelector('[data-editor-feedback="pending"]');
+      const bounds = pending?.getBoundingClientRect();
+      return { text: pending?.textContent, busy: element.getAttribute('aria-busy'),
+        fits: bounds && bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight };
     });
-    const checking = checkUpdates.click();
-    try {
-      const pending = mobileSystem.locator('[data-editor-feedback="pending"]').filter({ hasText: 'Checking for updates…' });
-      await pending.waitFor({ state: 'visible' });
-      assert.equal(await checkUpdates.getAttribute('aria-busy'), 'true');
-      assert.ok(await pending.evaluate(element => {
-        const bounds = element.getBoundingClientRect();
-        return bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight;
-      }), 'System Updates notification must fit the mobile viewport.');
-    } finally { checkGate.resolve(); }
-    await checking;
+    assert.match(pendingCheck.text, /Checking for updates/);
+    assert.equal(pendingCheck.busy, 'true');
+    assert.ok(pendingCheck.fits, 'System Updates notification must fit the mobile viewport.');
+    await mobileSystem.waitForURL(checkUrl);
     await mobileSystem.locator('[data-editor-feedback="info"], [data-editor-feedback="warning"]').first().waitFor({ state: 'visible' });
     assert.equal(await checkUpdates.getAttribute('aria-busy'), null);
     await mobileSystem.unroute(checkUrl);
@@ -1280,16 +1276,14 @@ async function editorChecks() {
             // The native newsletter view replaces this iframe's document. During
             // the request show loading, then display the actual local access notice.
             const subscribersLink = app.getByRole('link', { name: 'Newsletter Subscribers' });
-            const subscribersUrl = new URL(await subscribersLink.getAttribute('href'), origin).href;
-            const gate = Promise.withResolvers();
-            await page.route(subscribersUrl, async intercepted => { await gate.promise; await intercepted.continue(); });
-            const navigation = subscribersLink.click();
-            try {
-              await app.locator('[data-editor-feedback="pending"]').getByText('Loading records…').waitFor({ state: 'visible' });
-            } finally { gate.resolve(); }
-            await navigation;
+            const pendingNavigation = await subscribersLink.evaluate(element => {
+              element.click();
+              return { text: document.querySelector('[data-editor-feedback="pending"]')?.textContent,
+                busy: element.getAttribute('aria-busy') };
+            });
+            assert.match(pendingNavigation.text, /Loading records/);
+            assert.equal(pendingNavigation.busy, 'true');
             await app.locator('[data-editor-feedback="warning"]').getByText('Live subscribers are available in the hosted TinaCMS editor.').waitFor({ state: 'visible' });
-            await page.unroute(subscribersUrl);
           }
         }
         console.log(`[QA] TinaCMS Apps → ${heading} opened (cycle ${cycle + 1}).`);
