@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "grantId": "52751396826-1",
+      "runId": 52751396826,
+      "runAttempt": 1,
+      "name": "@astrojs/netlify",
+      "from": "8.3.0",
+      "to": "8.3.1",
+      "status": "waiting",
+      "message": "Owner approved these exact versions. Cloud verification will run after the release cooldown.",
+      "runUrl": "https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/52753796640",
+      "eligibleAt": 1798755346117
+    },
+    {
+      "grantId": "52751396826-1",
+      "runId": 52751396826,
+      "runAttempt": 1,
+      "name": "@astrojs/node",
+      "from": "11.2.2",
+      "to": "11.2.3",
+      "status": "waiting",
+      "message": "Owner approved these exact versions. Cloud verification will run after the release cooldown.",
+      "runUrl": "https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/52753796640",
+      "eligibleAt": 1798755347043
+    },
+    {
+      "grantId": "52751396826-1",
+      "runId": 52751396826,
+      "runAttempt": 1,
+      "name": "@tinacms/mdx",
+      "from": "2.4.2",
+      "to": "2.4.3",
+      "status": "waiting",
+      "message": "Owner approved these exact versions. Cloud verification will run after the release cooldown.",
+      "runUrl": "https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/52753796640",
+      "eligibleAt": 1798783704611
+    },
+    {
+      "grantId": "52751396826-1",
+      "runId": 52751396826,
+      "runAttempt": 1,
+      "name": "@tinacms/schema-tools",
+      "from": "2.11.0",
+      "to": "2.11.1",
+      "status": "waiting",
+      "message": "Owner approved these exact versions. Cloud verification will run after the release cooldown.",
+      "runUrl": "https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/52753796640",
+      "eligibleAt": 1798783780792
+    },
+    {
+      "grantId": "52751396826-1",
+      "runId": 52751396826,
+      "runAttempt": 1,
+      "name": "astro",
+      "from": "7.5.3",
+      "to": "7.5.5",
+      "status": "waiting",
+      "message": "Owner approved these exact versions. Cloud verification will run after the release cooldown.",
+      "runUrl": "https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/52753796640",
+      "eligibleAt": 1798840650491
+    }
+  ],
+  "job": null
+}
