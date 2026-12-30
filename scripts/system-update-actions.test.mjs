@@ -14,6 +14,29 @@ test('only fixed prepare and exact candidate approval payloads are accepted', ()
     { action: 'approve', sha, workflow: 'other' }, [], null]) assert.equal(parseSystemUpdateAction(JSON.stringify(input)), undefined);
 });
 
+test('owner cloud controls dispatch only exact versions, keep known blocked updates pending and allow cancellation without registry evidence', async () => {
+  const approve = { action: 'owner-approve-version', name: 'astro', from: '7.5.3', to: '7.5.5' };
+  const cancel = { ...approve, action: 'owner-cancel-version' };
+  const exact = { name: approve.name, from: approve.from, to: approve.to };
+  for (const action of [approve, cancel]) assert.deepEqual(parseSystemUpdateAction(JSON.stringify(action)), action);
+  for (const action of [{ ...approve, to: 'latest' }, { ...approve, ref: 'main' }, { ...approve, to: '8.0.0' },
+    { ...approve, name: '@tinacms/graphql', from: '4.1.2', to: '4.2.0' }]) assert.equal(parseSystemUpdateAction(JSON.stringify(action)), undefined);
+  const evidence = { currentMain: sha, githubState: 'available', packages: [], mainVersions: { astro: approve.from }, technologyStack: { mainSha: sha,
+    dependencies: [{ name: 'astro', installed: approve.from, latest: approve.to, state: 'available', path: 'batch', cooldownState: 'waiting', eligibleAt: '2027-01-02T00:00:00Z' }] } };
+  assert.equal(validateSystemUpdateAction(approve, evidence), undefined);
+  assert.ok(validateSystemUpdateAction({ ...approve, to: '7.5.6' }, evidence));
+  assert.ok(validateSystemUpdateAction(approve, { ...evidence, mainVersions: { astro: '7.5.4' } }));
+  assert.equal(validateSystemUpdateAction(cancel, { githubState: 'unavailable' }), undefined);
+  const requests = [];
+  const fetcher = async (url, options) => { requests.push({ url, body: JSON.parse(options.body) }); return Response.json({ workflow_run_id: 21 }); };
+  assert.equal(await dispatchSystemUpdate(approve, 'test-token', fetcher), undefined);
+  assert.deepEqual(await dispatchSystemUpdate(approve, 'test-token', fetcher, sha), { runId: 21 });
+  assert.deepEqual(await dispatchSystemUpdate(cancel, 'test-token', fetcher), { runId: 21 });
+  assert.ok(requests.every(request => request.url.endsWith('/owner-cloud-update-approval.yml/dispatches') && request.body.ref === 'main'));
+  assert.deepEqual(requests[0].body.inputs, { operation: 'approve', expected_main_sha: sha, targets_json: JSON.stringify([exact]) });
+  assert.deepEqual(requests[1].body.inputs, { operation: 'cancel', expected_main_sha: '', targets_json: JSON.stringify([exact]) });
+});
+
 test('Actions connection is restricted to main production builds and disabled in staging', () => {
   const env = { DALAYON_SYSTEM_UPDATE_ACTIONS_TOKEN: 'test-token' };
   const build = { branch: 'main', context: 'production', commit: sha };

@@ -1,0 +1,62 @@
+name: Owner Cloud Update Approval
+run-name: Owner cloud update ${{ inputs.operation }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Register or cancel permission for the exact versions
+        type: choice
+        options: [approve, cancel]
+        required: true
+      expected_main_sha:
+        description: Exact current main revision reviewed (required for an approval)
+        type: string
+        required: false
+      targets_json:
+        description: JSON array of one to twelve exact name/from/to package targets
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: owner-cloud-update-approval
+  cancel-in-progress: false
+
+jobs:
+  register:
+    name: Record exact owner permission
+    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out immutable trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up trusted Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify administrator and exact stable version permission
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER_CLOUD_OPERATION: ${{ inputs.operation }}
+          EXPECTED_MAIN_SHA: ${{ inputs.expected_main_sha }}
+          OWNER_CLOUD_TARGETS: ${{ inputs.targets_json }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/cloud-update-approvals.mjs "$RUNNER_TEMP/owner-cloud-approval-v1.json"
+      - name: Retain immutable workflow approval receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dalayon-owner-cloud-approval-v1-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/owner-cloud-approval-v1.json
+          if-no-files-found: error
+          retention-days: 35

@@ -1,9 +1,11 @@
-import { gitCommit, systemUpdateBatchApprovalWorkflow, systemUpdateBatchWorkflow, systemUpdateRepository, type SystemUpdateBuild } from '../lib/system-updates';
+import { compareStableVersions, gitCommit, stableVersion, systemUpdateBatchApprovalWorkflow, systemUpdateBatchWorkflow, systemUpdateRepository, type SystemUpdateBuild } from '../lib/system-updates';
 import { isTypeScript7Version } from '../lib/typescript-migration';
 import type { SystemUpdateStatus } from './system-updates';
 import type { SecurityAuditStatus } from '../lib/system-update-monitor';
 
 export type SystemUpdateAction = { action: 'prepare' } | { action: 'approve'; sha: string } |
+  { action: 'owner-approve-version'; name: string; from: string; to: string } |
+  { action: 'owner-cancel-version'; name: string; from: string; to: string } |
   { action: 'prepare-maintenance'; mode: 'all' | 'package' | 'security'; name?: string } |
   { action: 'retest'; target: 'main' | 'stage' | 'batch' | 'request'; sha: string; number?: number } |
   { action: 'stage-major'; sha: string; number: number } |
@@ -11,6 +13,8 @@ export type SystemUpdateAction = { action: 'prepare' } | { action: 'approve'; sh
   { action: 'review-actions'; sha: string; number: number } |
   { action: 'apply-release'; sha: string; baseSha: string; number: number } |
   { action: 'prepare-release'; sha: string; deployId: string; previousDeployId?: string };
+
+export const ownerCloudBlockedVersion = (name: string, to: string) => name === '@tinacms/graphql' && to === '4.2.0';
 
 export function systemUpdateActionsToken(environment = process.env) {
   const token = environment.DALAYON_SYSTEM_UPDATE_ACTIONS_TOKEN?.trim();
@@ -29,6 +33,12 @@ export function parseSystemUpdateAction(body: string): SystemUpdateAction | unde
     if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
     if (input.action === 'prepare' && Object.keys(input).length === 1) return { action: 'prepare' };
     const name = typeof input.name === 'string' && input.name.length <= 214 && /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(input.name) ? input.name : undefined;
+    if (input.action === 'owner-approve-version' || input.action === 'owner-cancel-version') {
+      const from = stableVersion(input.from), to = stableVersion(input.to);
+      if (name && from && to && Object.keys(input).length === 4 && from.split('.')[0] === to.split('.')[0] && compareStableVersions(to, from) > 0 &&
+        (input.action === 'owner-cancel-version' || !ownerCloudBlockedVersion(name, to))) return { action: input.action, name, from, to };
+      return undefined;
+    }
     if (input.action === 'prepare-maintenance') {
       if (input.mode === 'all' && Object.keys(input).length === 2) return { action: 'prepare-maintenance', mode: 'all' };
       if ((input.mode === 'package' || input.mode === 'security') && name && Object.keys(input).length === 3) return { action: 'prepare-maintenance', mode: input.mode, name };
@@ -69,6 +79,13 @@ export async function dispatchSystemUpdate(action: SystemUpdateAction, token: st
   let inputs: Record<string, string | boolean> | undefined;
   switch (action.action) {
     case 'prepare': workflow = systemUpdateBatchWorkflow; break;
+    case 'owner-approve-version':
+    case 'owner-cancel-version':
+      if (action.action === 'owner-approve-version' && !gitCommit(currentMain)) return undefined;
+      workflow = 'owner-cloud-update-approval.yml';
+      inputs = { operation: action.action === 'owner-approve-version' ? 'approve' : 'cancel', expected_main_sha: currentMain ?? '',
+        targets_json: JSON.stringify([{ name: action.name, from: action.from, to: action.to }]) };
+      break;
     case 'prepare-maintenance': workflow = systemUpdateBatchWorkflow; inputs = { maintenance_mode: action.mode, package_name: action.name ?? '' }; break;
     case 'retest':
       if (!gitCommit(currentMain)) return undefined;
@@ -116,7 +133,22 @@ export function maintenanceSecurityEligible(status: SystemUpdateStatus | undefin
 }
 
 export function validateSystemUpdateAction(action: SystemUpdateAction, status: SystemUpdateStatus, security?: SecurityAuditStatus) {
+  // The owner must be able to retract permission while registry or QA evidence is unavailable.
+  // The cancellation workflow records its exact scope against trusted main independently.
+  if (action.action === 'owner-cancel-version') return undefined;
   if (!status.currentMain || status.githubState !== 'available') return 'The current update status could not be verified. Refresh before continuing.';
+  if (action.action === 'owner-approve-version') {
+    if (ownerCloudBlockedVersion(action.name, action.to)) return 'This package version needs security review.';
+    const exactRelease = (pkg: { latest?: string; cooldownState?: string; eligibleAt?: string }) => pkg.latest === action.to &&
+      ['waiting', 'eligible'].includes(pkg.cooldownState ?? '') && Number.isFinite(Date.parse(pkg.eligibleAt ?? ''));
+    const direct = status.technologyStack?.mainSha === status.currentMain && status.technologyStack.dependencies.find(pkg => pkg.name === action.name);
+    const directMatch = direct && direct.state === 'available' && direct.path === 'batch' && direct.installed === action.from &&
+      status.mainVersions?.[action.name] === action.from && exactRelease(direct);
+    const transitive = status.packages.find(pkg => pkg.name === action.name && pkg.kind === 'Transitive');
+    const transitiveMatch = transitive && transitive.state === 'available' && transitive.installed.length > 0 &&
+      transitive.installed.every(version => version === action.from) && exactRelease(transitive);
+    return directMatch || transitiveMatch ? undefined : 'The exact current package, compatible version or release timing could not be verified. Refresh before approving.';
+  }
   if (action.action === 'prepare' || action.action === 'prepare-maintenance' || action.action === 'approve') {
     if (status.batch.state === 'unverified') return 'The combined update status could not be verified.';
     if (action.action === 'approve' && (status.batch.state !== 'ready' || status.batch.sha !== action.sha)) return 'This candidate is no longer ready for approval. Review the latest results.';

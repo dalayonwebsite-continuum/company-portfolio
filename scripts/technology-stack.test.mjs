@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { build as bundle } from 'esbuild';
 import { systemUpdateBuildFromLock } from '../src/lib/system-updates.ts';
 import { evaluateNodeRelease, loadTechnologyStackStatus, npmReleaseCooldown, officialActionReleaseEndpoint, parseStackConfiguration } from '../src/lib/technology-stack.ts';
 
@@ -116,4 +117,47 @@ test('only official first-party stable action endpoints can receive read authori
   for (const endpoint of ['https://api.github.com/repos/someone/checkout/releases/latest', 'https://api.github.com/repos/actions/checkout/commits/main',
     'https://api.github.com/repos/actions/checkout/releases/latest?redirect=true', 'https://api.github.com.evil/repos/actions/checkout/releases/latest',
     'https://api.github.com/repos/actions/cache/releases/latest']) assert.equal(officialActionReleaseEndpoint(new URL(endpoint)), false, endpoint);
+});
+
+test('owner technology rows keep exact versions, release timing and blocked upgrades distinct', async () => {
+  const result = await bundle({ entryPoints: ['src/editor/owner-technology-list.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
+  const { ownerTechnologyGroups } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString('base64')}`);
+  const ownerLock = structuredClone(lock);
+  ownerLock.packages['node_modules/@tinacms/graphql'] = { version: '4.1.2' };
+  const build = systemUpdateBuildFromLock(ownerLock, { commit: sha });
+  const eligibleAt = '2027-01-02T00:00:00.000Z';
+  const status = {
+    currentMain: sha, githubState: 'available', mainVersions: { astro: '7.1.0', typescript: '6.0.3', react: '19.0.0' },
+    technologyStack: { mainSha: sha, dependencies: [
+      { name: 'astro', installed: '7.1.0', latest: '7.1.1', state: 'available', path: 'batch', cooldownState: 'waiting', eligibleAt },
+      { name: 'typescript', latest: '7.0.0', cooldownState: 'eligible', eligibleAt },
+      { name: 'react', latest: '19.0.1', cooldownState: 'unknown' },
+    ] },
+    packages: [{ name: '@tinacms/graphql', installed: ['4.1.2'], latest: '4.2.0', cooldownState: 'eligible', eligibleAt }],
+  };
+  const rows = (evidence, approvals = []) => Object.fromEntries(ownerTechnologyGroups(build, evidence, approvals).flatMap(group => group.rows.map(row => [row.name, row])));
+  const current = rows(status);
+  assert.equal(current.astro.state, 'cooldown');
+  assert.equal(current.astro.current, '7.1.0');
+  assert.equal(current.astro.latest, '7.1.1');
+  assert.equal(current.astro.eligibleAt, eligibleAt);
+  assert.equal(current.typescript.reviewHref, '#typescript-migration-title');
+  assert.equal(rows({ ...status, typescriptMigration: { target: '7.0.0', state: 'waiting' } }).typescript.state, 'blocked');
+  assert.equal(current.react.state, 'review', 'Unverified release timing must not offer approval');
+  assert.equal(current['@tinacms/graphql'].state, 'blocked');
+  assert.equal(current['@tinacms/graphql'].reviewHref, '#security-title');
+
+  const updated = rows({ ...status, currentMain: oldPin, mainVersions: { ...status.mainVersions, astro: '7.1.1' } });
+  assert.equal(updated.astro.state, 'current', 'A stale preview must display the verified current main version');
+  assert.equal(updated['@tinacms/graphql'].state, 'unknown', 'A stale preview must not infer exact current transitive versions');
+  const staleActions = rows({ ...status, currentMain: oldPin, mainVersions: { ...status.mainVersions, astro: '7.1.0' } });
+  assert.equal(staleActions.astro.state, 'review', 'Unmatched main evidence must not offer an approval the server would reject');
+  assert.equal(rows({ ...status, githubState: 'unavailable' }).astro.state, 'unknown');
+
+  const approval = { name: 'astro', from: '7.1.0', to: '7.1.1', status: 'waiting', eligibleAt };
+  const waiting = rows({ ...status, technologyStack: { dependencies: [{ name: 'astro', latest: '7.1.2' }] } }, [approval]).astro;
+  assert.equal(waiting.state, 'approved');
+  assert.equal(waiting.latest, '7.1.2');
+  assert.deepEqual(waiting.approval, approval, 'A newer release must not replace the scoped permission or cancellation target');
+  assert.equal(rows(status, [{ ...approval, status: 'cancelled' }]).astro.state, 'cooldown');
 });
