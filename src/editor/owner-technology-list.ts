@@ -19,32 +19,32 @@ const groups = ['TinaCMS', 'Astro', 'TypeScript', 'React', 'Fonts', 'Website and
 type GroupName = typeof groups[number];
 
 const friendlyNames: Record<string, string> = {
-  tinacms: 'TinaCMS core',
-  '@tinacms/tinacms': 'TinaCMS core',
-  '@tinacms/cli': 'TinaCMS command tools',
-  '@tinacms/astro': 'TinaCMS Astro integration',
-  '@tinacms/auth': 'TinaCMS authentication',
-  '@tinacms/mdx': 'TinaCMS content editor',
-  '@tinacms/app': 'TinaCMS editor application',
-  '@tinacms/graphql': 'TinaCMS GraphQL',
-  '@tinacms/schema-tools': 'TinaCMS schema tools',
+  tinacms: 'TinaCMS',
+  '@tinacms/tinacms': 'TinaCMS',
+  '@tinacms/cli': 'TinaCMS maintenance tools',
+  '@tinacms/astro': 'TinaCMS website connection',
+  '@tinacms/auth': 'TinaCMS sign-in',
+  '@tinacms/mdx': 'TinaCMS content editing',
+  '@tinacms/app': 'TinaCMS dashboard',
+  '@tinacms/graphql': 'TinaCMS content data',
+  '@tinacms/schema-tools': 'TinaCMS content settings',
   '@tinacms/search': 'TinaCMS search',
-  astro: 'Astro core',
-  '@astrojs/check': 'Astro compatibility checker',
-  '@astrojs/netlify': 'Astro Netlify integration',
-  '@astrojs/node': 'Astro Node integration',
+  astro: 'Astro',
+  '@astrojs/check': 'Astro compatibility checks',
+  '@astrojs/netlify': 'Astro hosting connection',
+  '@astrojs/node': 'Astro server connection',
   '@astrojs/sitemap': 'Astro sitemap',
-  typescript: 'TypeScript compiler',
+  typescript: 'TypeScript',
   react: 'React',
   'react-dom': 'React page rendering',
-  '@types/react': 'React type definitions',
-  '@types/react-dom': 'React page rendering types',
+  '@types/react': 'React development checks',
+  '@types/react-dom': 'Page rendering checks',
   '@calcom/embed-snippet': 'Cal.com bookings',
   '@netlify/blobs': 'Netlify storage',
   'embla-carousel': 'Website carousel',
   'html-to-text': 'Email text conversion',
   'intl-tel-input': 'Telephone number input',
-  '@types/html-to-text': 'Email conversion types',
+  '@types/html-to-text': 'Email formatting checks',
   esbuild: 'Build tools',
   playwright: 'Browser testing',
   sirv: 'Preview server',
@@ -62,6 +62,10 @@ const friendlyNames: Record<string, string> = {
   '@fontsource/instrument-serif': 'Instrument Serif',
   '@fontsource/poppins': 'Poppins',
 };
+
+export function ownerTechnologyName(name: string) {
+  return friendlyNames[name] ?? name;
+}
 
 function groupFor(name: string): GroupName {
   if (name === 'tinacms' || name.startsWith('@tinacms/')) return 'TinaCMS';
@@ -91,7 +95,7 @@ export function ownerTechnologyGroups(build: SystemUpdateBuild, status: SystemUp
     const current = currentMainVerified ? stableVersion(status?.mainVersions?.[name]) ?? (installed.length === 1 ? stableVersion(installed[0]) : undefined) : undefined;
     const latest = stableVersion(direct?.latest ?? tracked?.latest);
     const approval = approvals.find(item => item.name === name && isActiveOwnerApproval(item));
-    const row: OwnerTechnologyRow = { name, label: friendlyNames[name] ?? name, current, latest, state: 'unknown' };
+    const row: OwnerTechnologyRow = { name, label: ownerTechnologyName(name), current, latest, state: 'unknown' };
     if (approval) {
       row.state = 'approved';
       row.approval = approval;
@@ -101,20 +105,20 @@ export function ownerTechnologyGroups(build: SystemUpdateBuild, status: SystemUp
         row.state = difference === 0 ? 'current' : 'review';
         if (difference < 0) {
           row.reviewHref = '#technology-stack-title';
-          row.guidance = 'A newer version is installed. Verify the release details.';
+          row.guidance = 'Your installed version is newer. Review before updating.';
         }
       } else if (ownerCloudBlockedVersion(name, latest)) {
         row.state = 'blocked';
         row.reviewHref = '#security-title';
-        row.guidance = 'A security check stopped this version. Wait for a compatible fix.';
+        row.guidance = 'Waiting for a security fix.';
       } else if (name === 'typescript' && status?.typescriptMigration?.target === latest && status.typescriptMigration.state === 'waiting') {
         row.state = 'blocked';
         row.reviewHref = '#typescript-migration-title';
-        row.guidance = 'The current tools do not support this version yet. Compatibility is checked again automatically.';
+        row.guidance = 'Waiting for compatibility. We will check again automatically.';
       } else if (current.split('.')[0] !== latest.split('.')[0]) {
         row.state = 'review';
         row.reviewHref = name === 'typescript' ? '#typescript-migration-title' : ['tinacms', '@tinacms/tinacms'].includes(name) ? '#v4-title' : '#updates-title';
-        row.guidance = 'This version needs a separate compatibility review.';
+        row.guidance = 'A larger update needs extra testing.';
       } else {
         const timing = direct?.cooldownState ?? tracked?.cooldownState;
         const eligibleAt = direct?.eligibleAt ?? tracked?.eligibleAt;
@@ -125,11 +129,11 @@ export function ownerTechnologyGroups(build: SystemUpdateBuild, status: SystemUp
         } else {
           row.state = 'review';
           row.reviewHref = '#technology-stack-title';
-          row.guidance = releaseKnown ? 'Open the latest private editor preview before approving this update.' : 'Release timing could not be verified. Refresh before approving.';
+          row.guidance = releaseKnown ? 'Open the latest editor to approve.' : 'Check again to confirm when this version is ready.';
         }
       }
     } else {
-      row.guidance = 'The current version or available release could not be verified.';
+      row.guidance = 'Version check incomplete. Check for updates again.';
     }
     if (!row.approval) {
       const previous = approvals.find(item => item.name === name && (item.status === 'applied' && item.to === current || item.status === 'cancelled' && item.from === current && item.to === latest));
