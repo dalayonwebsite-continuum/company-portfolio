@@ -24,10 +24,11 @@ const { cardAppearance, layout } = section;
 const reviewColumns = review?.columns;
 const columns = reviewColumns ?? section.columns;
 const serviceCards = layout?.columnAppearance === 'service';
+const editorialServices = layout?.columnAppearance === 'editorialService';
 const editorPreview = Boolean(tinaField(section));
-const desktopColumns = ['1', '2', '3', '4'].find((value) => value === layout?.desktopColumns) ?? '3';
+const desktopColumns = ['1', '2', '3', '4'].find((value) => value === layout?.desktopColumns) ?? (editorialServices ? '4' : '3');
 const mobileColumns = layout?.mobileColumns === '2' ? '2' : '1';
-const desktopAlignment = alignment(layout?.columnAlignment) ?? 'center';
+const desktopAlignment = alignment(layout?.columnAlignment) ?? (editorialServices ? 'start' : 'center');
 const listStyles = {
   '--additional-columns-desktop': desktopColumns,
   '--additional-columns-mobile': mobileColumns,
@@ -40,8 +41,13 @@ const listStyles = {
   '--multicolumn-card-background': cardColor(cardAppearance?.customBackground, cardAppearance?.background),
   '--multicolumn-card-border': cardColor(cardAppearance?.customBorder, cardAppearance?.border),
 };
-const candidates = (columns ?? []).flatMap((card, index) => card && !card.hidden ? [{ card, index }] : []);
-const hasInternalLinks = candidates.some(({ card }) => card.buttonLabel?.trim() && isInternalSiteLink(card.primaryHref?.trim() ?? ''));
+const candidates = (columns ?? []).flatMap((card, index) => {
+  if (!card || card.hidden) return [];
+  const heading = copyText(parseCopy(card.heading));
+  const label = card.buttonLabel?.trim() || (editorialServices ? heading : undefined);
+  return [{ card, index, heading, label }];
+});
+const hasInternalLinks = candidates.some(({ card, label }) => label && isInternalSiteLink(card.primaryHref?.trim() ?? ''));
 const [navigation, previewProjects] = await Promise.all([
   hasInternalLinks ? getPublishedNavigation() : undefined,
   reviewColumns && hasInternalLinks ? getProjects(true) : [],
@@ -51,15 +57,16 @@ const draftLinks = new Map(previewProjects.flatMap((project) => {
   const path = document && templatePreviewPath(document);
   return path ? [[projectPath(project), path + '?standalone']] : [];
 }));
-const entries = candidates.flatMap(({ card, index }) => {
+const entries = candidates.flatMap(({ card, index, heading, label }) => {
   const href = card.primaryHref?.trim() ?? '';
-  const label = card.buttonLabel?.trim();
   const [publicLink] = getVisibleLinks([{ href, label }], navigation?.publishedPaths);
   const previewHref = draftLinks.get(internalLinkPath(href) ?? '');
   const link = publicLink ?? (label && previewHref ? { label, href: previewHref } : undefined);
+  const highlights = editorialServices ? (card.highlights ?? []).flatMap((highlight, highlightIndex) =>
+    highlight && !highlight.hidden && highlight.text?.trim() ? [{ text: highlight.text.trim(), index: highlightIndex }] : []) : [];
   const hasContent = Boolean(copyText(card.heading) || copyText(card.eyebrow) || copyText(card.body) ||
-    sectionImagePath(card.image) || sectionImagePath(card.mobileImage) || link);
-  return hasContent || editorPreview ? [{ card, index, link, hasContent }] : [];
+    sectionImagePath(card.image) || sectionImagePath(card.mobileImage) || link || highlights.length);
+  return hasContent || editorPreview ? [{ card, index, heading, link, highlights, hasContent }] : [];
 });
 const displayColumns = editorPreview && entries.length === 0
   ? Array.from({ length: Math.max(Number(desktopColumns), Number(mobileColumns)) }, () => null) : entries;
@@ -84,10 +91,10 @@ function cardColor(custom?: string | null, color?: string | null) {
 {displayColumns.length > 0 && (
   <ul class="multicolumn-list" role="list" data-column-style={layout?.columnAppearance}
     data-column-position={layout?.columnVerticalAlignment} style={listStyles}>
-    {displayColumns.map((entry) => {
+    {displayColumns.map((entry, position) => {
       const card = entry?.card;
       const columnLayout = card?.layout;
-      const heading = copyText(parseCopy(card?.heading));
+      const heading = entry?.heading;
       const desktop = alignment(columnLayout?.alignment);
       const styles = {
         ...getSectionStyles(columnLayout),
@@ -101,15 +108,27 @@ function cardColor(custom?: string | null, color?: string | null) {
           data-tina-field={entry ? tinaField(reviewColumns ? review : section, 'columns', entry.index) || undefined : undefined}>
           {card && entry?.hasContent ? (
             <>
+              {editorialServices && <span class="multicolumn-card__number" aria-hidden="true">{String(position + 1).padStart(2, '0')}</span>}
               <SectionPhoto photo={card} loading="lazy" />
               {copyText(card.eyebrow) && (
                 <p class="multicolumn-card__eyebrow" data-tina-field={tinaField(card, 'eyebrow') || undefined}>
                   <RichCopy value={card.eyebrow} inline />
                 </p>
               )}
-              {heading && <h3><RichCopy value={card.heading} inline /></h3>}
+              {heading && <h3>{editorialServices && entry.link ? (
+                <a class="multicolumn-card__title-link" href={entry.link.href} aria-label={entry.link.label !== heading ? `${heading}: ${entry.link.label}` : undefined}>
+                  <RichCopy value={card.heading} inline links={false} />
+                </a>
+              ) : <RichCopy value={card.heading} inline />}</h3>}
               {copyText(card.body) && <div class="rich-copy multicolumn-card__text"><RichCopy value={card.body} /></div>}
-              {entry.link && <a class:list={['button', buttonStyleClass(card.buttonStyle)]}
+              {editorialServices && entry.highlights.length > 0 && (
+                <ul class="multicolumn-card__highlights" role="list">
+                  {entry.highlights.map((highlight) => <li data-tina-field={tinaField(card, 'highlights', highlight.index) || undefined}>
+                    <span aria-hidden="true">👉</span><span>{highlight.text}</span>
+                  </li>)}
+                </ul>
+              )}
+              {entry.link && (!editorialServices || !heading) && <a class:list={['button', buttonStyleClass(card.buttonStyle)]}
                 href={entry.link.href} aria-label={serviceCards && heading ? `${entry.link.label} for ${heading}` : undefined}>
                 {entry.link.label}{serviceCards && <span aria-hidden="true"> ↗</span>}
               </a>}

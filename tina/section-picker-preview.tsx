@@ -11,6 +11,7 @@ const layouts: Record<string, Shape[][]> = {
   header: [['heading', 'links']],
   hero: [['banner']],
   image: [['media', 'copy']],
+  principles: [['heading', 'copy'], ['media', 'copy'], ['media', 'copy'], ['button']],
   jumplinks: [['button', 'button', 'button']],
   listing: [['heading'], ['card', 'card'], ['card', 'card']],
   marquee: [['ticker', 'ticker', 'ticker']],

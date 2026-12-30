@@ -22,19 +22,27 @@ interface Props {
   pageTitle?: string;
   first?: boolean;
   breadcrumbLabel?: string;
+  preview?: boolean;
 }
 
-const { section, heading: Heading, hideHeading = false, pageTitle, first = false, breadcrumbLabel } = Astro.props;
-const { layout, media, colors, buttons } = section;
+const { section, heading: Heading, hideHeading = false, pageTitle, first = false, breadcrumbLabel, preview = false } = Astro.props;
+const { layout, media, secondaryMedia, partnerStrip, colors, buttons } = section;
 const desktopImage = sectionImagePath(media?.image);
 const mobileImage = sectionImagePath(media?.mobileImage);
 const image = desktopImage ?? mobileImage;
+const secondaryDesktopImage = sectionImagePath(secondaryMedia?.image);
+const secondaryMobileImage = sectionImagePath(secondaryMedia?.mobileImage);
+const secondaryImage = secondaryDesktopImage ?? secondaryMobileImage;
+const partnerDesktopImage = sectionImagePath(partnerStrip?.image);
+const partnerMobileImage = sectionImagePath(partnerStrip?.mobileImage);
+const partnerImage = partnerDesktopImage ?? partnerMobileImage;
 const sectionField = tinaField(section) || undefined;
 const mediaField = tinaField(media, desktopImage ? 'image' : 'mobileImage') || undefined;
 const ratios: Record<string, string> = { landscape: '4 / 3', wide: '16 / 9', square: '1 / 1', portrait: '4 / 5' };
-const position = image && getHeroImagePosition(layout?.imagePosition);
-const inset = layout?.frame === 'inset';
-const brandHero = !image && colors?.background === 'brand' && colors.text === 'onBrand' &&
+const editorial = getHeroImagePosition(layout?.imagePosition) === 'editorial';
+const position = editorial ? 'editorial' : image && getHeroImagePosition(layout?.imagePosition);
+const inset = !editorial && layout?.frame === 'inset';
+const brandHero = !editorial && !image && colors?.background === 'brand' && colors.text === 'onBrand' &&
   !colors.customBackground && !colors.customText;
 const italicHeadingFont = layout?.italicHeadingFont ?? '';
 const defaultItalicFont = brandHero ? heroItalicFonts[inset ? 'instrument-serif' : 'source-serif-4'].css : undefined;
@@ -62,6 +70,11 @@ const styles = {
     ? heroItalicFonts[italicHeadingFont].css
     : defaultItalicFont,
   '--hero-image-ratio': ratios[media?.ratio ?? 'landscape'] ?? ratios.landscape,
+  ...(editorial && {
+    '--hero-editorial-emphasis': isHexColor(colors?.emphasis) ? colors.emphasis : '#18a769',
+    '--hero-editorial-gradient': isHexColor(colors?.customGradientColor) ? colors.customGradientColor : '#dceee2',
+    '--hero-editorial-primary': isHexColor(colors?.primaryButton) ? colors.primaryButton : '#aee37b',
+  }),
   ...(bannerRatio && {
     '--hero-banner-desktop-ratio': bannerRatio,
     '--hero-banner-mobile-ratio': mobileRatio ?? bannerRatio,
@@ -83,6 +96,9 @@ const publishedPaths = actions.some(({ label, href }) => label && href && isInte
 const [primaryLink] = getVisibleLinks([primary], publishedPaths);
 const [secondaryLink] = getVisibleLinks([secondary], publishedPaths);
 const hasHeading = Boolean(copyText(section.heading));
+const showReview = editorial && (section.reviewPreviewOnly === false || preview || import.meta.env.DEV) && Boolean(copyText(section.supportingText));
+const showPlaceholder = editorial && secondaryMedia?.showPlaceholder === true && !secondaryImage;
+const showMediaPair = Boolean(image || secondaryImage || showPlaceholder);
 const hasCopy = Boolean((hasHeading && !hideHeading) || copyText(section.eyebrow) || copyText(section.body) ||
   copyText(section.supportingText) || primaryLink || secondaryLink);
 ---
@@ -99,6 +115,7 @@ const hasCopy = Boolean((hasHeading && !hideHeading) || copyText(section.eyebrow
     'hero--centered': (banner ? layout?.horizontalPosition : layout?.alignment) === 'center',
     'hero--banner': banner,
     'hero--brand': brandHero,
+    'hero--editorial': editorial,
   }]} data-tina-field={sectionField}
     data-hero-height={bannerHeight}
     data-image-fit={needsImageDimensions ? '' : undefined}
@@ -108,6 +125,59 @@ const hasCopy = Boolean((hasHeading && !hideHeading) || copyText(section.eyebrow
     data-hero-screen-height={screenHeight ? '' : undefined}>
     {brandHero && !inset && <span class="hero__arrow" aria-hidden="true">↗</span>}
     <div class="section hero__inner">
+      {editorial ? (
+        <>
+          <div class="hero__editorial-intro">
+            {copyText(section.eyebrow) && (
+              <p class="section-eyebrow" data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>
+            )}
+            {(hasHeading || Heading === 'h1') && (
+              <Heading class:list={['hero__heading', { 'visually-hidden': hideHeading || !hasHeading }]} data-tina-field={tinaField(section, 'heading') || undefined}>
+                {hasHeading ? <RichCopy value={section.heading} inline /> : pageTitle || 'DALAYON'}
+              </Heading>
+            )}
+            {showReview && <p class="hero__review" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} inline /></p>}
+          </div>
+          {showMediaPair && (
+            <div class:list={['hero__media-pair', { 'hero__media-pair--single': !(image && (secondaryImage || showPlaceholder)) }]}>
+              {image && (
+                <picture class="hero__media hero__media--primary" data-tina-field={mediaField}>
+                  {desktopImage && mobileImage && <source media="(max-width: 39.999rem)" srcset={mobileImage} />}
+                  <img src={image} alt={media?.alt?.trim() ?? ''} width="643" height="361"
+                    loading={first ? 'eager' : 'lazy'} fetchpriority={first ? 'high' : 'auto'} />
+                </picture>
+              )}
+              {secondaryImage ? (
+                <picture class="hero__media hero__media--secondary" data-tina-field={tinaField(secondaryMedia, secondaryDesktopImage ? 'image' : 'mobileImage') || undefined}>
+                  {secondaryDesktopImage && secondaryMobileImage && <source media="(max-width: 39.999rem)" srcset={secondaryMobileImage} />}
+                  <img src={secondaryImage} alt={secondaryMedia?.alt?.trim() ?? ''} width="677" height="373" loading={first ? 'eager' : 'lazy'} />
+                </picture>
+              ) : showPlaceholder && (
+                <div class="hero__media hero__media--secondary hero__media--placeholder" aria-hidden="true" data-tina-field={tinaField(secondaryMedia, 'image') || undefined}></div>
+              )}
+            </div>
+          )}
+          {sectionField && !hasCopy && !showMediaPair && <SectionPlaceholder media message="Add a hero image or text." />}
+          {copyText(section.body) && <div class="hero__body section-copy rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
+          {(primaryLink || secondaryLink) && (
+            <div class="hero__buttons">
+              {primaryLink && <a class:list={['button', buttonStyleClass(section.buttonStyle)]} href={primaryLink.href} data-tina-field={tinaField(section, 'buttonLabel') || undefined}>{primaryLink.label}<span aria-hidden="true"> ↗</span></a>}
+              {secondaryLink && <a class:list={['button', buttonStyleClass(buttons?.secondaryStyle ?? 'secondary')]} href={secondaryLink.href} data-tina-field={tinaField(buttons, 'secondaryLabel') || undefined}>{secondaryLink.label}<span aria-hidden="true"> ↗</span></a>}
+            </div>
+          )}
+          {(partnerImage || copyText(partnerStrip?.caption)) && (
+            <figure class="hero__partners">
+              {copyText(partnerStrip?.caption) && <figcaption data-tina-field={tinaField(partnerStrip, 'caption') || undefined}><RichCopy value={partnerStrip?.caption} inline /></figcaption>}
+              {partnerImage && (
+                <picture data-tina-field={tinaField(partnerStrip, partnerDesktopImage ? 'image' : 'mobileImage') || undefined}>
+                  {partnerDesktopImage && partnerMobileImage && <source media="(max-width: 39.999rem)" srcset={partnerMobileImage} />}
+                  <img src={partnerImage} alt={partnerStrip?.alt?.trim() ?? ''} width="644" height="28" loading="lazy" />
+                </picture>
+              )}
+            </figure>
+          )}
+        </>
+      ) : <>
       <div class="hero__content">
         {copyText(section.eyebrow) && (
           <p class="section-eyebrow" data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>
@@ -143,6 +213,7 @@ const hasCopy = Boolean((hasHeading && !hideHeading) || copyText(section.eyebrow
             loading={first ? 'eager' : 'lazy'} fetchpriority={first ? 'high' : 'auto'} />
         </picture>
       )}
+      </>}
     </div>
   </section>
 </div>
@@ -226,4 +297,140 @@ const hasCopy = Boolean((hasHeading && !hideHeading) || copyText(section.eyebrow
     pointer-events: none;
   }
   @media (max-width: 50rem) { .hero__arrow { display: none; } }
+
+  .hero--editorial {
+    color: var(--site-dark-color-text, var(--hero-text));
+    min-block-size: min(56.25rem, 46.875vw);
+    background: linear-gradient(180deg,
+      var(--site-dark-color-background, var(--hero-background)) 0%,
+      var(--site-dark-panel-background, var(--hero-editorial-gradient)) 48%,
+      var(--site-dark-color-background, #fff) 100%);
+  }
+  .hero--editorial .hero__inner {
+    width: min(100% - 3rem, max(70%, 56rem), var(--section-width, 84rem));
+    padding-block: var(--section-padding-top, 1.9375rem) var(--section-padding-bottom, 3rem);
+    gap: 0;
+    justify-items: center;
+    text-align: center;
+  }
+  .hero__editorial-intro {
+    width: fit-content;
+    max-width: 100%;
+    margin-inline: auto;
+  }
+  .hero--editorial .hero__heading {
+    margin: 0;
+    font-size: var(--section-heading-size, clamp(2.25rem, 3.802083vw, 4.5625rem));
+    font-weight: 700;
+    line-height: 1.22;
+    letter-spacing: -0.03em;
+  }
+  .hero--editorial .hero__heading :global(em) {
+    color: var(--site-dark-primary-background, var(--hero-editorial-emphasis));
+    font-family: var(--hero-emphasis-font, inherit);
+    font-weight: 500;
+  }
+  .hero__review {
+    margin: 0 0 0 0.375rem;
+    text-align: start;
+    font-size: 0.6875rem;
+    line-height: 1.3125rem;
+  }
+  .hero__review :global(strong) { font-size: 1rem; line-height: 1; }
+  .hero__media-pair {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 643fr) minmax(0, 677fr);
+    gap: 1.5rem;
+    align-items: center;
+    margin-block-start: 2.4375rem;
+  }
+  .hero__media-pair--single { grid-template-columns: minmax(0, 1fr); }
+  .hero__media-pair--single .hero__media { width: min(100%, 42.3125rem); justify-self: center; }
+  .hero__media {
+    display: block;
+    width: 100%;
+    min-inline-size: 0;
+    overflow: hidden;
+    border-radius: 0.4375rem;
+  }
+  .hero__media--primary { aspect-ratio: 643 / 361; }
+  .hero__media--secondary { aspect-ratio: 677 / 373; }
+  .hero__media img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .hero__media--secondary img { object-fit: cover; }
+  .hero__media--placeholder { background: rgba(32, 93, 62, 0.045); }
+  .hero__body {
+    max-inline-size: min(100%, 68rem);
+    margin-block-start: 1.8125rem;
+    font-size: var(--section-text-size, 1.125rem);
+    line-height: 1.5;
+  }
+  .hero--editorial .hero__buttons {
+    width: min(100%, 25.75rem);
+    justify-content: center;
+    align-items: center;
+    gap: 1rem;
+    margin-block-start: 0.75rem;
+    font-size: var(--section-button-text-size, 0.9375rem);
+  }
+  .hero--editorial .hero__buttons .button:not(.button-link) {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.25em;
+    min-inline-size: min(100%, 12.375rem);
+    min-block-size: 3.375rem;
+    padding: 0.75rem 1rem;
+    border-radius: 0.375rem;
+  }
+  .hero--editorial .hero__buttons .button:not(.button-secondary, .button-link) {
+    --button-background: var(--hero-editorial-primary);
+    --button-border-width: 0;
+    --button-text: #12332a;
+    font-weight: 600;
+  }
+  .hero--editorial .hero__buttons .button-secondary {
+    --button-background: transparent;
+    --button-text: currentColor;
+    --button-border: currentColor;
+    --button-border-width: 1px;
+  }
+  .hero__partners {
+    display: grid;
+    justify-items: center;
+    gap: 1.25rem;
+    width: 100%;
+    margin: 4.375rem 0 0;
+  }
+  .hero__partners figcaption {
+    color: var(--site-dark-primary-background, color-mix(in srgb, var(--hero-editorial-emphasis) 55%, var(--hero-text)));
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+  .hero__partners picture { display: block; width: min(100%, 40.25rem); }
+  .hero__partners img { display: block; width: 100%; height: auto; }
+  :global(:root[data-site-theme='dark']) .hero--editorial .hero__media--primary,
+  :global(:root[data-site-theme='dark']) .hero--editorial .hero__partners picture { background: #e7f1e8; }
+  :global(:root[data-site-theme='dark']) .hero--editorial .hero__media--placeholder { background: rgba(255, 255, 255, 0.06); }
+
+  @media (max-width: 48rem) {
+    .hero--editorial .hero__inner { width: calc(100% - 2rem); }
+    .hero__review { margin-inline-start: 0; text-align: center; }
+    .hero__media-pair {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1rem;
+      margin-block-start: 1.5rem;
+    }
+    .hero__media-pair .hero__media { width: min(100%, 42.3125rem); justify-self: center; }
+    .hero__body { margin-block-start: 1.5rem; }
+    .hero__partners { margin-block-start: 2.75rem; gap: 0.75rem; }
+  }
+  @media (max-width: 39.999rem) {
+    .hero--editorial .hero__inner {
+      padding-block: var(--section-padding-top-mobile, var(--section-padding-top, 1.75rem))
+        var(--section-padding-bottom-mobile, var(--section-padding-bottom, 2.5rem));
+    }
+    .hero--editorial .hero__buttons { gap: 0.625rem; }
+    .hero--editorial .hero__heading { line-height: 1.1; }
+  }
 </style>

@@ -11,6 +11,7 @@ const sections = {
   multicolumn: ['Text', 'Arrange cards in a responsive grid.'],
   multirow: ['Storytelling', 'Repeat image and text rows.'],
   image: ['Storytelling', 'Pair an image with copy and an optional link.'],
+  principles: ['Storytelling', 'Pair a portrait image with a numbered list of principles and an optional button.'],
   video: ['Storytelling', 'Show an uploaded video or an embed.'],
   gallery: ['Storytelling', 'Display a group of images with captions.'],
   story: ['Storytelling', 'Display the current blog post or case study content.'],

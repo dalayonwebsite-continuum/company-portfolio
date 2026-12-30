@@ -58,7 +58,20 @@ function blockKind(field: string) {
   if (field === 'questions') return 'Question';
   if (field === 'columns') return 'Column';
   if (field === 'rows') return 'Row';
+  if (field === 'principles') return 'Principle';
+  if (field === 'highlights') return 'Highlight';
   return 'Link';
+}
+
+function isEditorialServices(section: Item) {
+  const layout = section.layout;
+  return section._template === 'multicolumn' && Boolean(layout && typeof layout === 'object' &&
+    'columnAppearance' in layout && layout.columnAppearance === 'editorialService');
+}
+
+function nestedBlockFields(field: AnyField, parent: Item, block: Item): AnyField[] {
+  return field.templates?.[block._template ?? '']?.fields ??
+    (field.name === 'columns' && isEditorialServices(parent) ? field.fields?.filter((child) => child.name === 'highlights') : undefined) ?? [];
 }
 
 function blockLabel(field: AnyField, index: number, block: Item, parent: Item) {
@@ -130,6 +143,9 @@ export function toggleSelectedOutlineActions(source: HTMLButtonElement) {
 
 export function showSectionField(section: Item, name: string) {
   if (section._template === 'marquee' && name === 'marqueeItems') return false;
+  if (section._template === 'multicolumn' && ['media', 'buttonLabel', 'primaryHref', 'buttonStyle'].includes(name)) {
+    return isEditorialServices(section);
+  }
   if (section._template !== 'footer' || !['text', 'links', 'socialLinks'].includes(name)) return true;
   const value = section[name];
   return Array.isArray(value) ? value.length > 0 : Boolean(text(value));
@@ -374,7 +390,7 @@ function NestedList({ parent, parentPath, field, form, select, drag, publishedPa
   const id = useId();
   const path = parentPath + '.' + field.name;
   const templates: Record<string, SectionTemplate> | undefined = field.templates;
-  const [open, setOpen] = useDisclosureState(disclosures, form.id + ':' + path, Boolean(templates) || ['slides', 'questions', 'columns', 'rows'].includes(field.name));
+  const [open, setOpen] = useDisclosureState(disclosures, form.id + ':' + path, Boolean(templates) || ['slides', 'questions', 'columns', 'rows', 'principles', 'highlights'].includes(field.name));
   useEffect(() => {
     if (showHeading && selectedPath?.startsWith(path + '.')) setOpen(true);
   }, [path, selectedPath, setOpen, showHeading]);
@@ -406,7 +422,7 @@ function NestedList({ parent, parentPath, field, form, select, drag, publishedPa
               warning={unavailable ? 'Page unavailable' : undefined} select={select} drag={drag} hidden={block.hidden === true}
               selected={selectedPath === path + '.' + index} duplicate={block}
             >
-              {templates?.[block._template ?? '']?.fields.filter((child) => child.type === 'object' && child.list).map((child) => (
+              {nestedBlockFields(field, parent, block).filter((child) => child.type === 'object' && child.list).map((child) => (
                 <NestedList key={child.name} field={child} parent={block} parentPath={path + '.' + index}
                   form={form} select={select} drag={drag} publishedPaths={publishedPaths}
                   disclosures={disclosures} selectedPath={selectedPath} />
@@ -689,8 +705,7 @@ function OutlineSearchGroup({ group, terms, select }: { group: Group; terms: str
         const path = `${parentPath}.${field.name}.${index}`;
         const name = blockLabel(field, index, block, parent);
         addMatch(path, name, blockIcon(block._template ?? field.name), parents, blockKind(field.name));
-        const template = field.templates?.[block._template ?? ''];
-        if (template) findBlocks(block, path, template.fields, [...parents, name]);
+        findBlocks(block, path, nestedBlockFields(field, parent, block), [...parents, name]);
       });
     }
   }

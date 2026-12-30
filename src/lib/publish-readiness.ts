@@ -55,9 +55,15 @@ export function getIncompleteSectionMessage(value: unknown, page?: unknown): str
   switch (getSectionType(section as SectionType)) {
     case 'hero': {
       const media = record(section.media);
+      const editorial = record(section.layout).imagePosition === 'editorial';
+      const secondaryMedia = record(section.secondaryMedia);
+      const partnerStrip = record(section.partnerStrip);
       const secondary = hasLinkedAction(record(section.buttons), 'secondaryLabel', 'secondaryHref');
       const legacyButton = copyText(section.buttonLabel) && !copyText(section.primaryHref);
-      return hasCardContent(section) || legacyButton || secondary || image(media.image) || image(media.mobileImage)
+      const content = editorial && section.reviewPreviewOnly !== false ? { ...section, supportingText: undefined } : section;
+      const editorialMedia = editorial && (image(secondaryMedia.image) || image(secondaryMedia.mobileImage) ||
+        image(partnerStrip.image) || image(partnerStrip.mobileImage) || copyText(partnerStrip.caption));
+      return hasCardContent(content) || legacyButton || secondary || image(media.image) || image(media.mobileImage) || editorialMedia
         ? undefined : 'Add a hero image or text.';
     }
     case 'story': return hasCopy(record(page), ['body', 'summary']) ? undefined : 'Add the story or summary.';
@@ -67,8 +73,12 @@ export function getIncompleteSectionMessage(value: unknown, page?: unknown): str
     case 'video': return getSectionVideo(record(section.video) as SectionVideo) ? undefined : 'Add a playable video file or URL.';
     case 'gallery': return visibleItems(section.photos).some((item) => image(item.image) || image(item.mobileImage))
       ? undefined : 'Add an image to the gallery.';
-    case 'multicolumn': return visibleItems(section.columns).some(hasCardContent) ? undefined : 'Add content to a visible column.';
+    case 'multicolumn': return visibleItems(section.columns).some((item) => hasCardContent(item) ||
+      (record(section.layout).columnAppearance === 'editorialService' && visibleItems(item.highlights).some((highlight) => hasCopy(highlight, ['text']))))
+      ? undefined : 'Add content to a visible column.';
     case 'multirow': return visibleItems(section.rows).some(hasCardContent) ? undefined : 'Add content to a visible row.';
+    case 'principles': return visibleItems(section.principles).some((item) => hasCopy(item, ['heading', 'body']))
+      ? undefined : 'Add text to a visible principle.';
     case 'slideshow': return visibleItems(section.slides).some((item) =>
       image(item.image) || image(item.mobileImage) || hasCopy(item, ['heading', 'text']) || hasLinkedAction(item, 'buttonLabel', 'href'))
       ? undefined : 'Add content or an image to a visible slide.';
@@ -142,7 +152,7 @@ export function getPublishedAnchors(value: unknown, publicPath?: string, publish
 
 const copyFields = ['title', 'heading', 'eyebrow', 'supportingText', 'text', 'caption', 'body', 'summary', 'label', 'buttonLabel', 'secondaryLabel', 'question', 'answer'];
 // Review content is only rendered in the editor and saved preview, so scan public section lists directly.
-const sectionLists = ['sections', 'slides', 'blocks', 'rows', 'columns', 'photos', 'questions', 'messages', 'links', 'socialLinks', 'marqueeBlocks', 'marqueeItems'];
+const sectionLists = ['sections', 'slides', 'blocks', 'rows', 'columns', 'principles', 'highlights', 'photos', 'questions', 'messages', 'links', 'socialLinks', 'marqueeBlocks', 'marqueeItems'];
 const sampleCopy = /^(?:asdas(?:da)?|dsadsa|asdf+|lorem ipsum\b.*|announcement text \d+|example (?:blog post|case study)|add (?:your text|the approved company introduction) here\.?)$|\ba draft (?:for trying|you can use to try)\b|\breplace this draft with your post\b|\bproposed section\b|\bplanning direction\s*:|\bdraft for approval\b|\bthis draft (?:outlines|shows)\b|\bneeds to be confirmed before publication\b|\b(?:outcomes|content) pending approval\b/i;
 
 function richLinks(value: unknown) {
@@ -223,14 +233,20 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
     } else if (href) checkDestination(href, path + '.' + hrefField);
   }
 
-  function inspect(node: Content, path: string, socialProfile = false) {
+  function inspect(node: Content, path: string, socialProfile = false, decorativeImage = false) {
+    const editorial = getSectionType(node as SectionType) === 'hero' && record(node.layout).imagePosition === 'editorial';
+    const reviewPreviewOnly = editorial && node.reviewPreviewOnly !== false;
+    if (reviewPreviewOnly && copyText(node.supportingText)) {
+      issues.push({ priority: 'review', path: [path, 'supportingText'].filter(Boolean).join('.'), message: 'Verify the editorial review claim before disabling its preview-only setting.' });
+    }
     for (const field of copyFields) {
+      if (field === 'supportingText' && reviewPreviewOnly) continue;
       const fieldPath = [path, field].filter(Boolean).join('.');
       if (sampleCopy.test(copyText(node[field]))) issues.push({ priority: 'fix', path: fieldPath, message: 'Replace unfinished or sample copy in ' + field.replace(/([A-Z])/g, ' $1').toLowerCase() + '.' });
       for (const href of richLinks(node[field])) checkDestination(href, fieldPath, true);
     }
     const asset = [node.image, node.mobileImage].find(image);
-    if (asset && !copyText(node.alt)) {
+    if (asset && !decorativeImage && !copyText(node.alt)) {
       issues.push({ priority: 'review', path: path + '.alt', asset, message: 'Check image alt text. Describe any information the image conveys.' });
     }
     if (copyText(node.cover) && !copyText(node.coverAlt)) {
@@ -255,7 +271,10 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
       checkLink(node, path, slide ? 'buttonLabel' : 'label', 'href');
     }
     if (node.buttons) checkLink(record(node.buttons), path + '.buttons', 'secondaryLabel', 'secondaryHref');
-    if (node.media) inspect(record(node.media), path + '.media');
+    if (node.media) inspect(record(node.media), path + '.media', false,
+      type === 'multicolumn' && record(node.layout).columnAppearance === 'editorialService');
+    if (editorial && node.secondaryMedia) inspect(record(node.secondaryMedia), path + '.secondaryMedia');
+    if (editorial && node.partnerStrip) inspect(record(node.partnerStrip), path + '.partnerStrip');
     if (node.videoCaption) inspect(record(node.videoCaption), path + '.videoCaption');
     for (const field of sectionLists) {
       const list = node[field];

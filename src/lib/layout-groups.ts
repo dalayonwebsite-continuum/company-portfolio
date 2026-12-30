@@ -2,8 +2,9 @@ import header from '../content/header/header.json';
 import footer from '../content/footer/footer.json';
 import type { SectionType } from './page-sections';
 import type { RichCopy } from './rich-copy';
-import type { SectionLayout } from './section-layout';
+import { getSectionStyles, type SectionLayout } from './section-layout';
 import type { SiteLinkInput } from './site-links';
+import { siteStyleOptions } from './site-theme';
 
 export type HeaderRowColors = {
   background?: string | null;
@@ -43,6 +44,7 @@ export type LayoutSection = SectionType & {
   logo?: { position?: string | null } | null;
   menu?: { position?: string | null; row?: string | null; mobile?: string | null } | null;
   layout?: (SectionLayout & {
+    fontFamily?: string | null;
     headerWidth?: string | null;
     height?: string | null;
     sticky?: boolean | null;
@@ -52,12 +54,26 @@ export type LayoutSection = SectionType & {
     columns?: string | null;
     dividerStyle?: string | null;
   }) | null;
-  colors?: (HeaderRowColors & { secondRow?: HeaderRowColors | null }) | null;
+  colors?: (HeaderRowColors & {
+    bookingBackground?: string | null;
+    dividerColor?: string | null;
+    secondRow?: HeaderRowColors | null;
+  }) | null;
 };
 
 export type LayoutGroup = {
   sections?: ReadonlyArray<LayoutSection | null> | null;
 };
+
+export function getHeaderSectionStyles(layout?: LayoutSection['layout']) {
+  const styles = getSectionStyles(layout);
+  const fontFamily = layout?.fontFamily;
+  const fonts = siteStyleOptions.bodyFont;
+  if (fontFamily && Object.hasOwn(fonts, fontFamily)) {
+    styles['font-family'] = fonts[fontFamily as keyof typeof fonts].css;
+  }
+  return styles;
+}
 
 export const headerGroup: LayoutGroup = header;
 export const footerGroup: LayoutGroup = footer;

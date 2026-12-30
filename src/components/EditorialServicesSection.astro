@@ -1,0 +1,65 @@
+---
+import { tinaField } from '@tinacms/astro/tina-field';
+import MulticolumnSection from './MulticolumnSection.astro';
+import RichCopy from './RichCopy.astro';
+import { buttonStyleClass } from '../lib/button-style';
+import type { PageSection } from '../lib/page-sections';
+import { copyText } from '../lib/rich-copy';
+import { getEyebrowStyles, getSectionStyles } from '../lib/section-layout';
+import { sectionImagePath } from '../lib/section-media';
+import { isInternalSiteLink } from '../lib/site-links';
+import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
+import { isHexColor, resolvePaletteColor } from '../lib/site-theme';
+
+interface Props {
+  section: PageSection;
+  review?: PageSection['reviewContent'];
+  anchorId?: string;
+  first?: boolean;
+}
+
+const { section, review, anchorId, first = false } = Astro.props;
+const { layout, colors, media } = section;
+const reviewHeading = Boolean(copyText(review?.heading));
+const reviewBody = Boolean(copyText(review?.body));
+const heading = reviewHeading ? review?.heading : section.heading;
+const body = reviewBody ? review?.body : section.body;
+const desktopImage = sectionImagePath(media?.image);
+const mobileImage = sectionImagePath(media?.mobileImage);
+const image = desktopImage ?? mobileImage;
+const label = section.buttonLabel?.trim();
+const href = section.primaryHref?.trim();
+const publishedPaths = label && href && isInternalSiteLink(href) ? (await getPublishedNavigation()).publishedPaths : undefined;
+const [button] = getVisibleLinks([{ label, href }], publishedPaths);
+const styles = {
+  ...getSectionStyles(layout),
+  '--editorial-services-background': resolvePaletteColor(colors?.customBackground, colors?.background, 'brand'),
+  '--editorial-services-text': resolvePaletteColor(colors?.customText, colors?.text, 'onBrand'),
+  '--editorial-services-emphasis': isHexColor(colors?.emphasis) ? colors.emphasis : '#19ae6a',
+  '--editorial-services-primary': isHexColor(colors?.primaryButton) ? colors.primaryButton : 'rgb(255 255 255 / 15%)',
+  '--editorial-services-button-text': isHexColor(colors?.primaryButton) ? 'var(--site-button-primary-text)' : '#fff',
+};
+---
+
+<section id={anchorId} tabindex={anchorId ? -1 : undefined} class="section page-section editorial-services-section" style={styles}
+  data-tina-field={tinaField(section) || undefined}>
+  {image && (
+    <picture class="editorial-services-section__background" aria-hidden="true" data-tina-field={tinaField(media, desktopImage ? 'image' : 'mobileImage') || undefined}>
+      {desktopImage && mobileImage && <source media="(max-width: 39.999rem)" srcset={mobileImage} />}
+      <img src={image} alt="" loading={first ? 'eager' : 'lazy'} decoding="async" />
+    </picture>
+  )}
+  <div class="editorial-services-section__inner">
+    {(copyText(section.eyebrow) || copyText(heading) || copyText(body) || (!review && copyText(section.supportingText))) && (
+      <div class="editorial-services-section__intro">
+        {copyText(section.eyebrow) && <p class="section-eyebrow" style={getEyebrowStyles(section.eyebrowStyle)} data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>}
+        {copyText(heading) && <h2 class:list={{ 'visually-hidden': layout?.showColumnHeading === false }} data-tina-field={tinaField(reviewHeading ? review : section, 'heading') || undefined}><RichCopy value={heading} inline /></h2>}
+        {copyText(body) && <div class="section-copy rich-copy" data-tina-field={tinaField(reviewBody ? review : section, 'body') || undefined}><RichCopy value={body} /></div>}
+        {!review && copyText(section.supportingText) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>}
+      </div>
+    )}
+    <MulticolumnSection section={section} review={review} />
+    {button && <a class:list={['button', 'editorial-services-section__button', buttonStyleClass(section.buttonStyle)]} href={button.href}
+      data-tina-field={tinaField(section, 'buttonLabel') || undefined}>{button.label}<span aria-hidden="true"> ↗</span></a>}
+  </div>
+</section>

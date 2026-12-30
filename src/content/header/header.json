@@ -3,36 +3,43 @@
     {
       "messages": [
         {
-          "text": "INTERNAL DESIGN PROTOTYPE · For Maria, JM & Bryan · Not approved for public release"
+          "text": "Ready for a better Shopify experience? [**Let's talk ↗**](/contact/)"
         }
       ],
       "layout": {
         "headerWidth": "full",
+        "fontFamily": "default",
+        "textSize": "extraSmall",
         "topSpacing": "custom",
         "topSpacingPixels": 10,
         "bottomSpacing": "custom",
         "bottomSpacingPixels": 10
       },
       "colors": {
-        "customBackground": "#b5e781",
-        "customText": "#10372e"
+        "customBackground": "#aee37b",
+        "customText": "#12332a"
       },
       "rotation": {
         "display": "slider",
         "hideArrows": true
       },
-      "previewOnly": true,
+      "previewOnly": false,
       "_template": "announcement"
     },
     {
       "layout": {
         "headerWidth": "full",
         "height": "standard",
-        "textSize": "small",
+        "fontFamily": "default",
+        "textSize": "compact",
         "topSpacing": "custom",
-        "topSpacingPixels": 14,
+        "topSpacingPixels": 12,
         "bottomSpacing": "custom",
-        "bottomSpacingPixels": 14,
+        "bottomSpacingPixels": 11,
+        "mobileTopSpacing": "custom",
+        "mobileTopSpacingPixels": 10,
+        "mobileBottomSpacing": "custom",
+        "mobileBottomSpacingPixels": 10,
         "sticky": true,
         "border": "line"
       },
@@ -73,7 +80,10 @@
       },
       "colors": {
         "background": "onBrand",
-        "text": "text"
+        "text": "text",
+        "customText": "#000000",
+        "bookingBackground": "#12332a",
+        "dividerColor": "#daefdc"
       }
     }
   ]

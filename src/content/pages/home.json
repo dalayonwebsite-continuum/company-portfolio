@@ -5,90 +5,221 @@
   },
   "sections": [
     {
-      "eyebrow": "Homepage / Dalayon\n",
-      "heading": "Easier to buy from.\\\n*Easier to manage.*\n",
-      "body": "Shopify development, storefront optimization and ongoing support for growing ecommerce teams.\n",
-      "supportingText": "",
-      "buttonLabel": "Discuss your project",
-      "primaryHref": "/contact/",
+      "heading": "Built to perform. *Designed to evolve.*\n",
+      "body": "We build, optimize and manage Shopify stores for businesses ready to move forward.\n",
+      "supportingText": "**4.7 ★★★★★** from 500+ trusted client reviews\n",
+      "reviewPreviewOnly": true,
+      "buttonLabel": "Book a Discovery Call",
+      "primaryHref": "/book/",
       "buttons": {
-        "secondaryLabel": "Explore services",
-        "secondaryHref": "/services/",
+        "secondaryLabel": "Explore Our Work",
+        "secondaryHref": "/work/",
         "secondaryStyle": "secondary"
       },
+      "media": {
+        "image": "/uploads/dalayon-hero-map.png",
+        "alt": "Illustrated world map with green location markers",
+        "ratio": "wide"
+      },
+      "secondaryMedia": {
+        "showPlaceholder": true
+      },
+      "partnerStrip": {
+        "image": "/uploads/dalayon-hero-technology-logos.png",
+        "alt": "Shopify, Klaviyo, Google Analytics, Microsoft Clarity, Intelligems and GitHub",
+        "caption": "Powering stores with best-in-class tools:\n"
+      },
       "layout": {
-        "frame": "inset",
-        "alignment": "left",
+        "frame": "default",
+        "imagePosition": "editorial",
+        "alignment": "center",
         "sectionWidth": "wide",
-        "topSpacing": "default",
-        "marginTop": 80,
-        "mobileMarginTop": 40
+        "italicHeadingFont": "heading",
+        "marginTop": 0,
+        "mobileMarginTop": 0
       },
       "colors": {
-        "background": "brand",
-        "text": "onBrand"
+        "customBackground": "#f8faf7",
+        "customGradientColor": "#dceee2",
+        "customText": "#12332a",
+        "emphasis": "#18a769",
+        "primaryButton": "#aee37b"
       },
       "_template": "hero"
+    },
+    {
+      "image": "/uploads/dalayon-our-story.webp",
+      "alt": "Three people talking and working together around a table with laptops and a camera",
+      "eyebrow": "THE STORY BEHIND DALAYON\n",
+      "heading": "Good work doesn't  \nend at *launch.*\n",
+      "body": "We believe a Shopify store should evolve alongside the business behind it.\n\nDalayon brings together development, design and evidence-led optimization to help merchants build better storefronts, simplify operations and continue improving beyond launch.\n",
+      "buttonLabel": "Discover Our Story",
+      "primaryHref": "/about/",
+      "buttonStyle": "primary",
+      "imageRatio": "adapt",
+      "layout": {
+        "presentation": "editorial",
+        "imagePosition": "right",
+        "alignment": "left",
+        "verticalPosition": "center",
+        "textSize": "compact",
+        "topSpacing": "custom",
+        "topSpacingPixels": 67,
+        "bottomSpacing": "custom",
+        "bottomSpacingPixels": 73,
+        "mobileTopSpacing": "custom",
+        "mobileTopSpacingPixels": 40,
+        "mobileBottomSpacing": "custom",
+        "mobileBottomSpacingPixels": 40
+      },
+      "colors": {
+        "emphasis": "#19ae6a",
+        "primaryButton": "#aee37b"
+      },
+      "_template": "image"
+    },
+    {
+      "image": "/uploads/dalayon-better-way.webp",
+      "alt": "A person working at a desk with computer monitors displaying code",
+      "eyebrow": "A BETTER WAY TO WORK\n",
+      "heading": "More than a build.  \n*A better way forward.*\n",
+      "body": "We connect strategy, design, development and ongoing optimization to create better Shopify experiences for customers and merchants.\n",
+      "principles": [
+        {
+          "heading": "Built for the Buying Journey\n",
+          "body": "Mobile-first experiences that make product discovery and purchasing easier.\n"
+        },
+        {
+          "heading": "Evidence Over Assumptions\n",
+          "body": "Research, measurement and thoughtful decisions guide our improvements.\n"
+        },
+        {
+          "heading": "Clarity at Every Step\n",
+          "body": "Defined scopes, review checkpoints and documented releases.\n"
+        },
+        {
+          "heading": "Built for Merchant Ownership\n",
+          "body": "Editable features, practical documentation and training.\n"
+        },
+        {
+          "heading": "Connected Expertise\n",
+          "body": "Design, development and optimization working together.\n"
+        },
+        {
+          "heading": "Support Beyond Launch\n",
+          "body": "Ongoing improvements as your store and business evolve.\n"
+        }
+      ],
+      "buttonLabel": "Discover How We Work",
+      "primaryHref": "/process/",
+      "buttonStyle": "primary",
+      "layout": {
+        "textSize": "compact",
+        "topSpacing": "custom",
+        "topSpacingPixels": 73,
+        "bottomSpacing": "custom",
+        "bottomSpacingPixels": 97,
+        "mobileTopSpacing": "custom",
+        "mobileTopSpacingPixels": 40,
+        "mobileBottomSpacing": "custom",
+        "mobileBottomSpacingPixels": 40
+      },
+      "colors": {
+        "emphasis": "#19ae6a",
+        "customGradientColor": "#f3f2e9",
+        "primaryButton": "#aee37b"
+      },
+      "_template": "principles"
+    },
+    {
+      "columns": [
+        {
+          "heading": "Shopify Builds & Rebuilds\n",
+          "body": "Create a stronger foundation with mobile-first Shopify experiences built around your business.\n",
+          "highlights": [
+            { "text": "Custom themes and sections" },
+            { "text": "Storefront redesigns" },
+            { "text": "Landing page development" },
+            { "text": "Buying-path QA and handover" }
+          ],
+          "buttonLabel": "Explore page",
+          "primaryHref": "/shopify-builds/",
+          "buttonStyle": "link"
+        },
+        {
+          "heading": "Ongoing Shopify Management\n",
+          "body": "Keep your store ready for campaigns, everyday changes and evolving business needs.\n",
+          "highlights": [
+            { "text": "Campaign launches" },
+            { "text": "Theme updates" },
+            { "text": "App coordination" },
+            { "text": "Maintenance and troubleshooting" }
+          ],
+          "buttonLabel": "Explore page",
+          "primaryHref": "/shopify-management/",
+          "buttonStyle": "link"
+        },
+        {
+          "heading": "Shopify CRO & Storefront Performance\n",
+          "body": "Identify buying friction and make better-informed improvements to your storefront.\n",
+          "highlights": [
+            { "text": "Funnel research" },
+            { "text": "UX optimization" },
+            { "text": "Storefront speed improvements" },
+            { "text": "Measurement and A/B testing" }
+          ],
+          "buttonLabel": "Explore page",
+          "primaryHref": "/shopify-cro/",
+          "buttonStyle": "link"
+        },
+        {
+          "heading": "Custom Shopify Features & Integrations\n",
+          "body": "Simplify complex requirements with functionality that works for your store.\n",
+          "highlights": [
+            { "text": "Bundles and product customization" },
+            { "text": "Product swatches and options" },
+            { "text": "Custom cart flows" },
+            { "text": "App integrations" }
+          ],
+          "buttonLabel": "Explore page",
+          "primaryHref": "/shopify-features/",
+          "buttonStyle": "link"
+        }
+      ],
+      "heading": "Shopify services for every stage of growth.\n",
+      "body": "From building a stronger storefront to managing ongoing improvements, we help you tackle the challenges that matter.\n",
+      "eyebrow": "WHAT WE DO\n",
+      "supportingText": "",
+      "buttonLabel": "Explore All Services",
+      "primaryHref": "/services/",
+      "buttonStyle": "primary",
+      "media": {
+        "image": "/uploads/dalayon-services-map.webp"
+      },
+      "layout": {
+        "desktopColumns": "4",
+        "mobileColumns": "1",
+        "columnAlignment": "left",
+        "columnVerticalAlignment": "stretch",
+        "columnAppearance": "editorialService",
+        "textSize": "compact",
+        "mobileTopSpacing": "custom",
+        "mobileTopSpacingPixels": 48,
+        "mobileBottomSpacing": "custom",
+        "mobileBottomSpacingPixels": 48
+      },
+      "colors": {
+        "customBackground": "#12332a",
+        "customText": "#ffffff",
+        "emphasis": "#19ae6a"
+      },
+      "_template": "multicolumn"
     },
     {
       "layout": {
         "sectionWidth": "wide"
       },
       "_template": "jumplinks"
-    },
-    {
-      "columns": [
-        {
-          "heading": "Shopify Builds & Rebuilds\n",
-          "body": "Mobile-first themes, custom sections and templates, landing pages, scoped migrations, buying-path QA and merchant training.\n",
-          "buttonLabel": "Explore page",
-          "primaryHref": "/shopify-builds/",
-          "buttonStyle": "link",
-          "eyebrow": "Service\n"
-        },
-        {
-          "heading": "Ongoing Shopify Management\n",
-          "body": "Theme updates, campaign launches and wrap-ups, app coordination, maintenance, troubleshooting and agreed release checks.\n",
-          "buttonLabel": "Explore page",
-          "primaryHref": "/shopify-management/",
-          "buttonStyle": "link",
-          "eyebrow": "Service\n"
-        },
-        {
-          "heading": "Shopify CRO & Storefront Performance\n",
-          "body": "Funnel research, product and collection improvements, speed diagnostics, technical SEO and testing where sufficient data exists.\n",
-          "buttonLabel": "Explore page",
-          "primaryHref": "/shopify-cro/",
-          "buttonStyle": "link",
-          "eyebrow": "Service\n"
-        },
-        {
-          "heading": "Custom Shopify Features & Integrations\n",
-          "body": "Bundles, swatches, customization, cart flows, app evaluations and scoped integrations.\n",
-          "buttonLabel": "Explore page",
-          "primaryHref": "/shopify-features/",
-          "buttonStyle": "link",
-          "eyebrow": "Service\n"
-        }
-      ],
-      "heading": "Four ways we can help.\n",
-      "body": "",
-      "eyebrow": "",
-      "supportingText": "",
-      "layout": {
-        "desktopColumns": "4",
-        "mobileColumns": "1",
-        "columnAlignment": "left",
-        "columnVerticalAlignment": "stretch",
-        "columnAppearance": "service",
-        "sectionWidth": "wide",
-        "textSize": "small",
-        "buttonTextSize": "small",
-        "contentGap": "regular",
-        "topSpacing": "compact",
-        "bottomSpacing": "compact"
-      },
-      "_template": "multicolumn"
     },
     {
       "blocks": [

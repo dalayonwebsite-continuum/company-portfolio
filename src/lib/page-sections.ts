@@ -59,6 +59,7 @@ export type ContentCard = SectionPhotoData & {
 
 export type MulticolumnCard = ContentCard & {
   eyebrow?: RichCopy;
+  highlights?: ReadonlyArray<{ text?: string | null; hidden?: boolean | null } | null> | null;
   layout?: (SectionLayout & {
     alignment?: string | null;
     mobileAlignment?: string | null;
@@ -91,6 +92,12 @@ export type MultirowCard = ContentCard & {
   }) | null;
 };
 
+export type Principle = {
+  heading?: RichCopy;
+  body?: RichCopy;
+  hidden?: boolean | null;
+};
+
 export type MarqueeBlock = SectionType & SectionPhotoData & {
   text?: RichCopy;
   icon?: string | null;
@@ -118,6 +125,7 @@ export type PageSection = SectionType & SectionPhotoData & {
   } | null;
   cardAppearance?: MulticolumnCardAppearance | null;
   rows?: ReadonlyArray<MultirowCard | null> | null;
+  principles?: ReadonlyArray<Principle | null> | null;
   video?: SectionVideo | null;
   videoCaption?: { text?: RichCopy; buttonLabel?: string | null; primaryHref?: string | null; buttonStyle?: string | null } | null;
   signup?: {
@@ -150,7 +158,9 @@ export type PageSection = SectionType & SectionPhotoData & {
   eyebrow?: RichCopy;
   eyebrowStyle?: EyebrowStyle | null;
   supportingText?: RichCopy;
+  reviewPreviewOnly?: boolean | null;
   layout?: (SectionLayout & {
+    presentation?: string | null;
     italicHeadingFont?: string | null;
     frame?: string | null;
     imagePosition?: string | null;
@@ -215,11 +225,16 @@ export type PageSection = SectionType & SectionPhotoData & {
   buttonStyle?: string | null;
   buttons?: { secondaryLabel?: string | null; secondaryHref?: string | null; secondaryStyle?: string | null } | null;
   media?: (SectionPhotoData & { ratio?: string | null }) | null;
+  secondaryMedia?: (SectionPhotoData & { showPlaceholder?: boolean | null }) | null;
+  partnerStrip?: SectionPhotoData | null;
   colors?: {
     background?: string | null;
     text?: string | null;
     customBackground?: string | null;
     customText?: string | null;
+    emphasis?: string | null;
+    customGradientColor?: string | null;
+    primaryButton?: string | null;
     pillBackground?: string | null;
     customPillBackground?: string | null;
     pillBorder?: string | null;

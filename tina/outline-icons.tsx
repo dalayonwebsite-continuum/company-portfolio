@@ -32,7 +32,7 @@ const blockIcons = new Map<string, OutlineIconName>([
   ['logo', 'image'], ['brand', 'image'], ['icon', 'icon'], ['divider', 'divider'],
   ['contact', 'mail'], ['menu', 'text'], ['policies', 'link'], ['social', 'link'], ['copyright', 'copyright'],
   ['photos', 'image'], ['slides', 'image'], ['messages', 'text'], ['questions', 'question'],
-  ['columns', 'columns'], ['rows', 'rows'], ['links', 'link'],
+  ['columns', 'columns'], ['rows', 'rows'], ['principles', 'rows'], ['highlights', 'text'], ['links', 'link'],
 ]);
 
 export function sectionIcon(template?: string) {

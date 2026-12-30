@@ -3,10 +3,9 @@ import { tinaField } from '@tinacms/astro/tina-field';
 import CarouselArrow from './CarouselArrow.astro';
 import RichCopy from './RichCopy.astro';
 import rotationScript from '../scripts/announcement-rotation.js?url&no-inline';
-import type { LayoutSection } from '../lib/layout-groups';
+import { getHeaderSectionStyles, type LayoutSection } from '../lib/layout-groups';
 import { parseCopy } from '../lib/markdown-copy';
 import { copyText } from '../lib/rich-copy';
-import { getSectionStyles } from '../lib/section-layout';
 import { isInternalSiteLink } from '../lib/site-links';
 import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
 import { resolvePaletteColor } from '../lib/site-theme';
@@ -43,7 +42,7 @@ const delay = Number(rotation?.interval);
 const selectedColumns = Number(rotation?.columns);
 const columns = Math.min([1, 2, 3].includes(selectedColumns) ? selectedColumns : 3, slides.length || 1);
 const styles = {
-  ...getSectionStyles(layout),
+  ...getHeaderSectionStyles(layout),
   '--announcement-background': resolvePaletteColor(colors?.customBackground, colors?.background, 'surface'),
   '--announcement-text': resolvePaletteColor(colors?.customText, colors?.text, 'text'),
   '--announcement-link': resolvePaletteColor(colors?.customText, colors?.text, 'link'),

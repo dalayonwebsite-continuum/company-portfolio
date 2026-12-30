@@ -107,7 +107,9 @@ export const sectionLayoutControls = {
     property: '--section-text-size',
     mobile: 'mobileTextSize',
     choices: [
+      ['extraSmall', 'Extra small (12 px)', '0.75rem'],
       ['small', 'Small', '0.875rem'],
+      ['compact', 'Compact (15 px)', '0.9375rem'],
       ['regular', 'Regular', '1rem'],
       ['large', 'Large', '1.25rem'],
     ],
