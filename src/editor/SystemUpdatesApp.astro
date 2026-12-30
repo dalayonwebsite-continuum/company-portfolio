@@ -744,6 +744,7 @@ const qaGuidance = {
 <script>
   import { beginEditorAction, setEditorControlBusy, showEditorFeedback, type EditorFeedbackTone } from './action-feedback.client';
   import { getSystemUpdateFeedback, isPendingSystemUpdate, type PendingSystemUpdate, type UpdateFeedbackSnapshot } from './system-update-feedback';
+  import { systemUpdateRepository } from '../lib/system-updates';
 
   const sectionLinks = [...document.querySelectorAll<HTMLAnchorElement>('.section-nav a')];
   function revealSection(hash: string) {
@@ -807,11 +808,12 @@ const qaGuidance = {
   const storedPending = readStored(pendingKey);
   let pendingAction: PendingSystemUpdate | undefined = isPendingSystemUpdate(storedPending) ? storedPending : undefined;
   let submitting = false;
+  let refreshing = false;
   let refreshTimer: number | undefined;
   function scheduleRefresh() {
     if (refreshTimer !== undefined) return;
     refreshTimer = window.setInterval(() => {
-      if (document.hidden || submitting || document.activeElement instanceof HTMLInputElement || !pendingAction && document.activeElement instanceof HTMLButtonElement && document.activeElement.dataset.updateAction) return;
+      if (document.hidden || submitting || refreshing || document.activeElement instanceof HTMLInputElement || !pendingAction && document.activeElement instanceof HTMLButtonElement && document.activeElement.dataset.updateAction) return;
       const url = new URL(location.href);
       url.searchParams.set('refresh', '1');
       if (url.href === location.href) location.reload();
@@ -822,11 +824,19 @@ const qaGuidance = {
   if (document.querySelector('[data-auto-refresh="true"]')) scheduleRefresh();
   const actionButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-update-action]')];
   const feedback = document.querySelector<HTMLElement>('[data-update-feedback]');
-  function inlineFeedback(message: string, tone?: EditorFeedbackTone) {
+  function inlineFeedback(message: string, tone?: EditorFeedbackTone, runId?: number) {
     if (!feedback) return;
     feedback.hidden = false;
     feedback.textContent = message;
     feedback.classList.toggle('warning-card', tone === 'warning' || tone === 'failed');
+    if (runId && Number.isSafeInteger(runId) && runId > 0) {
+      const link = document.createElement('a');
+      link.href = `https://github.com/${systemUpdateRepository}/actions/runs/${runId}`;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'View workflow';
+      feedback.append(' ', link);
+    }
   }
   function disableActions(disabled: boolean) {
     for (const control of actionButtons) control.disabled = disabled;
@@ -839,7 +849,7 @@ const qaGuidance = {
   }
   if (pendingAction && feedback) {
     const result = getSystemUpdateFeedback(pendingAction, snapshot);
-    inlineFeedback(result.message, result.tone === 'pending' ? undefined : result.tone);
+    inlineFeedback(result.message, result.tone === 'pending' ? undefined : result.tone, pendingAction.runId);
     if (result.tone === 'pending') {
       disableActions(true);
       beginEditorAction(matchingControl(pendingAction), result.message);
@@ -863,14 +873,18 @@ const qaGuidance = {
       showEditorFeedback('success', 'Update results refreshed. Review the latest status.');
     }
   }
-  let refreshing = false;
   document.querySelectorAll<HTMLAnchorElement>('[data-refresh-updates]').forEach(link => link.addEventListener('click', event => {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     if (refreshing || submitting) return;
     refreshing = true;
     store(refreshKey, { checkedAt: snapshot?.checkedAt });
-    beginEditorAction(link, link.textContent?.trim() === 'Check for updates' ? 'Checking for updates…' : 'Refreshing update results…');
+    const progress = beginEditorAction(link, link.textContent?.trim() === 'Check for updates' ? 'Checking for updates…' : 'Refreshing update results…');
+    const timeout = window.setTimeout(() => {
+      refreshing = false;
+      progress.finish('warning', 'The update results are taking longer than expected. The page will show the latest available status when it loads.');
+    }, 60_000);
+    window.addEventListener('pagehide', () => window.clearTimeout(timeout), { once: true });
     // A repeated refresh may differ only by its hash. Force a fresh document
     // so a same-page anchor navigation cannot leave the loading state hanging.
     const target = new URL(link.href);
@@ -936,7 +950,7 @@ const qaGuidance = {
           pendingAction = tracking;
           store(pendingKey, tracking);
           const accepted = `${message} Results will refresh automatically.`;
-          inlineFeedback(accepted);
+          inlineFeedback(accepted, undefined, tracking.runId);
           progress.update(accepted);
         } else {
           const untracked = `${message} GitHub did not supply a tracking ID. Check Activity for confirmation before retrying.`;

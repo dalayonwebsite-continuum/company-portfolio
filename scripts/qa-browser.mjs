@@ -1083,10 +1083,11 @@ async function editorChecks() {
     }
     const checkUpdates = mobileSystem.getByRole('link', { name: 'Check for updates', exact: true });
     const checkUrl = new URL(await checkUpdates.getAttribute('href'), origin).href;
+    const renderedSnapshot = await mobileSystem.content();
     const checkGate = Promise.withResolvers();
     await mobileSystem.route(checkUrl, async intercepted => {
       await checkGate.promise;
-      await intercepted.continue();
+      await intercepted.fulfill({ contentType: 'text/html', body: renderedSnapshot });
     });
     const checking = checkUpdates.click();
     try {
@@ -1099,9 +1100,90 @@ async function editorChecks() {
       }), 'System Updates notification must fit the mobile viewport.');
     } finally { checkGate.resolve(); }
     await checking;
-    await mobileSystem.locator('[data-editor-feedback]:not([data-editor-feedback="pending"])').first().waitFor({ state: 'visible' });
+    await mobileSystem.locator('[data-editor-feedback="info"], [data-editor-feedback="warning"]').first().waitFor({ state: 'visible' });
     assert.equal(await checkUpdates.getAttribute('aria-busy'), null);
     await mobileSystem.unroute(checkUrl);
+
+    // Exercise the real direct-action script with an isolated, mocked owner
+    // button. The local endpoint itself continues to reject real dispatches.
+    const fixtureSha = 'a'.repeat(40);
+    const firstRun = 900001;
+    const snapshotFor = (runId, state) => {
+      const url = `https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/${runId}`;
+      return { checkedAt: new Date().toISOString(), githubState: 'available', currentMain: fixtureSha,
+        activity: [{ kind: 'update-all.yml', state: 'success', url, sha: fixtureSha }],
+        batch: { state, preparationUrl: url, report: { runId, mainSha: fixtureSha } } };
+    };
+    const mockPages = await mobileSystem.evaluate(snapshots => Object.fromEntries(Object.entries(snapshots).map(([name, snapshot]) => {
+      const documentCopy = document.documentElement.cloneNode(true);
+      const main = documentCopy.querySelector('main');
+      main.dataset.updateFeedbackSnapshot = JSON.stringify(snapshot);
+      main.removeAttribute('data-auto-refresh');
+      documentCopy.querySelector('[data-editor-feedback-container]')?.remove();
+      const inline = documentCopy.querySelector('[data-update-feedback]');
+      inline.hidden = true;
+      inline.textContent = '';
+      const original = [...documentCopy.querySelectorAll('section[data-batch-update-state] :is(button,a)')].find(control => control.textContent.trim() === 'Update All');
+      if (!original) throw new Error('Rendered Update All control unavailable');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = original.className;
+      for (const attribute of original.attributes) if (attribute.name.startsWith('data-astro-cid-')) button.setAttribute(attribute.name, attribute.value);
+      button.dataset.updateAction = 'prepare';
+      button.dataset.updateProgress = 'prepare';
+      button.textContent = 'Update All';
+      original.replaceWith(button);
+      return [name, '<!doctype html>' + documentCopy.outerHTML];
+    })), { old: snapshotFor(firstRun - 1, 'ready'), ready: snapshotFor(firstRun, 'ready'), empty: snapshotFor(firstRun + 1, 'no-updates') });
+    const mockSystem = await context.newPage();
+    const actionGate = Promise.withResolvers();
+    let mockState = 'old';
+    let dispatches = 0;
+    try {
+      await mockSystem.route(url => url.origin === origin && url.pathname === '/_cms/system-updates', route =>
+        route.fulfill({ contentType: 'text/html', body: mockPages[mockState] }));
+      await mockSystem.route(origin + '/_cms/system-updates/action', async route => {
+        assert.deepEqual(route.request().postDataJSON(), { action: 'prepare' });
+        const runId = firstRun + dispatches++;
+        if (runId === firstRun) await actionGate.promise;
+        await route.fulfill({ status: 202, json: { message: 'Update review started.', runId, baseSha: fixtureSha } });
+      });
+      await visit(mockSystem, '/_cms/system-updates');
+      const button = mockSystem.locator('[data-update-action="prepare"]');
+      await button.click();
+      await mockSystem.locator('[data-editor-feedback="pending"]').getByText('Starting combined update checks…').waitFor();
+      assert.equal(await button.getAttribute('aria-busy'), 'true');
+      assert.ok(await button.isDisabled());
+      await button.evaluate(element => element.click());
+      actionGate.resolve();
+      await mockSystem.locator('[data-editor-feedback="pending"]').getByText('Update review started. Results will refresh automatically.').waitFor();
+      assert.equal(dispatches, 1);
+      assert.equal(await mockSystem.locator('[data-editor-feedback="success"]').count(), 0, 'HTTP 202 must not report success.');
+
+      // The stale successful preparation belongs to a previous run. A reload
+      // must retain the pending indicator and the duplicate-dispatch guard.
+      await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+      await mockSystem.locator('[data-editor-feedback="pending"]').waitFor();
+      assert.equal(await button.getAttribute('aria-busy'), 'true');
+      assert.ok(await button.isDisabled());
+      assert.equal(await mockSystem.locator('[data-editor-feedback="success"]').count(), 0);
+      mockState = 'ready';
+      await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+      await mockSystem.locator('[data-editor-feedback="success"]').getByText('Combined update tests passed.', { exact: false }).waitFor();
+      assert.equal(await button.getAttribute('aria-busy'), null);
+      assert.ok(await button.isEnabled());
+
+      await button.click();
+      await mockSystem.locator('[data-editor-feedback="pending"]').getByText('Update review started. Results will refresh automatically.').waitFor();
+      mockState = 'empty';
+      await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+      await mockSystem.locator('[data-editor-feedback="info"]').getByText('No compatible updates are available for this batch.', { exact: false }).waitFor();
+      assert.equal(dispatches, 2);
+      assert.ok(await button.isEnabled());
+    } finally {
+      actionGate.resolve();
+      await mockSystem.close();
+    }
     await mobileSystem.close();
     console.log('[QA] System Updates section navigation, compact technical disclosures, TypeScript 7 and TinaCMS v4 readiness, Update All controls, guarded approvals, disabled button contrast and mobile dashboard verified.');
 
