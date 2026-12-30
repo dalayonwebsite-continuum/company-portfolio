@@ -20,11 +20,14 @@ function fixture(options = {}) {
   const fetcher = async (url, init) => {
     requests.push({ url, init });
     const path = new URL(url);
+    if (path.hostname === `${project}.netlify.app`) return new Response(null, { status: options.liveStatus ?? 401 });
     if (path.hostname !== 'api.netlify.com') return new Response(null, { status: options.publicStatus ?? 401 });
     if (path.pathname === `/api/v1/sites/${siteId}`) {
       siteReads += 1;
+      if (options.siteStatus) return new Response(null, { status: options.siteStatus });
       return Response.json({ id: siteId, name: project, published_deploy: { id: options.publishedId ?? published }, ...options.site });
     }
+    if (options.siteDeployMissing && path.pathname.startsWith(`/api/v1/sites/${siteId}/deploys/`)) return new Response(null, { status: 404 });
     if (path.pathname.endsWith(`/deploys/${published}`)) return Response.json({ id: published, site_id: siteId,
       context: 'production', state: 'ready', locked: options.unlockAfterInitial ? siteReads === 1 : options.locked ?? true });
     if (path.pathname.endsWith(`/deploys/${candidate}`)) return Response.json(deploy);
@@ -36,7 +39,7 @@ function fixture(options = {}) {
     branchReads += 1;
     return { ref: `refs/heads/${branch}`, object: { type: 'commit', sha: options.changedBranch && branchReads > 1 ? 'd'.repeat(40) : sha } };
   } };
-  return { requests, verify: () => verifyCloudDeployment({ api, sha, branch, netlifyToken: 'test-token', siteId, fetcher }) };
+  return { requests, verify: () => verifyCloudDeployment({ api, sha, branch, netlifyToken: 'test-token', siteId, liveVisibility: options.liveVisibility, fetcher }) };
 }
 
 test('verifies exact private stage and publication lock using only GET requests', async () => {
@@ -62,11 +65,30 @@ test('verifies exact unpublished main build and same locked existing publication
   assert.equal((await verify()).branch, 'main');
 });
 
+test('uses official global deploy read when the site-qualified endpoint is unavailable and still verifies identity', async () => {
+  const result = fixture({ branch: 'main', siteDeployMissing: true });
+  assert.equal((await result.verify()).deployId, candidate);
+  assert.ok(result.requests.some(({ url }) => url === `https://api.netlify.com/api/v1/deploys/${candidate}`));
+  await assert.rejects(fixture({ siteDeployMissing: true, deploy: { site_id: 'wrong' } }).verify(), /waiting|unpublished/);
+});
+
+test('reports provider access failure without exposing the credential or response body', async () => {
+  await assert.rejects(fixture({ siteStatus: 401 }).verify(), /Netlify site access could not be verified \(HTTP 401\)/);
+});
+
 test('blocks missing credentials, unlocked publication, or changed deployment privacy', async () => {
   await assert.rejects(verifyCloudDeployment({ sha, branch: 'main' }), /credential/);
   await assert.rejects(fixture({ locked: false }).verify(), /auto-publishing/);
   await assert.rejects(fixture({ unlockAfterInitial: true }).verify(), /auto-publishing/);
   for (const status of [200, 302, 404, 503]) await assert.rejects(fixture({ publicStatus: status }).verify(), /private/);
+  await assert.rejects(fixture({ liveStatus: 200 }).verify(), /launch state/);
+  await assert.rejects(fixture({ liveVisibility: 'public' }).verify(), /launch state/);
+});
+
+test('explicit future public launch mode still requires the locked release and private QA builds', async () => {
+  assert.equal((await fixture({ liveVisibility: 'public', liveStatus: 200 }).verify()).deployId, candidate);
+  await assert.rejects(fixture({ liveVisibility: 'public', liveStatus: 200, publicStatus: 200 }).verify(), /private/);
+  await assert.rejects(fixture({ liveVisibility: 'public', liveStatus: 200, locked: false }).verify(), /auto-publishing/);
 });
 
 test('blocks missing or wrong exact Ready deployment and a moving branch', async () => {
