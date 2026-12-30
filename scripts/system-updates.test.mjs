@@ -287,6 +287,20 @@ test('Update All blockers prevent approval even after combined QA passes and rep
   assert.equal(noUpdates.state, 'no-updates');
 });
 
+test('prepared dependency-only batches require exact QA and reject invalid maintenance reports', async () => {
+  const change = { name: '@tinacms/graphql', from: '4.1.2', to: '4.2.0', kind: 'transitive' };
+  const report = { ...preparedReport, included: [], maintenanceMode: 'package', maintenancePackage: change.name,
+    prepared: [change] };
+  const options = { report, open: [excludedProposal] };
+  const ready = await batchFixture(options);
+  assert.equal(ready.state, 'ready');
+  assert.deepEqual(ready.report.prepared, [change]);
+  assert.equal((await batchFixture({ ...options, qa: [] })).state, 'awaiting-tests');
+  for (const prepared of [[{ ...change, to: '5.0.0' }], [change, change], [{ ...change, kind: 'unknown' }]]) {
+    assert.equal((await batchFixture({ ...options, report: { ...report, prepared } })).state, 'unverified');
+  }
+});
+
 test('Update All recognizes manual and automatic dynamic run names from GitHub', async () => {
   const old = { ...preparationRun, id: batchRunId - 1, head_sha: stagingSha };
   const report = { ...preparedReport, included: [] };

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { appendFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { readOfficialRegistryRelease, retryEvidenceRead, verifyRoutineRegistryArtifacts } from './registry-release-evidence.mjs';
+import { discoverPreparedUpdates, maintenanceSelection, resolvePreparedUpdates, verifyMaintenanceScope, verifyPreparedEvidence, verifyPreparedReport } from './dependency-maintenance.mjs';
 
 const repository = 'dalayonwebsite-continuum/company-portfolio';
 export const batchBranch = 'cms-update-all';
@@ -47,8 +48,11 @@ export function readBatchInputs(env, approval = false) {
     'Only a repository administrator may run Update All.');
   if (approval) requireCondition(env.APPROVE_COMBINED_UPDATE === 'true' && isSha(env.EXPECTED_HEAD_SHA),
     'Confirm approval and enter the exact full tested combined candidate SHA.');
+  const maintenance = maintenanceSelection(env.MAINTENANCE_MODE, env.MAINTENANCE_PACKAGE);
+  requireCondition(!approval || !maintenance, 'Approval must use the recorded candidate maintenance selection.');
+  requireCondition(!source || !maintenance || maintenance.mode === 'all', 'Automatic maintenance must use the complete discovered update plan.');
   return { actors, workflowSha: env.GITHUB_SHA, runId, runAttempt,
-    ...(source ? { automatic: source } : {}), ...(approval ? { candidateSha: env.EXPECTED_HEAD_SHA } : {}) };
+    ...(source ? { automatic: source } : {}), ...(approval ? { candidateSha: env.EXPECTED_HEAD_SHA } : {}), ...(maintenance ? { maintenance } : {}) };
 }
 
 // Merge only changes measured against the immutable main baseline. A package
@@ -296,7 +300,7 @@ async function readPrQa(api, policy, pr, mainSha, workflowId, ancestorSha = main
 // Enumerate every relevant request. Unavailable, stale, conflicting and
 // failed compatible proposals block combined approval. Separate major and
 // protected-workflow proposals remain visible as explicit exclusions.
-export async function discoverBatch(api, policy, mainSha) {
+export async function discoverBatch(api, policy, mainSha, maintenance) {
   const base = await readSnapshot(api, mainSha);
   verifyBatchLock(base.manifest, base.lock);
   const requests = await readOpenRequests(api);
@@ -316,6 +320,7 @@ export async function discoverBatch(api, policy, mainSha) {
     try {
       const exclusion = priorExclusion(pr);
       if (exclusion) { excluded.push({ ...info, reason: exclusion }); continue; }
+      if (maintenance && maintenance.mode !== 'all') { excluded.push({ ...info, reason: 'Separate update request; review the selected individual maintenance package first.' }); continue; }
       verifyNpmPrIdentity(pr);
       // Pull-request list payloads do not reliably include changed_files.
       const fullPr = await api.request('/pulls/' + pr.number);
@@ -360,13 +365,40 @@ export async function discoverBatch(api, policy, mainSha) {
   return { base, combined, included, blocked, excluded, snapshot: snapshotIdentity(requests) };
 }
 
+const hasBatchUpdates = plan => plan.included.length > 0 || (plan.prepared?.length ?? 0) > 0;
+
+async function addMaintenancePlan(api, plan, maintenance, recorded) {
+  if (!maintenance) return plan;
+  let prepared;
+  if (recorded !== undefined) {
+    prepared = recorded;
+    await verifyPreparedEvidence(plan.combined, prepared, api.maintenanceDependencies);
+  } else prepared = await discoverPreparedUpdates(plan.combined, maintenance, api.maintenanceDependencies);
+  return { ...plan, maintenanceMode: maintenance.mode, ...(maintenance.name ? { maintenancePackage: maintenance.name } : {}), prepared };
+}
+
+async function discoverPlan(api, policy, mainSha, maintenance, recorded) {
+  return addMaintenancePlan(api, await discoverBatch(api, policy, mainSha, maintenance), maintenance, recorded);
+}
+
+async function resolvePlan(api, policy, plan) {
+  if (!plan.prepared?.length) return plan;
+  const combined = await (api.resolvePreparedUpdates ?? resolvePreparedUpdates)(plan.combined, plan.prepared, api.maintenanceDependencies);
+  verifyMaintenanceScope(plan.combined, combined, plan.prepared);
+  verifyRoutine(policy, plan.base, combined);
+  await verifyRoutineRegistryArtifacts(plan.base.lock, combined.lock, api.readRegistryRelease ?? readOfficialRegistryRelease);
+  return { ...plan, combined };
+}
+
 function reportFor(plan, inputs) {
   return { version: 1, runId: inputs.runId, runAttempt: inputs.runAttempt, mainSha: inputs.workflowSha,
-    included: plan.included, blocked: plan.blocked, excluded: plan.excluded };
+    included: plan.included, blocked: plan.blocked, excluded: plan.excluded,
+    ...(plan.maintenanceMode ? { maintenanceMode: plan.maintenanceMode, ...(plan.maintenancePackage ? { maintenancePackage: plan.maintenancePackage } : {}), prepared: plan.prepared } : {}) };
 }
 
 export function batchPlanFingerprint(plan) {
-  return createHash('sha256').update(JSON.stringify({ snapshot: plan.snapshot, included: plan.included, blocked: plan.blocked, excluded: plan.excluded })).digest('hex');
+  return createHash('sha256').update(JSON.stringify({ snapshot: plan.snapshot, included: plan.included, blocked: plan.blocked, excluded: plan.excluded,
+    ...(plan.maintenanceMode ? { maintenanceMode: plan.maintenanceMode, maintenancePackage: plan.maintenancePackage, prepared: plan.prepared } : {}) })).digest('hex');
 }
 
 export function readBatchReport(commit) {
@@ -378,6 +410,7 @@ export function readBatchReport(commit) {
   requireCondition(report?.version === 1 && validId(report.runId) && validId(report.runAttempt) && isSha(report.mainSha) &&
     ['included', 'blocked', 'excluded'].every(field => Array.isArray(report[field])) && commit.parents.some(parent => parent.sha === report.mainSha),
     'Invalid combined preparation report.');
+  verifyPreparedReport(report);
   return report;
 }
 
@@ -424,11 +457,21 @@ async function dispatchQa(api, branch, sha) {
 export async function prepareBatch(api, policy, inputs) {
   if (inputs.automatic) await verifyAutomaticPreparation(api, inputs);
   else await verifyAdmins(api, inputs);
-  const plan = await discoverBatch(api, policy, inputs.workflowSha);
+  let plan = await discoverPlan(api, policy, inputs.workflowSha, inputs.maintenance);
   if (inputs.automatic) requireCondition(inputs.automatic.planKey === batchPlanFingerprint(plan),
     'The exact update plan changed after automatic dispatch. Wait for fresh automatic review.');
-  const report = reportFor(plan, inputs);
   const old = await readRef(api, batchBranch, true);
+  if (inputs.automatic && inputs.maintenance && old) {
+    const previous = await readCommit(api, old);
+    const report = readBatchReport(previous);
+    if (report.mainSha === inputs.workflowSha && hasBatchUpdates(report)) {
+      const preparation = await api.request('/actions/runs/' + report.runId + '/attempts/' + report.runAttempt);
+      requireCondition((preparation.display_title || preparation.name) !== 'Prepare DALAYON Update All manual',
+        'A current manually prepared candidate awaits explicit owner review. Scheduled preparation will not replace it.');
+    }
+  }
+  plan = await resolvePlan(api, policy, plan);
+  const report = reportFor(plan, inputs);
   const tree = await createDependencyTree(api, plan);
   const parents = [...new Set([...(old ? [old] : []), inputs.workflowSha])];
   const message = 'Prepare Update All candidate\n\n' + reportMarker + JSON.stringify(report);
@@ -439,8 +482,8 @@ export async function prepareBatch(api, policy, inputs) {
     'Generated candidate does not match the reviewed dependency plan.');
   await assertCurrent(api, inputs.workflowSha, plan);
   await advanceRef(api, batchBranch, old, sha);
-  if (report.included.length) await dispatchQa(api, batchBranch, sha);
-  return { report, sha, qaRequested: report.included.length > 0 };
+  if (hasBatchUpdates(report)) await dispatchQa(api, batchBranch, sha);
+  return { report, sha, qaRequested: hasBatchUpdates(report) };
 }
 
 function latestRun(runs, match) {
@@ -491,19 +534,52 @@ async function latestCombinedQa(api, candidateSha) {
 
 // Compare the current complete dependency plan with the latest preparation.
 // Scheduled scans preserve an unchanged candidate, even while its tests run.
-export async function inspectAutomaticBatch(api, policy, mainSha) {
+export async function inspectAutomaticBatch(api, policy, mainSha, includeMaintenance = false) {
   requireCondition(await readRef(api, 'main') === mainSha, 'Main changed during the scheduled review.');
-  const plan = await discoverBatch(api, policy, mainSha);
-  if (!plan.included.length) return { state: 'waiting', plan };
+  let plan = await discoverBatch(api, policy, mainSha);
+  if (!includeMaintenance && !hasBatchUpdates(plan)) return { state: 'waiting', plan };
   const latest = await latestPrepareRun(api);
   if (latest?.head_sha === mainSha && latest.status !== 'completed') return { state: 'preparing', plan };
+  const sha = await readRef(api, batchBranch, true);
+  if (includeMaintenance && sha && latest?.head_sha === mainSha && latest.conclusion === 'success') {
+    const candidate = await readSnapshot(api, sha);
+    const manual = (latest.display_title || latest.name) === 'Prepare DALAYON Update All manual';
+    let report;
+    try {
+      report = readBatchReport(candidate.commit);
+      if (report.mainSha === mainSha && hasBatchUpdates(report) && (manual || report.maintenanceMode)) {
+        const selection = verifyPreparedReport(report);
+        const baseline = selection && selection.mode !== 'all' ? await discoverBatch(api, policy, mainSha, selection) : plan;
+        const recorded = selection ? { ...baseline, maintenanceMode: selection.mode, ...(selection.name ? { maintenancePackage: selection.name } : {}), prepared: report.prepared } : baseline;
+        const expected = reportFor(recorded, { workflowSha: mainSha, runId: report.runId, runAttempt: report.runAttempt });
+        requireCondition(latest.id === report.runId && latest.run_attempt === report.runAttempt && isDeepStrictEqual(report, expected),
+          'The open update requests or individual review evidence changed.');
+        verifyTreeScope(recorded.base, candidate);
+        if (report.prepared?.length) {
+          verifyMaintenanceScope(recorded.combined, candidate, report.prepared);
+          verifyRoutine(policy, recorded.base, candidate);
+          await verifyRoutineRegistryArtifacts(recorded.base.lock, candidate.lock, api.readRegistryRelease ?? readOfficialRegistryRelease);
+        } else requireCondition(isDeepStrictEqual(candidate.manifest, recorded.combined.manifest) &&
+          isDeepStrictEqual(candidate.lock, recorded.combined.lock), 'The candidate differs from its verified review plan.');
+        // Preserve exact successful preparations while the owner reviews and
+        // tests them. Later registry releases remain visible in the dashboard.
+        return { state: 'candidate', plan: { ...recorded, combined: { manifest: candidate.manifest, lock: candidate.lock } }, sha, report };
+      }
+    } catch {
+      if (manual && report?.mainSha === mainSha && hasBatchUpdates(report)) return { state: 'manual review pending', plan, sha, report };
+    }
+  }
+  if (includeMaintenance) {
+    try { plan = await addMaintenancePlan(api, plan, { mode: 'all' }); }
+    catch (error) { console.warn('Discovered release review unavailable; retaining existing pull-request review:', String(error?.message ?? '').slice(0, 350)); }
+  }
+  if (!hasBatchUpdates(plan)) return { state: 'waiting', plan };
   const fingerprint = batchPlanFingerprint(plan);
   const samePlan = latest?.head_sha === mainSha && (latest.display_title || latest.name) === 'Prepare DALAYON Update All ' + fingerprint;
   if (samePlan && latest.status === 'completed' && latest.conclusion === 'startup_failure' && latest.run_attempt === 1) {
     return { state: 'retry preparation startup', plan, run: latest };
   }
   if (samePlan && latest.status === 'completed' && latest.conclusion !== 'success') return { state: 'preparation failed', plan, run: latest };
-  const sha = await readRef(api, batchBranch, true);
   if (sha && latest?.conclusion === 'success' && latest.head_sha === mainSha) {
     const candidate = await readSnapshot(api, sha);
     try {
@@ -550,9 +626,9 @@ export async function notifyTechnologyOwner(api, identity, isCurrent) {
   return 'notified';
 }
 
-export async function reviewAutomaticBatch(api, policy, inputs, wait = ms => new Promise(resolve => setTimeout(resolve, ms))) {
-  let inspection = await inspectAutomaticBatch(api, policy, inputs.workflowSha);
-  if (['waiting', 'preparation failed'].includes(inspection.state)) return inspection;
+export async function reviewAutomaticBatch(api, policy, inputs, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), includeMaintenance = false) {
+  let inspection = await inspectAutomaticBatch(api, policy, inputs.workflowSha, includeMaintenance);
+  if (['waiting', 'preparation failed', 'manual review pending'].includes(inspection.state)) return inspection;
   if (inspection.state === 'retry preparation startup') {
     if (await readRef(api, 'main') !== inputs.workflowSha) return { ...inspection, state: 'stale' };
     await api.request('/actions/runs/' + inspection.run.id + '/rerun', { method: 'POST' });
@@ -562,14 +638,15 @@ export async function reviewAutomaticBatch(api, policy, inputs, wait = ms => new
     await api.request('/actions/workflows/' + prepareWorkflow + '/dispatches', { method: 'POST', body: { ref: 'main', inputs: {
       automatic_review_run: String(inputs.runId), automatic_review_attempt: String(inputs.runAttempt), automatic_main_sha: inputs.workflowSha,
       automatic_plan_key: batchPlanFingerprint(inspection.plan),
+      ...(inspection.plan.maintenanceMode ? { maintenance_mode: inspection.plan.maintenanceMode } : {}),
     } } });
   }
   // A scheduled scan never repeats the dispatch in this run. The existing
   // preparation workflow owns candidate writes and the staging lock.
-  for (let attempt = 0; attempt < 60 && inspection.state !== 'candidate' && inspection.state !== 'waiting'; attempt++) {
+  for (let attempt = 0; attempt < 60 && !['candidate', 'waiting', 'manual review pending', 'preparation failed'].includes(inspection.state); attempt++) {
     await wait(15000);
     if (await readRef(api, 'main') !== inputs.workflowSha) return { ...inspection, state: 'stale' };
-    inspection = await inspectAutomaticBatch(api, policy, inputs.workflowSha);
+    inspection = await inspectAutomaticBatch(api, policy, inputs.workflowSha, includeMaintenance);
   }
   if (inspection.state !== 'candidate') return inspection;
   const { sha, report, plan } = inspection;
@@ -596,7 +673,7 @@ export async function reviewAutomaticBatch(api, policy, inputs, wait = ms => new
   const verifiedQa = await readCombinedQa(api, policy, sha);
   const isReady = async () => {
     if (!await current()) return false;
-    const latest = await inspectAutomaticBatch(api, policy, inputs.workflowSha);
+    const latest = await inspectAutomaticBatch(api, policy, inputs.workflowSha, includeMaintenance);
     if (latest.state !== 'candidate' || latest.sha !== sha || !isDeepStrictEqual(latest.report, report) || latest.report.blocked.length) return false;
     const confirmed = await readCombinedQa(api, policy, sha);
     if (confirmed.id !== verifiedQa.id || confirmed.run_attempt !== verifiedQa.run_attempt) return false;
@@ -853,10 +930,11 @@ export async function approveBatch(api, policy, inputs) {
   requireCondition(await readRef(api, batchBranch) === inputs.candidateSha, 'Combined candidate changed after review. Review the new batch.');
   const candidate = await readSnapshot(api, inputs.candidateSha);
   const report = readBatchReport(candidate.commit);
-  requireCondition(report.mainSha === inputs.workflowSha && report.included.length > 0 && report.blocked.length === 0,
+  requireCondition(report.mainSha === inputs.workflowSha && hasBatchUpdates(report) && report.blocked.length === 0,
     'No combined update can be approved while compatible requests remain blocked or the batch is stale.');
   await verifyPrepareRun(api, report);
-  const plan = await discoverBatch(api, policy, inputs.workflowSha);
+  const maintenance = verifyPreparedReport(report);
+  const plan = await resolvePlan(api, policy, await discoverPlan(api, policy, inputs.workflowSha, maintenance, report.prepared));
   const expected = reportFor(plan, { ...inputs, runId: report.runId, runAttempt: report.runAttempt });
   requireCondition(isDeepStrictEqual(report, expected), 'Open update requests or their individual review results changed. Prepare and test Update All again.');
   verifyTreeScope(plan.base, candidate);
@@ -896,6 +974,8 @@ export async function runUpdateAll(policy, env = process.env) {
   const result = await prepareBatch(repositoryApi(env.GH_TOKEN), policy, readBatchInputs(env));
   const { report } = result;
   writeSummary(env, ['## Update All preparation', '', 'Combined candidate: `' + result.sha + '`', '',
+    ...(report.prepared ? ['### Registry and advisory updates', '', ...(report.prepared.length ? report.prepared.map(item =>
+      '- `' + item.name + '` ' + item.from + ' → ' + item.to + ' (' + item.kind + ')') : ['None']), ''] : []),
     ...['included', 'blocked', 'excluded'].flatMap(field => ['### ' + field, '', ...(report[field].length ? report[field].map(item =>
       '- PR #' + item.number + ' (`' + item.sha + '`)' + (item.reason ? ' — ' + item.reason : ' — individual QA passed')) : ['None']), '']),
     result.qaRequested ? 'Exact combined compatibility QA was requested. Owner approval remains locked until passing QA and zero blockers.' :
@@ -919,11 +999,13 @@ export async function runAutomaticTechnologyReview(policy, env = process.env) {
     env.GITHUB_EVENT_NAME === 'push');
   const tina = await prepareAutomaticTinaV4(api, inputs, env.STACK_TINA_V4_PACKAGE, env.STACK_TINA_V4_VERSION)
     .catch(error => ({ state: 'preparation needs review', reason: String(error?.message ?? 'Unavailable TinaCMS evidence').slice(0, 200) }));
-  const result = await reviewAutomaticBatch(api, policy, inputs);
+  const result = await reviewAutomaticBatch(api, policy, inputs, undefined, true);
   const majors = result.plan && await readRef(api, 'main') === inputs.workflowSha ?
     await reviewAutomaticTechnologyMajors(api, policy, inputs, result.plan) : [];
   const refreshed = await refreshExactPrEvidence(api, inputs, result.plan);
   writeSummary(env, ['## Technology stack automatic review', '', 'Status: ' + result.state + '.',
+    ...(result.plan?.prepared ? ['### Registry and advisory updates', '', ...(result.plan.prepared.length ? result.plan.prepared.map(item =>
+      '- `' + item.name + '` ' + item.from + ' → ' + item.to + ' (' + item.kind + ')') : ['None'])] : []),
     ...['included', 'blocked', 'excluded'].flatMap(field => ['### ' + field, '', ...(result.plan?.[field]?.length ? result.plan[field].map(item =>
       '- PR #' + item.number + ' — ' + (item.reason ?? 'individual compatibility QA passed')) : ['None'])]),
     ...(result.sha ? ['Candidate: `' + result.sha + '`'] : []), ...(result.notice ? ['Owner notification: ' + result.notice] : []),
