@@ -4,7 +4,7 @@ import { cloudNotificationKey, createCloudUpdateNotificationSender, renderCloudU
   sampleCloudNotificationEvent, verifyCloudUpdateNotificationConfiguration } from './cloud-update-notification.mjs';
 
 const event = {
-  grantId: '52751396826-1', kind: 'started', runId: 52751400000, at: '2027-01-02T00:00:00Z',
+  grantId: '52751396826-1', kind: 'applied', runId: 52751400000, at: '2027-01-02T00:00:00Z',
   targets: [{ name: 'astro', from: '7.5.3', to: '7.5.5' }, { name: '@tinacms/mdx', from: '2.4.2', to: '2.4.3' }],
 };
 const environment = { DALAYON_CLOUD_EMAIL_ENABLED: '1', DALAYON_CLOUD_EMAIL_CLIENT_ID: 'fixture.apps.googleusercontent.com',
@@ -16,7 +16,7 @@ test('one immutable owner grant and lifecycle phase has a stable notification ke
   const key = cloudNotificationKey(event);
   assert.match(key, /^[a-f\d]{64}$/);
   assert.equal(cloudNotificationKey({ ...event, runId: 52751400001, at: '2027-01-02T01:00:00Z', targets: [...event.targets].reverse(), reason: 'retry' }), key);
-  assert.notEqual(cloudNotificationKey({ ...event, kind: 'applied' }), key);
+  for (const historical of ['started', 'applying', 'blocked']) assert.notEqual(cloudNotificationKey({ ...event, kind: historical }), key);
   assert.notEqual(cloudNotificationKey({ ...event, grantId: '52751396827-1' }), key);
   assert.notEqual(cloudNotificationKey({ ...event, targets: [event.targets[0]] }), key);
   for (const invalid of [{ ...event, kind: 'published' }, { ...event, grantId: 'unverified' }, { ...event, targets: [] },
@@ -25,29 +25,30 @@ test('one immutable owner grant and lifecycle phase has a stable notification ke
   }
 });
 
-test('every branded lifecycle email uses exact versions, fixed workflow link and plain-language publication hold', () => {
-  for (const kind of ['started', 'applying', 'applied', 'blocked']) {
-    const { subject, body } = renderCloudUpdateNotification({ ...event, kind, reason: 'secret fixture <https://attacker.example/>', url: 'https://attacker.example/' });
-    assert.match(subject, /^\[DALAYON System Updates\]/);
-    assert.match(body.text, /astro: 7\.5\.3 → 7\.5\.5/);
-    assert.match(body.text, /@tinacms\/mdx: 2\.4\.2 → 2\.4\.3/);
-    assert.match(body.text, /https:\/\/github.com\/dalayonwebsite-continuum\/company-portfolio\/actions\/runs\/52751400000/);
-    assert.match(body.text, /Website publication requires your separate approval/);
-    assert.match(body.html, /DALAYON SYSTEM|SYSTEM UPDATES/);
-    assert.match(body.html, /Review update results/);
-    assert.doesNotMatch(body.text + body.html, /secret fixture|attacker\.example/);
-  }
+test('the branded completion email lists implemented versions, exact verified workflow and publication hold', () => {
+  const { subject, body } = renderCloudUpdateNotification({ ...event, reason: 'secret fixture <https://attacker.example/>', url: 'https://attacker.example/' });
+  assert.equal(subject, '[DALAYON System Updates] Updates implemented');
+  assert.match(body.text, /approved updates were implemented successfully/);
+  assert.match(body.text, /final compatibility, security and private deployment checks passed/);
+  assert.match(body.text, /Implemented updates/);
+  assert.match(body.text, /astro: 7\.5\.3 → 7\.5\.5/);
+  assert.match(body.text, /@tinacms\/mdx: 2\.4\.2 → 2\.4\.3/);
+  assert.match(body.text, /https:\/\/github.com\/dalayonwebsite-continuum\/company-portfolio\/actions\/runs\/52751400000/);
+  assert.match(body.text, /Website publication requires your separate approval/);
+  assert.match(body.html, /DALAYON SYSTEM|SYSTEM UPDATES/);
+  assert.match(body.html, /Review update results/);
+  assert.doesNotMatch(body.text + body.html, /secret fixture|attacker\.example/);
 });
 
-test('the application notice describes the upcoming guarded merge and never claims final verification', () => {
-  const { subject, body } = renderCloudUpdateNotification({ ...event, kind: 'applying' });
-  assert.match(subject, /entering application/);
-  assert.match(body.text, /checks passed/);
-  assert.match(body.text, /before applying the updates/);
-  assert.match(body.text, /Final private build verification follows/);
-  assert.doesNotMatch(body.text, /were applied|deployment verification passed/);
-  assert.notEqual(cloudNotificationKey({ ...event, kind: 'applying' }), cloudNotificationKey(event));
-  assert.notEqual(cloudNotificationKey({ ...event, kind: 'applying' }), cloudNotificationKey({ ...event, kind: 'applied' }));
+test('pre-completion and blocked events cannot render or send email even if a legacy caller submits them', async () => {
+  let network = 0;
+  const send = createCloudUpdateNotificationSender(environment, async () => { network++; return oauth(); });
+  for (const kind of ['started', 'applying', 'blocked']) {
+    const historical = { ...event, kind };
+    assert.throws(() => renderCloudUpdateNotification(historical), /Only a verified implemented update/);
+    assert.equal(await send(historical), 'rejected');
+  }
+  assert.equal(network, 0);
 });
 
 test('Gmail sending is disabled unless the cloud owner explicitly enables and fully configures it', () => {
@@ -125,8 +126,9 @@ test('sample notification is clearly fictional, owner-dispatched only and keeps 
   assert.ok(sample);
   assert.equal(cloudNotificationKey(sample), cloudNotificationKey(sampleCloudNotificationEvent({ ...setup, GITHUB_RUN_ATTEMPT: '2' }, now + 10_000)));
   const { subject, body } = renderCloudUpdateNotification(sample);
-  assert.match(subject, /^\[TEST\]/);
+  assert.equal(subject, '[TEST] DALAYON System Updates implemented notification sample');
   assert.match(body.text, /fictional example/);
+  assert.match(body.text, /Example implemented version/);
   assert.match(body.text, /No real update was started or applied/);
   assert.match(body.text, /@dalayon\/example-package/);
   let requested = 0;
