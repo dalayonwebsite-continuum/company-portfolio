@@ -1,4 +1,6 @@
 import { gmailEditorApp, gmailSessionRequest, gmailSessionResult, gmailUnreadMessage, type PreviewSessionStatus } from '../lib/editor-pages';
+import { beginEditorAction, showEditorFeedback } from './action-feedback.client';
+import { installAppNavigationFeedback } from './app-navigation-feedback.client';
 
 const refreshInterval = 15_000;
 let main = document.querySelector<HTMLElement>('[data-gmail-view]');
@@ -8,6 +10,16 @@ let changingInquiry = false;
 let sending = false;
 let requestId = '';
 let actionVersion = 0;
+
+function loadWarning(view = main) {
+  return view?.dataset.loadNotice ?? (view?.dataset.loadPartial ? 'Some inquiry information is temporarily unavailable. Refresh to check again.' : undefined);
+}
+
+installAppNavigationFeedback((kind) => {
+  const warning = loadWarning();
+  if (warning) return { tone: 'warning', message: warning };
+  if (kind === 'search') return { tone: 'success', message: 'Inquiry search results loaded.' };
+});
 
 function showStatus(name: 'read' | 'action' | 'refresh', message: string) {
   const status = main?.querySelector('[data-' + name + '-status]');
@@ -37,6 +49,7 @@ function prepareComposer(view = main) {
 function post(path: string, payload: object) {
   return fetch(gmailEditorApp.url + path, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(30_000),
   });
 }
 
@@ -128,17 +141,20 @@ function updateView(fresh: HTMLElement) {
         ?.focus({ preventScroll: true });
     }
   }
-  for (const key of ['totalUnread', 'inboxUnread', 'spamUnread', 'activeFolder', 'readReceipts']) {
+  for (const key of ['totalUnread', 'inboxUnread', 'spamUnread', 'activeFolder', 'readReceipts', 'loadNotice', 'loadPartial']) {
     const value = fresh.dataset[key];
     if (value === undefined) delete main.dataset[key];
     else main.dataset[key] = value;
   }
 }
 
-function refresh(manual = false): Promise<void> {
-  if (!main || document.hidden || sending || changingInquiry) return Promise.resolve();
+function refresh(manual = false, feedback?: ReturnType<typeof beginEditorAction>): Promise<void> {
+  if (!main || document.hidden || sending || changingInquiry) {
+    feedback?.finish('warning', 'Wait for the current inquiry action before refreshing.');
+    return Promise.resolve();
+  }
   const busy = refreshTask ?? readTask;
-  if (busy) return manual ? busy.then(() => refresh(true)) : busy;
+  if (busy) return manual ? busy.then(() => refresh(true, feedback)) : busy;
   const version = actionVersion;
   const button = main.querySelector<HTMLButtonElement>('[data-refresh-gmail]');
   if (manual && button) button.disabled = true;
@@ -148,32 +164,43 @@ function refresh(manual = false): Promise<void> {
       let response = await getView();
       if (response.status === 401) {
         const status = await renewGmailSession();
-        if (version !== actionVersion || document.hidden) return;
+        if (version !== actionVersion || document.hidden) { feedback?.dismiss(); return; }
         if (status === 'unavailable') {
-          showStatus('refresh', 'Gmail could not reconnect. It will try again automatically.');
+          const message = 'Gmail could not reconnect. It will try again automatically.';
+          showStatus('refresh', message);
+          feedback?.finish('warning', message);
           return;
         }
         if (status === 'ready') response = await getView();
       }
       if (response.status === 401) {
-        showStatus('refresh', 'Sign in to TinaCMS again to refresh Gmail.');
+        const message = 'Sign in to TinaCMS again to refresh Gmail.';
+        showStatus('refresh', message);
+        feedback?.finish('warning', message);
         return;
       }
       if (response.status === 403) {
-        showStatus('refresh', 'Gmail is available to the project owner and TinaCloud admins.');
+        const message = 'Gmail is available to the project owner and TinaCloud admins.';
+        showStatus('refresh', message);
+        feedback?.finish('failed', message);
         return;
       }
       if (!response.ok || response.redirected) throw new Error('Gmail refresh failed.');
       const html = new DOMParser().parseFromString(await response.text(), 'text/html');
       const fresh = html.querySelector<HTMLElement>('[data-gmail-view][data-live]');
       if (!fresh) throw new Error('Gmail view missing.');
-      if (version !== actionVersion || document.hidden) return;
+      if (version !== actionVersion || document.hidden) { feedback?.dismiss(); return; }
       showStatus('refresh', '');
       updateView(fresh);
       publishUnread();
       await markAsRead();
+      const warning = loadWarning(fresh);
+      if (warning && manual) showStatus('refresh', warning);
+      feedback?.finish(warning ? 'warning' : 'success', warning ?? 'Inquiries refreshed.');
     } catch {
-      if (manual) showStatus('refresh', 'Gmail could not refresh. Try again.');
+      const message = 'Gmail could not refresh. Try again.';
+      if (manual) showStatus('refresh', message);
+      feedback?.finish('failed', message);
     }
   })().finally(() => {
     refreshTask = undefined;
@@ -189,7 +216,9 @@ async function changeInquiry(button: HTMLButtonElement) {
   if (!menu || !inquiry || !action || changingInquiry || sending) return;
   const back = main?.querySelector<HTMLAnchorElement>('[data-gmail-fragment="back"]');
   if (main?.querySelector('textarea')?.value.trim()) {
-    showStatus('action', 'Send or clear your reply draft before moving this inquiry.');
+    const message = 'Send or clear your reply draft before moving this inquiry.';
+    showStatus('action', message);
+    showEditorFeedback('warning', message);
     menu.open = false;
     menu.querySelector('summary')?.focus();
     return;
@@ -198,6 +227,7 @@ async function changeInquiry(button: HTMLButtonElement) {
   changingInquiry = true;
   menu.open = false;
   menu.querySelector('summary')?.focus();
+  const feedback = beginEditorAction(menu.querySelector('summary'), 'Updating inquiry…');
   showStatus('action', 'Updating inquiry…');
   let message: string;
   try {
@@ -207,18 +237,24 @@ async function changeInquiry(button: HTMLButtonElement) {
     if (typeof result.message !== 'string') throw new Error('Invalid action response.');
     if (!response.ok) {
       showStatus('action', result.message);
+      feedback.finish(response.status >= 500 || response.status === 409 ? 'warning' : 'failed', result.message);
       return;
     }
     message = result.message;
     if (back) history.replaceState(null, '', back.href);
   } catch {
-    showStatus('action', 'Could not confirm the change. Try again.');
+    const message = 'Could not confirm the change. Try again.';
+    showStatus('action', message);
+    feedback.finish('warning', message);
     return;
   } finally {
     changingInquiry = false;
   }
+  feedback.update('Loading the updated inquiries…');
   await refresh(true);
   showStatus('action', message);
+  const refreshWarning = main?.querySelector('[data-refresh-status]')?.textContent;
+  feedback.finish(refreshWarning ? 'warning' : 'success', refreshWarning ? `${message} ${refreshWarning}` : message);
   if (back && !main?.dataset.inquiryId) main?.querySelector<HTMLElement>('[data-refresh-gmail]')?.focus();
 }
 
@@ -228,7 +264,11 @@ document.addEventListener('click', (event) => {
     if (!menu.contains(target)) menu.open = false;
   }
   const button = target?.closest<HTMLButtonElement>('button');
-  if (button?.hasAttribute('data-refresh-gmail')) void refresh(true);
+  if (button?.hasAttribute('data-refresh-gmail') && !button.disabled) {
+    const feedback = beginEditorAction(button, 'Refreshing inquiries…');
+    button.disabled = true;
+    void refresh(true, feedback).finally(() => { button.disabled = false; });
+  }
   if (button?.hasAttribute('data-inquiry-action')) void changeInquiry(button);
 });
 
@@ -254,7 +294,9 @@ document.addEventListener('submit', async (event) => {
   const status = main?.querySelector<HTMLElement>('[data-reply-status]');
   if (!field || !send || !status || send.disabled || changingInquiry) return;
   if (!field.value.trim()) {
-    status.textContent = 'Write a message before sending.';
+    const message = 'Write a message before sending.';
+    status.textContent = message;
+    showEditorFeedback('warning', message);
     field.focus();
     return;
   }
@@ -262,6 +304,7 @@ document.addEventListener('submit', async (event) => {
   requestId ||= crypto.randomUUID();
   actionVersion++;
   sending = send.disabled = field.readOnly = true;
+  const feedback = beginEditorAction(send, 'Sending reply…');
   status.textContent = 'Sending reply…';
   send.textContent = 'Sending…';
   let nextLabel = 'Send reply';
@@ -269,7 +312,9 @@ document.addEventListener('submit', async (event) => {
   try {
     const response = await post('/reply', { inquiry: form.dataset.contactReply, message: field.value, requestId });
     if (response.status === 401) {
-      status.textContent = 'Your TinaCMS session expired. Copy your reply before signing in again.';
+      const message = 'Your TinaCMS session expired. Copy your reply before signing in again.';
+      status.textContent = message;
+      feedback.finish('warning', message);
       return;
     }
     const result = await response.json();
@@ -280,9 +325,12 @@ document.addEventListener('submit', async (event) => {
       requestId = '';
       sent = result.state === 'sent';
     }
+    feedback.finish(sent ? 'success' : result.state === 'accepted' || result.state === 'unknown' ? 'warning' : 'failed', result.message);
     if (result.state === 'unknown') nextLabel = 'Check send status';
   } catch {
-    status.textContent = 'Could not confirm the reply. Retry to finish sending or check its status.';
+    const message = 'Could not confirm the reply. Retry to finish sending or check its status.';
+    status.textContent = message;
+    feedback.finish('warning', message);
     nextLabel = 'Retry send';
   } finally {
     sending = send.disabled = false;

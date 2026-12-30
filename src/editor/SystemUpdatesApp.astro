@@ -222,13 +222,16 @@ const qaGuidance = {
     <title>System Updates | DALAYON</title>
   </head>
   <body>
-    <main data-auto-refresh={anyTesting ? 'true' : undefined}>
+    <main data-auto-refresh={anyTesting ? 'true' : undefined} data-update-feedback-snapshot={authorized && status ? JSON.stringify({
+      checkedAt: status.checkedAt, githubState: status.githubState, currentMain: status.currentMain, activity: status.activity,
+      batch: { state: status.batch.state, preparationUrl: status.batch.preparationUrl, report: status.batch.report && { runId: status.batch.report.runId, mainSha: status.batch.report.mainSha } },
+    }) : undefined}>
       <header class="app-header">
         <div>
           <h1>System Updates</h1>
           {authorized && <p>Check stable releases across the technology stack and verify updates in private staging.</p>}
         </div>
-      {authorized && <a class="button primary" href={`${systemUpdatesEditorRoute}?refresh=1`}>Check for updates</a>}
+      {authorized && <a class="button primary" data-refresh-updates href={`${systemUpdatesEditorRoute}?refresh=1`}>Check for updates</a>}
       </header>
 
       {!authorized ? (
@@ -285,8 +288,8 @@ const qaGuidance = {
           </div>
           <p class="description">Review and test all compatible npm dependency requests across the stack together. New majors, dedicated TinaCMS and TypeScript migrations, Node runtime changes and GitHub Actions pins use individual review paths. Automatic daily checks prepare eligible batches and notify the owner when the exact tests pass.</p>
           <div class="batch-actions">
-            {manageBatch && !batchInProgress ? directActions ? <button class="button primary" type="button" data-update-action="prepare">Update All</button> : <a class="button primary" href={batchWorkflow} target="_blank" rel="noopener noreferrer">Update All</a> : <button class="button primary" type="button" disabled>Update All</button>}
-            <a class="button" href={`${systemUpdatesEditorRoute}?refresh=1#batch-title`}>Refresh results</a>
+            {manageBatch && !batchInProgress ? directActions ? <button class="button primary" type="button" data-update-action="prepare" data-update-progress="prepare">Update All</button> : <a class="button primary" href={batchWorkflow} target="_blank" rel="noopener noreferrer">Update All</a> : <button class="button primary" type="button" data-update-progress="prepare" data-batch-testing={batchInProgress ? 'true' : undefined} disabled>Update All</button>}
+            <a class="button" data-refresh-updates href={`${systemUpdatesEditorRoute}?refresh=1#batch-title`}>Refresh results</a>
             {batch?.preparationUrl && <a class="text-link" href={batch.preparationUrl} target="_blank" rel="noopener noreferrer">View preparation results</a>}
             <a class="text-link" href={stackMonitorWorkflow} target="_blank" rel="noopener noreferrer">View scheduled review</a>
           </div>
@@ -578,7 +581,7 @@ const qaGuidance = {
                   </table>
                 </div> : <p>Dependency results are unavailable. Refresh the status to check the toolchain.</p>}
                 {typescriptMigration?.checkedAt && <p class="secondary">Toolchain checked {formatted(typescriptMigration.checkedAt)} (PH)</p>}
-                <div class="link-buttons"><a class="text-link" href={`${systemUpdatesEditorRoute}?refresh=1#typescript-migration-title`}>Refresh compatibility evidence</a><a class="text-link" href={typescriptMonitorWorkflow} target="_blank" rel="noopener noreferrer">View scheduled TypeScript checks</a></div>
+                <div class="link-buttons"><a class="text-link" data-refresh-updates href={`${systemUpdatesEditorRoute}?refresh=1#typescript-migration-title`}>Refresh compatibility evidence</a><a class="text-link" href={typescriptMonitorWorkflow} target="_blank" rel="noopener noreferrer">View scheduled TypeScript checks</a></div>
               </div>
               <div class="v4-grid">
                 <div class="v4-panel">
@@ -739,6 +742,10 @@ const qaGuidance = {
 </html>
 
 <script>
+  import { beginEditorAction, setEditorControlBusy, showEditorFeedback, type EditorFeedbackTone } from './action-feedback.client';
+  import { getSystemUpdateFeedback, isPendingSystemUpdate, type PendingSystemUpdate, type UpdateFeedbackSnapshot } from './system-update-feedback';
+  import { systemUpdateRepository } from '../lib/system-updates';
+
   const sectionLinks = [...document.querySelectorAll<HTMLAnchorElement>('.section-nav a')];
   function revealSection(hash: string) {
     const target = document.getElementById(hash.slice(1));
@@ -785,11 +792,28 @@ const qaGuidance = {
       computedAt: attention.dataset.systemUpdateAttention,
     }, location.origin);
   }
+  const snapshotElement = document.querySelector<HTMLElement>('[data-update-feedback-snapshot]');
+  const snapshot: UpdateFeedbackSnapshot | undefined = snapshotElement?.dataset.updateFeedbackSnapshot ? JSON.parse(snapshotElement.dataset.updateFeedbackSnapshot) : undefined;
+  const pendingKey = 'dalayon-system-update-pending';
+  const refreshKey = 'dalayon-system-update-refresh';
+  function readStored(key: string) {
+    try { return JSON.parse(sessionStorage.getItem(key) ?? 'null'); } catch { return undefined; }
+  }
+  function store(key: string, value?: unknown) {
+    try {
+      if (value === undefined) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, JSON.stringify(value));
+    } catch { /* Current-page feedback remains available when browser storage is blocked. */ }
+  }
+  const storedPending = readStored(pendingKey);
+  let pendingAction: PendingSystemUpdate | undefined = isPendingSystemUpdate(storedPending) ? storedPending : undefined;
+  let submitting = false;
+  let refreshing = false;
   let refreshTimer: number | undefined;
   function scheduleRefresh() {
     if (refreshTimer !== undefined) return;
     refreshTimer = window.setInterval(() => {
-      if (document.hidden || document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLButtonElement && document.activeElement.dataset.updateAction) return;
+      if (document.hidden || submitting || refreshing || document.activeElement instanceof HTMLInputElement || !pendingAction && document.activeElement instanceof HTMLButtonElement && document.activeElement.dataset.updateAction) return;
       const url = new URL(location.href);
       url.searchParams.set('refresh', '1');
       if (url.href === location.href) location.reload();
@@ -800,9 +824,80 @@ const qaGuidance = {
   if (document.querySelector('[data-auto-refresh="true"]')) scheduleRefresh();
   const actionButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-update-action]')];
   const feedback = document.querySelector<HTMLElement>('[data-update-feedback]');
+  function inlineFeedback(message: string, tone?: EditorFeedbackTone, runId?: number) {
+    if (!feedback) return;
+    feedback.hidden = false;
+    feedback.textContent = message;
+    feedback.classList.toggle('warning-card', tone === 'warning' || tone === 'failed');
+    if (runId && Number.isSafeInteger(runId) && runId > 0) {
+      const link = document.createElement('a');
+      link.href = `https://github.com/${systemUpdateRepository}/actions/runs/${runId}`;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'View workflow';
+      feedback.append(' ', link);
+    }
+  }
+  function disableActions(disabled: boolean) {
+    for (const control of actionButtons) control.disabled = disabled;
+  }
+  function matchingControl(pending: PendingSystemUpdate) {
+    return actionButtons.find(button => button.dataset.updateAction === pending.action &&
+      (!pending.candidateSha || button.dataset.candidateSha === pending.candidateSha) &&
+      (!pending.number || Number(button.dataset.candidateNumber) === pending.number)) ??
+      (pending.action === 'prepare' ? document.querySelector<HTMLElement>('[data-update-progress="prepare"]') : null);
+  }
+  if (pendingAction && feedback) {
+    const result = getSystemUpdateFeedback(pendingAction, snapshot);
+    inlineFeedback(result.message, result.tone === 'pending' ? undefined : result.tone, pendingAction.runId);
+    if (result.tone === 'pending') {
+      disableActions(true);
+      beginEditorAction(matchingControl(pendingAction), result.message);
+      scheduleRefresh();
+    } else {
+      store(pendingKey);
+      pendingAction = undefined;
+      showEditorFeedback(result.tone, result.message);
+    }
+  }
+  if (!pendingAction) setEditorControlBusy(document.querySelector('[data-batch-testing="true"]'), true);
+
+  const previousRefresh = readStored(refreshKey);
+  if (previousRefresh) {
+    store(refreshKey);
+    if (!snapshot || snapshot.githubState !== 'available' || attention?.dataset.attentionIncomplete === 'true') {
+      showEditorFeedback('warning', 'Some update results could not be verified. Review the available results and try again later.');
+    } else if (snapshot.checkedAt === previousRefresh.checkedAt) {
+      showEditorFeedback('info', 'Results were checked recently. The current cached results are shown.');
+    } else {
+      showEditorFeedback('success', 'Update results refreshed. Review the latest status.');
+    }
+  }
+  document.querySelectorAll<HTMLAnchorElement>('[data-refresh-updates]').forEach(link => link.addEventListener('click', event => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (refreshing || submitting) return;
+    refreshing = true;
+    store(refreshKey, { checkedAt: snapshot?.checkedAt });
+    const progress = beginEditorAction(link, link.textContent?.trim() === 'Check for updates' ? 'Checking for updates…' : 'Refreshing update results…');
+    const timeout = window.setTimeout(() => {
+      refreshing = false;
+      progress.finish('warning', 'The update results are taking longer than expected. The page will show the latest available status when it loads.');
+    }, 60_000);
+    window.addEventListener('pagehide', () => window.clearTimeout(timeout), { once: true });
+    // A repeated refresh may differ only by its hash. Force a fresh document
+    // so a same-page anchor navigation cannot leave the loading state hanging.
+    const target = new URL(link.href);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (target.pathname === location.pathname && target.search === location.search) {
+        history.replaceState(null, '', target.href);
+        location.reload();
+      } else location.assign(target.href);
+    }));
+  }));
   for (const button of actionButtons) button.addEventListener('click', async () => {
     const action = button.dataset.updateAction;
-    if (!feedback) return;
+    if (!feedback || pendingAction || submitting || refreshing) return;
     const payload: Record<string, string | number | undefined> = { action };
     let confirmation = '';
     if (action === 'approve' || action === 'stage-major' || action === 'stage-compiler') {
@@ -826,71 +921,87 @@ const qaGuidance = {
       const previousDeployId = previous.value.trim();
       deployment.setCustomValidity(/^[a-f0-9]{24}$/i.test(deployId) ? '' : 'Enter the exact 24-character Netlify deployment ID.');
       previous.setCustomValidity(!previousDeployId || /^[a-f0-9]{24}$/i.test(previousDeployId) && previousDeployId.toLowerCase() !== deployId.toLowerCase() ? '' : 'Enter a different valid previous deployment ID.');
-      if (!deployment.reportValidity() || !previous.reportValidity()) return;
+      if (!deployment.reportValidity() || !previous.reportValidity()) {
+        showEditorFeedback('warning', 'Enter valid deployment IDs before preparing the release.');
+        return;
+      }
       payload.sha = button.dataset.candidateSha;
       payload.deployId = deployId;
       if (previousDeployId) payload.previousDeployId = previousDeployId;
       confirmation = `Confirm you reviewed the signed-in staging editor and site for commit ${payload.sha}, and verified the Ready private Netlify deployment ${deployId}. Prepare an isolated release candidate and run its tests?`;
     }
     if (confirmation && !window.confirm(confirmation)) return;
-    for (const control of actionButtons) control.disabled = true;
-    feedback.hidden = false;
-    feedback.textContent = action === 'prepare' ? 'Starting combined update checks…' : 'Submitting the exact update review…';
+    submitting = true;
+    disableActions(true);
+    const message = action === 'prepare' ? 'Starting combined update checks…' : 'Submitting the exact update review…';
+    const progress = beginEditorAction(button, message);
+    inlineFeedback(message);
     feedback.scrollIntoView({ block: 'nearest' });
-    feedback.classList.remove('warning-card');
     try {
       const response = await fetch('/_cms/system-updates/action', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
       const result = await response.json().catch(() => undefined);
-      feedback.textContent = typeof result?.message === 'string' ? result.message : 'The update request could not be verified. Refresh to check its status.';
+      const message = typeof result?.message === 'string' ? result.message : 'The update request could not be verified. Refresh to check its status.';
       if (response.status === 202) {
-        feedback.textContent += ' Results will refresh automatically.';
+        const tracking = { action, runId: result?.runId, baseSha: result?.baseSha, startedAt: Date.now(), candidateSha: payload.sha, number: payload.number };
+        if (isPendingSystemUpdate(tracking)) {
+          pendingAction = tracking;
+          store(pendingKey, tracking);
+          const accepted = `${message} Results will refresh automatically.`;
+          inlineFeedback(accepted, undefined, tracking.runId);
+          progress.update(accepted);
+        } else {
+          const untracked = `${message} GitHub did not supply a tracking ID. Check Activity for confirmation before retrying.`;
+          inlineFeedback(untracked, 'warning');
+          progress.finish('warning', untracked);
+        }
         scheduleRefresh();
         return;
       }
+      const tone = response.status === 409 || response.status === 503 ? 'warning' : 'failed';
+      inlineFeedback(message, tone);
+      progress.finish(tone, message);
     } catch {
-      feedback.textContent = 'Connection interrupted. Refresh the results to verify whether the request started.';
+      const interrupted = 'Connection interrupted. Refresh the results to verify whether the request started.';
+      inlineFeedback(interrupted, 'warning');
+      progress.finish('warning', interrupted);
+    } finally {
+      submitting = false;
     }
-    feedback.classList.add('warning-card');
-    for (const control of actionButtons) control.disabled = false;
+    disableActions(false);
   });
-  document.querySelectorAll<HTMLButtonElement>('[data-copy-input]').forEach(button => button.addEventListener('click', async () => {
-    const input = document.getElementById(button.dataset.copyInput ?? '');
-    const status = button.parentElement?.querySelector('[data-copy-status]');
-    if (!(input instanceof HTMLInputElement) || !status) return;
+  async function copyValue(button: HTMLButtonElement, input: HTMLInputElement | null, status: Element | null | undefined, label: string) {
+    if (!input || !status || button.disabled) return;
+    button.disabled = true;
+    const progress = beginEditorAction(button, `Copying ${label}…`);
     try {
       await navigator.clipboard.writeText(input.value);
-      status.textContent = 'Candidate SHA copied.';
+      const message = `${label} copied.`;
+      status.textContent = message;
+      progress.finish('success', message);
     } catch {
       input.focus(); input.select();
-      status.textContent = 'Copy the selected SHA manually.';
+      const message = 'Clipboard access is unavailable. Copy the selected value manually.';
+      status.textContent = message;
+      progress.finish('warning', message);
+    } finally {
+      button.disabled = false;
     }
+  }
+  document.querySelectorAll<HTMLButtonElement>('[data-copy-input]').forEach(button => button.addEventListener('click', async () => {
+    const input = document.getElementById(button.dataset.copyInput ?? '');
+    if (!(input instanceof HTMLInputElement)) return;
+    await copyValue(button, input, button.parentElement?.querySelector('[data-copy-status]'), button.textContent?.trim().replace(/^Copy /, '') || 'SHA');
   }));
-  document.querySelector('[data-copy-batch-sha]')?.addEventListener('click', async () => {
-    const input = document.querySelector<HTMLInputElement>('#batch-sha');
-    const status = document.querySelector('[data-batch-sha-status]');
-    if (!input || !status) return;
-    try {
-      await navigator.clipboard.writeText(input.value);
-      status.textContent = 'Candidate SHA copied.';
-    } catch {
-      input.focus();
-      input.select();
-      status.textContent = 'Clipboard access is unavailable. Copy the selected SHA manually.';
-    }
+  const copyBatch = document.querySelector<HTMLButtonElement>('[data-copy-batch-sha]');
+  copyBatch?.addEventListener('click', () => {
+    void copyValue(copyBatch, document.querySelector<HTMLInputElement>('#batch-sha'), document.querySelector('[data-batch-sha-status]'), 'Candidate SHA');
   });
-  document.querySelector('[data-copy-owner-id]')?.addEventListener('click', async () => {
-    const input = document.querySelector<HTMLInputElement>('#verified-owner-id');
-    const status = document.querySelector('[data-owner-id-status]');
-    if (!input || !status) return;
-    try {
-      await navigator.clipboard.writeText(input.value);
-      status.textContent = 'Owner identifier copied.';
-    } catch {
-      status.textContent = 'Clipboard access is unavailable. Open System Updates in its own tab and try again.';
-    }
+  const copyOwner = document.querySelector<HTMLButtonElement>('[data-copy-owner-id]');
+  copyOwner?.addEventListener('click', () => {
+    void copyValue(copyOwner, document.querySelector<HTMLInputElement>('#verified-owner-id'), document.querySelector('[data-owner-id-status]'), 'Owner identifier');
   });
 </script>
 

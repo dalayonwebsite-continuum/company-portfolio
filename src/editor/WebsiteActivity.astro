@@ -94,7 +94,9 @@ function messagePreview(message?: string) {
     <main data-gmail-view data-live={authorized ? 'true' : undefined} data-total-unread={data?.totalUnread}
       data-inbox-unread={data?.inboxUnread} data-spam-unread={data?.spamUnread} data-active-folder={folder}
       data-inquiry-id={inquiry?.id} data-read-receipts={JSON.stringify(openedReceipts)}
-      data-mail-unavailable={data?.mail.unavailable ? 'true' : undefined}>
+      data-mail-unavailable={data?.mail.unavailable ? 'true' : undefined}
+      data-load-notice={notice ?? (inquiryId && !inquiry ? 'This inquiry is no longer available.' : undefined)}
+      data-load-partial={data && (data.mail.unavailable || data.searchUnavailable || !data.foldersAvailable || data.totalUnread === undefined) ? 'true' : undefined}>
       <header>
         <h1>
           {gmailEditorApp.label} <span class="unread-count" data-unread-count="contacts" hidden={!data?.totalUnread}>
@@ -110,7 +112,7 @@ function messagePreview(message?: string) {
           <nav class="folders" data-gmail-fragment="folders" aria-label="Contact inquiry folders">
             {folders.map(({ id, label }) => {
               const count = id === 'spam' ? data?.spamUnread : id === 'inbox' ? data?.inboxUnread : undefined;
-              return <a href={pageHref(id)} aria-current={id === folder ? 'page' : undefined}>
+              return <a data-app-load href={pageHref(id)} aria-current={id === folder ? 'page' : undefined}>
                 {label}
                 {(id === 'inbox' || id === 'spam') && <span class="unread-count" data-unread-count={id} hidden={!count}>
                   <span aria-hidden="true">{count ?? 0}</span><span class="sr-only">{count ?? 0} unread</span>
@@ -120,14 +122,14 @@ function messagePreview(message?: string) {
           </nav>
           {authorized && <button class="button refresh-button" type="button" data-refresh-gmail>Refresh</button>}
         </div>
-        {authorized && !inquiry && <form class="mail-controls" action={gmailEditorApp.url} method="get" role="search" aria-label="Search inquiries">
+        {authorized && !inquiry && <form class="mail-controls" data-app-action="search" action={gmailEditorApp.url} method="get" role="search" aria-label="Search inquiries">
           <input type="hidden" name="tab" value="contacts" />
           {folder !== 'inbox' && <input type="hidden" name="folder" value={folder} />}
           <div class="message-search">
             <label class="sr-only" for="gmail-search">Search messages</label>
             <input type="search" id="gmail-search" name="q" value={search} maxlength={gmailSearchLimit} placeholder="Search sender or message" />
             <button class="button" type="submit">Search</button>
-            {search && <a class="clear-search" href={pageHref(folder, null, undefined, '')}>Clear search</a>}
+            {search && <a class="clear-search" data-app-load href={pageHref(folder, null, undefined, '')}>Clear search</a>}
           </div>
           <div class="message-sort">
             <label for="gmail-sort">Sort by</label>
@@ -146,7 +148,7 @@ function messagePreview(message?: string) {
         </div>
         {inquiry && !notice ? (
           <article class="inquiry" id="inquiry" tabindex="-1" aria-labelledby="inquiry-title">
-            <a class="back-link" data-gmail-fragment="back" href={pageHref(folder, folder === requestedFolder ? position : null)}>← Back to {folderLabel}</a>
+            <a class="back-link" data-app-load data-gmail-fragment="back" href={pageHref(folder, folder === requestedFolder ? position : null)}>← Back to {folderLabel}</a>
             <div class="inquiry-heading">
               <div data-gmail-fragment="sender">
                 <h3 id="inquiry-title">{senderLabel(inquiry)}</h3>
@@ -216,7 +218,7 @@ function messagePreview(message?: string) {
                         const unread = !trashed && data.unreadReceipts(record).length > 0;
                         const latest = data.latestMessage(record);
                         return <li>
-                          <a class:list={['inquiry-link', unread && 'inquiry-link--unread']} href={pageHref(folder, position, record.id)}>
+                          <a class:list={['inquiry-link', unread && 'inquiry-link--unread']} data-app-load href={pageHref(folder, position, record.id)}>
                             <span class="inquiry-sender">
                               {unread && <><span class="unread-dot" aria-hidden="true"></span><span class="sr-only">Unread</span></>}
                               <strong>{senderLabel(record)}</strong>
@@ -233,9 +235,9 @@ function messagePreview(message?: string) {
                 ) : <p class="notice">{search ? `No matching inquiries in ${folderLabel}.` : `No inquiries in ${folderLabel} on this page.`}</p>}
                 {(data?.activity.previous || data?.activity.next || position) && (
                   <nav class="pagination" aria-label="Inquiry pages">
-                    {data?.activity.previous ? <a class="button" href={pageHref(folder, data.activity.previous)}>Previous page</a>
-                      : position && <a class="button" href={pageHref(folder)}>First page</a>}
-                    {data?.activity.next && <a class="button" href={pageHref(folder, data.activity.next)}>Next page</a>}
+                    {data?.activity.previous ? <a class="button" data-app-load href={pageHref(folder, data.activity.previous)}>Previous page</a>
+                      : position && <a class="button" data-app-load href={pageHref(folder)}>First page</a>}
+                    {data?.activity.next && <a class="button" data-app-load href={pageHref(folder, data.activity.next)}>Next page</a>}
                   </nav>
                 )}
               </>

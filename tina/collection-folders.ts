@@ -4,6 +4,7 @@ import { cloudPreviewReady } from './cloud-preview';
 import { actionButton, createCollectionActionDialog } from './collection-actions';
 
 const route = '#/collections/project/~';
+const folderFeedbackKey = 'dalayon-folder-action-result';
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('/');
 const folderRoute = (path: string) => path ? route + '/' + path.split('/').map(encodeURIComponent).join('/') : route;
 
@@ -89,6 +90,12 @@ export function createCollectionFolders(root: HTMLElement, cms: TinaCMS, signal:
   let pending = false;
   let scan: FolderScan | undefined;
   const isLocal = cms.api.tina?.isLocalMode === true;
+  const previousFeedback = history.state?.[folderFeedbackKey];
+  if (typeof previousFeedback === 'string') {
+    const { [folderFeedbackKey]: _, ...state } = history.state;
+    history.replaceState(state, '');
+    cms.alerts.success(previousFeedback);
+  }
   dialog.addEventListener('cancel', (event) => { if (pending) event.preventDefault(); });
   dialog.addEventListener('close', () => { if (!dialog.open) dialog.remove(); });
   signal.addEventListener('abort', () => status.remove(), { once: true });
@@ -100,9 +107,13 @@ export function createCollectionFolders(root: HTMLElement, cms: TinaCMS, signal:
       if (indexed === Boolean(renamed)) break;
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
-    if (window.location.hash !== originalRoute) return;
+    const message = renamed ? 'Folder renamed.' : 'Folder deleted.';
+    if (window.location.hash !== originalRoute) {
+      cms.alerts.success(message);
+      return;
+    }
     const target = originalRoute === folderRoute(path) ? folderRoute(renamed ?? parentOf(path)) : originalRoute;
-    if (target !== originalRoute) history.replaceState(history.state, '', target);
+    history.replaceState({ ...history.state, [folderFeedbackKey]: message }, '', target);
     window.location.reload();
   }
 
@@ -172,6 +183,8 @@ export function createCollectionFolders(root: HTMLElement, cms: TinaCMS, signal:
       if (pending || submit.disabled) return;
       pending = true;
       input.disabled = cancel.disabled = submit.disabled = true;
+      submit.setAttribute('aria-busy', 'true');
+      submit.textContent = renaming ? 'Renaming…' : 'Deleting…';
       error.textContent = '';
       try {
         const result = await requestFolder(path, { action, name: renaming ? input.value.trim() : undefined, expectedFiles, revision });
@@ -183,6 +196,8 @@ export function createCollectionFolders(root: HTMLElement, cms: TinaCMS, signal:
       } finally {
         pending = false;
         input.disabled = cancel.disabled = submit.disabled = false;
+        submit.removeAttribute('aria-busy');
+        submit.textContent = title;
       }
     };
   }

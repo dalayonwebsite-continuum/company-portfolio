@@ -25,12 +25,12 @@ test('Actions connection is restricted to main production builds and disabled in
 test('only the trusted prepare and approval actions dispatch against main', async () => {
   const requests = [];
   const fetcher = async (url, options) => { requests.push({ url, options }); return new Response(null, { status: 204 }); };
-  assert.equal(await dispatchSystemUpdate({ action: 'prepare' }, 'test-token', fetcher), true);
-  assert.equal(await dispatchSystemUpdate({ action: 'approve', sha }, 'test-token', fetcher), true);
+  assert.deepEqual(await dispatchSystemUpdate({ action: 'prepare' }, 'test-token', fetcher), {});
+  assert.deepEqual(await dispatchSystemUpdate({ action: 'approve', sha }, 'test-token', fetcher), {});
   assert.match(requests[0].url, /company-portfolio\/actions\/workflows\/update-all\.yml\/dispatches$/);
-  assert.deepEqual(JSON.parse(requests[0].options.body), { ref: 'main' });
+  assert.deepEqual(JSON.parse(requests[0].options.body), { ref: 'main', return_run_details: true });
   assert.match(requests[1].url, /company-portfolio\/actions\/workflows\/approve-update-all\.yml\/dispatches$/);
-  assert.deepEqual(JSON.parse(requests[1].options.body), { ref: 'main', inputs: { expected_head_sha: sha, approve_combined_update: true } });
+  assert.deepEqual(JSON.parse(requests[1].options.body), { ref: 'main', return_run_details: true, inputs: { expected_head_sha: sha, approve_combined_update: true } });
   assert.ok(requests.every(({ options }) => options.redirect === 'error' && options.method === 'POST'));
 });
 
@@ -44,7 +44,7 @@ test('individual approval and private release use exact whitelisted inputs only'
   const apply = { action: 'apply-release', sha, baseSha: 'b'.repeat(40), number: 44 };
   for (const action of [major, compiler, actions, release, apply]) {
     assert.deepEqual(parseSystemUpdateAction(JSON.stringify(action)), action);
-    assert.equal(await dispatchSystemUpdate(action, 'test-token', fetcher), true);
+    assert.deepEqual(await dispatchSystemUpdate(action, 'test-token', fetcher), {});
     assert.equal(parseSystemUpdateAction(JSON.stringify({ ...action, ref: 'main' })), undefined);
   }
   assert.equal(parseSystemUpdateAction(JSON.stringify({ ...major, number: '42' })), undefined);
@@ -59,6 +59,53 @@ test('individual approval and private release use exact whitelisted inputs only'
   assert.match(requests[4].url, /\/apply-system-release\.yml\/dispatches$/);
   assert.deepEqual(JSON.parse(requests[4].options.body).inputs, { pull_request_number: '44', expected_head_sha: sha, expected_base_sha: apply.baseSha, approve_apply: true });
   assert.ok(requests.every(request => JSON.parse(request.options.body).ref === 'main'));
+});
+
+test('dispatch tracking accepts only a valid exact workflow run ID without redispatch', async () => {
+  let calls = 0;
+  const fetcher = async () => { calls++; return Response.json({ workflow_run_id: 12345 }); };
+  assert.deepEqual(await dispatchSystemUpdate({ action: 'prepare' }, 'test-token', fetcher), { runId: 12345 });
+  assert.equal(calls, 1);
+  for (const reply of [{ workflow_run_id: '12345' }, { workflow_run_id: -1 }, { unrelated: 12345 }]) {
+    assert.deepEqual(await dispatchSystemUpdate({ action: 'prepare' }, 'test-token', async () => Response.json(reply)), {});
+  }
+  assert.equal(await dispatchSystemUpdate({ action: 'prepare' }, 'test-token', async () => new Response(null, { status: 422 })), undefined);
+});
+
+const feedbackBundle = await build({ entryPoints: ['src/editor/system-update-feedback.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
+const { getSystemUpdateFeedback, isPendingSystemUpdate } = await import(`data:text/javascript;base64,${Buffer.from(feedbackBundle.outputFiles[0].contents).toString('base64')}`);
+const runId = 12345;
+const runUrl = `https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/${runId}`;
+const startedAt = Date.now();
+const pendingUpdate = { action: 'prepare', runId, baseSha: sha, startedAt };
+const batchFeedback = { currentMain: sha, githubState: 'available', checkedAt: new Date().toISOString(), activity: [{ kind: 'update-all.yml', url: runUrl, sha, state: 'success' }],
+  batch: { state: 'testing', preparationUrl: runUrl, report: { runId, mainSha: sha } } };
+
+test('Update All feedback stays pending until the exact combined test results are known', () => {
+  assert.ok(isPendingSystemUpdate(pendingUpdate));
+  assert.equal(isPendingSystemUpdate({ ...pendingUpdate, runId: undefined }), false);
+  assert.equal(getSystemUpdateFeedback(pendingUpdate, batchFeedback).tone, 'pending');
+  const feedbackFor = state => getSystemUpdateFeedback(pendingUpdate, { ...batchFeedback, batch: { ...batchFeedback.batch, state } });
+  assert.equal(feedbackFor('ready').tone, 'success');
+  assert.equal(feedbackFor('failed').tone, 'failed');
+  assert.equal(feedbackFor('no-updates').tone, 'info');
+  assert.equal(feedbackFor('blocked').tone, 'warning');
+  assert.equal(getSystemUpdateFeedback(pendingUpdate, { ...batchFeedback, batch: { ...batchFeedback.batch, state: 'ready', preparationUrl: runUrl + '6' } }).tone, 'pending');
+  assert.equal(getSystemUpdateFeedback(pendingUpdate, { ...batchFeedback, batch: { ...batchFeedback.batch, state: 'ready', report: { runId: runId + 1, mainSha: sha } } }).tone, 'pending');
+  assert.equal(getSystemUpdateFeedback(pendingUpdate, { ...batchFeedback, currentMain: 'b'.repeat(40) }).tone, 'warning');
+});
+
+test('owner workflow outcomes require matching run, workflow and main revision', () => {
+  const pending = { ...pendingUpdate, action: 'apply-release', candidateSha: 'b'.repeat(40), number: 42 };
+  const activity = { kind: 'apply-system-release.yml', url: runUrl, sha, state: 'success' };
+  const state = run => getSystemUpdateFeedback(pending, { ...batchFeedback, currentMain: 'c'.repeat(40), activity: [run] });
+  assert.equal(state(activity).tone, 'success');
+  assert.equal(state({ ...activity, sha: 'b'.repeat(40) }).tone, 'pending');
+  assert.equal(state({ ...activity, kind: 'stage-system-update.yml' }).tone, 'pending');
+  assert.equal(state({ ...activity, url: runUrl + '6' }).tone, 'pending');
+  assert.equal(state({ ...activity, state: 'failure' }).tone, 'failed');
+  assert.equal(state({ ...activity, state: 'cancelled' }).tone, 'warning');
+  assert.equal(getSystemUpdateFeedback(pending, undefined, startedAt + 91 * 60_000).tone, 'warning');
 });
 
 test('owner actions fail closed against stale evidence or changed candidate scope', () => {

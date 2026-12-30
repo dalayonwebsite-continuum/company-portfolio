@@ -102,7 +102,7 @@ export function createCollectionFilters(root: HTMLElement, cms: TinaCMS) {
     history.replaceState(state, '');
     const { entry, newPath } = filters.change;
     if (newPath) rename = { from: entry.path.split('/').slice(3).join('/'), to: newPath.split('/').slice(3).join('/') };
-    cms.alerts.info(newPath ? 'Filename updated.' : 'Document deleted.');
+    cms.alerts.success(newPath ? 'Filename updated.' : 'Document deleted.');
     status.select.value = filters.status;
     if (Array.from(category.select.options).some(({ value }) => value === filters.category)) {
       category.select.value = filters.category;

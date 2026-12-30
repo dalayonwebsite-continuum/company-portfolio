@@ -48,7 +48,7 @@ const links = [
     <title>Klaviyo | DALAYON Apps</title>
   </head>
   <body>
-    <main>
+    <main data-subscribers-notice={subscribers ? notice : undefined}>
       <header class="app-header">
         <div>
           <p class="breadcrumb">Apps <span aria-hidden="true">/</span> Klaviyo</p>
@@ -61,8 +61,8 @@ const links = [
       </header>
 
       <nav class="app-tabs" aria-label="Klaviyo views">
-        <a href={klaviyoEditorRoute} aria-current={!subscribers ? 'page' : undefined}>Overview</a>
-        <a href={subscribersHref()} aria-current={subscribers ? 'page' : undefined}>Newsletter Subscribers</a>
+        <a data-app-load href={klaviyoEditorRoute} aria-current={!subscribers ? 'page' : undefined}>Overview</a>
+        <a data-app-load href={subscribersHref()} aria-current={subscribers ? 'page' : undefined}>Newsletter Subscribers</a>
       </nav>
 
       {subscribers ? (
@@ -88,9 +88,9 @@ const links = [
           ) : <p>No confirmed subscribers on this page.</p>}
           {!notice && (newsletter?.previous || newsletter?.next || cursor) && (
             <nav class="pagination" aria-label="Subscriber pages">
-              {newsletter?.previous ? <a class="button" href={subscribersHref(newsletter.previous)}>Previous page</a>
-                : cursor && <a class="button" href={subscribersHref()}>First page</a>}
-              {newsletter?.next && <a class="button" href={subscribersHref(newsletter.next)}>Next page</a>}
+              {newsletter?.previous ? <a class="button" data-app-load href={subscribersHref(newsletter.previous)}>Previous page</a>
+                : cursor && <a class="button" data-app-load href={subscribersHref()}>First page</a>}
+              {newsletter?.next && <a class="button" data-app-load href={subscribersHref(newsletter.next)}>Next page</a>}
             </nav>
           )}
         </section>
@@ -143,6 +143,13 @@ const links = [
 
 <script>
   import { klaviyoEditorRoute, klaviyoNewSubscribersMessage } from '../lib/editor-pages';
+  import { beginEditorAction } from './action-feedback.client';
+  import { installAppNavigationFeedback } from './app-navigation-feedback.client';
+
+  installAppNavigationFeedback(() => {
+    const message = document.querySelector('main')?.dataset.subscribersNotice;
+    if (message) return { tone: 'warning', message };
+  });
 
   const seenThrough = document.querySelector<HTMLElement>('[data-newsletter-seen-through]')?.dataset.newsletterSeenThrough;
   if (seenThrough) {
@@ -186,6 +193,7 @@ const links = [
       message.textContent = detail;
     };
     check.addEventListener('click', async () => {
+      const feedback = beginEditorAction(check, 'Checking Klaviyo list access…');
       check.disabled = true;
       state.setAttribute('data-connection-state', 'ready');
       state.textContent = 'Checking list access…';
@@ -193,11 +201,14 @@ const links = [
       try {
         const response = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
         if (!response.ok) throw new Error();
-        const { state: result, message: detail } = await response.json();
-        if (!Object.hasOwn(labels, result) || typeof detail !== 'string') throw new Error();
+        const { state: result, message: detail }: { state?: unknown; message?: unknown } = await response.json();
+        if ((result !== 'verified' && result !== 'missing' && result !== 'failed') || typeof detail !== 'string') throw new Error();
         show(result, detail);
+        feedback.finish(result === 'verified' ? 'success' : result === 'missing' ? 'warning' : 'failed', `${labels[result]}. ${detail}`);
       } catch {
-        show('failed', 'The editor could not check the list. Refresh the page and try again.');
+        const detail = 'The editor could not check the list. Refresh the page and try again.';
+        show('failed', detail);
+        feedback.finish('failed', detail);
       } finally {
         check.disabled = false;
       }
