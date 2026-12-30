@@ -200,6 +200,11 @@ The separate **DALAYON Website Ownership Handover** Word document is the shareab
 
 ## Change log
 
+### 2026-12-30 — Five-package TinaCMS and Astro compatibility retest
+
+- Prepared the separate QA-only candidate from System Updates controls commit f4ae8c4. The package manifest and lock match the previously tested five-package candidate 1bd6af3 exactly, covering @tinacms/mdx 2.4.3, @tinacms/schema-tools 2.11.1, Astro 7.5.5, @astrojs/netlify 8.3.1 and @astrojs/node 11.2.3. All nine changed resolved entries were reverified against official npm integrity and tarball metadata. Fresh security audit passed with zero production, zero blocking, zero other and eight temporarily accepted development findings. Full combined compatibility QA is in progress.
+- The owner authorized this isolated PR for testing only. Current release cooldowns continue to apply, with the last of the five targets eligible on 2 January 2027 at 5:57 AM PH. GraphQL 4.2.0, TypeScript 7, Node 26 and Fontsource updates remain pending. The five packages require exact current-main QA and the existing guarded approval steps after the cooldown before private staging or application. The website remains unpublished.
+
 ### 2026-12-30 — Actionable dependency maintenance and exact retest
 
 - Added **Prepare All**, individual **Prepare update**, **Fix security issue** and **Retest** controls. Needs your attention links to the relevant review and available action. The dashboard displays verified release cooldowns and exact prepared versions, with shared working and result feedback.
