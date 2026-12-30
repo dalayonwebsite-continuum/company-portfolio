@@ -1,11 +1,12 @@
 import type { APIRoute } from 'astro';
 import { getStore } from '@netlify/blobs';
 import { isUpdatePreview } from '../lib/update-preview';
-import type { SystemUpdateBuild } from '../lib/system-updates';
+import { gitCommit, type SystemUpdateBuild } from '../lib/system-updates';
 import { getPreviewUser, previewCookie } from './cloud-preview-auth';
 import { getSystemUpdateActionAvailability, dispatchSystemUpdate, parseSystemUpdateAction, systemUpdateActionsToken, validateSystemUpdateAction } from './system-update-actions';
 import { loadSystemUpdateStatus } from './system-updates';
 import { loadSystemUpdateSecurityAudit } from './system-update-monitor';
+import { createOwnerCloudApprovalApi } from '../../scripts/cloud-update-approvals.mjs';
 
 export const prerender = false;
 declare const __DALAYON_SYSTEM_UPDATE_BUILD__: SystemUpdateBuild;
@@ -47,16 +48,22 @@ export const POST: APIRoute = async ({ request, url, cookies }) => {
   try {
     // Always obtain fresh source/QA evidence before dispatch. The workflows
     // independently recheck the exact branch, owner, immutable tree and QA.
-    const status = await loadSystemUpdateStatus(build);
-    const audit = action.action === 'prepare-maintenance' && action.mode === 'security' && status.currentMain ? await loadSystemUpdateSecurityAudit(status.currentMain) : undefined;
-    const unavailable = validateSystemUpdateAction(action, status, audit);
-    if (unavailable) return respond(status.currentMain && status.githubState === 'available' ? 409 : 503, unavailable);
-    const claim = action.action === 'prepare-maintenance' ? 'prepare' : action.action;
+    const status = action.action === 'owner-cancel-version' ? undefined : await loadSystemUpdateStatus(build);
+    const audit = action.action === 'prepare-maintenance' && action.mode === 'security' && status?.currentMain ? await loadSystemUpdateSecurityAudit(status.currentMain) : undefined;
+    const unavailable = status && validateSystemUpdateAction(action, status, audit);
+    if (unavailable) return respond(status?.currentMain && status.githubState === 'available' ? 409 : 503, unavailable);
+    const versionAction = action.action === 'owner-approve-version' || action.action === 'owner-cancel-version';
+    const claim = action.action === 'prepare-maintenance' ? 'prepare' : versionAction ? `${action.action}:${action.name}` : action.action;
     if (!await claimAction(claim)) return respond(409, 'An update request was recently submitted. Check the workflow before retrying.');
-    const dispatched = await dispatchSystemUpdate(action, token, fetch, status.currentMain);
+    // Retraction must work independently of upstream release or test status.
+    const currentMain = action.action === 'owner-cancel-version' ? await createOwnerCloudApprovalApi(token).request('/git/ref/heads/main')
+      .then(ref => gitCommit(ref?.object?.sha)).catch(() => undefined) : status?.currentMain;
+    const dispatched = await dispatchSystemUpdate(action, token, fetch, currentMain);
     if (!dispatched) return respond(503, 'GitHub could not accept the request. Check the Actions connection.');
     const confirmations = { prepare: 'Update review started. Check the testing progress shortly.',
       'prepare-maintenance': 'Maintenance preparation started. The workflow will review the requested scope and run compatibility tests for any prepared candidate.',
+      'owner-approve-version': 'Approval submitted for this exact version. Cloud checks can start after the release waiting period.',
+      'owner-cancel-version': 'Cancellation submitted. Check the update status to confirm it was recorded.',
       retest: 'Exact retest requested. Check the new compatibility test results before deciding on approval.',
       approve: 'Private staging approval submitted. Check the staging results shortly.',
       'stage-major': 'Major update private staging approval submitted. Check the staging results shortly.',
@@ -64,7 +71,7 @@ export const POST: APIRoute = async ({ request, url, cookies }) => {
       'review-actions': 'Infrastructure review started. Check the exact workflow results shortly.',
       'apply-release': 'Final release approval submitted. Verify the guarded workflow result and the new private Ready deployment. Website publication remains separate.',
       'prepare-release': 'Private release preparation submitted. Review the isolated candidate and its new tests before applying it to main.' };
-    return respond(202, confirmations[action.action], { ...dispatched, baseSha: status.currentMain });
+    return respond(202, confirmations[action.action], { ...dispatched, baseSha: currentMain });
   } catch {
     return respond(503, 'The request could not be confirmed. Check the workflow status before retrying.');
   } finally { dispatching = false; }

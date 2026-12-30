@@ -279,7 +279,20 @@ async function followUpdateDashboardLink(root, link) {
 }
 
 async function verifySystemUpdatesLayout(root) {
+  const technologies = root.getByRole('region', { name: 'Your technologies' });
+  await technologies.waitFor({ state: 'visible' });
+  for (const name of ['TinaCMS', 'Astro', 'TypeScript', 'React', 'Fonts', 'Website and integrations', 'Platform and services']) {
+    await technologies.locator(`[data-owner-technology-group="${name}"] > summary`).waitFor({ state: 'visible' });
+  }
+  const astro = technologies.locator('[data-owner-technology-row="astro"]');
+  await astro.getByText('Current', { exact: true }).waitFor({ state: 'visible' });
+  await astro.getByText('Available', { exact: true }).waitFor({ state: 'visible' });
+  const advanced = root.locator('details[data-advanced-updates]');
   const navigation = root.getByRole('navigation', { name: 'System Updates sections' });
+  if (await advanced.getAttribute('open') === null) {
+    assert.equal(await navigation.isVisible(), false, 'Technical controls must stay collapsed on first load.');
+    await advanced.getByText('Advanced update controls', { exact: true }).press('Enter');
+  }
   await navigation.waitFor({ state: 'visible' });
   const links = navigation.getByRole('link');
   assert.deepEqual(await links.evaluateAll(items => items.map(item => item.getAttribute('href'))), [
@@ -288,7 +301,7 @@ async function verifySystemUpdatesLayout(root) {
   ], 'The section navigation must prioritize update review and approval before technical details.');
   const main = root.locator('main');
   assert.ok(await main.evaluate(element => {
-    const order = ['attention-title', 'batch-title', 'updates-title', 'staging-title', 'release-title', 'technology-stack-title'];
+    const order = ['owner-technologies-title', 'attention-title', 'batch-title', 'updates-title', 'staging-title', 'release-title', 'technology-stack-title'];
     const headings = order.map(id => element.querySelector(`#${id}`));
     return headings.every(Boolean) && headings.slice(1).every((heading, index) =>
       Boolean(headings[index].compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING));
@@ -938,6 +951,8 @@ async function editorChecks() {
     }
     assert.equal((await context.request.get(attentionEndpoint, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status(), 403);
     assert.equal(await frame.locator('[data-update-action]').count(), 0, 'Unconfigured local editor must use GitHub workflow links.');
+    assert.equal((await context.request.post(origin + '/_cms/system-updates/action', { data: { action: 'owner-approve-version', name: 'astro', from: '7.5.3', to: '7.5.5' }, headers: { Origin: origin } })).status(), 403,
+      'Isolated QA must never grant actual owner cloud permissions.');
     assert.equal((await context.request.post(origin + '/_cms/system-updates/action', { data: { action: 'prepare' }, headers: { Origin: origin } })).status(), 403,
       'Isolated QA must never dispatch a real update workflow.');
     const releaseSection = frame.getByRole('region', { name: 'Release and recovery' });
@@ -1105,13 +1120,14 @@ async function editorChecks() {
     // button. The local endpoint itself continues to reject real dispatches.
     const fixtureSha = 'a'.repeat(40);
     const firstRun = 900001;
+    const ownerVersion = { name: 'astro', from: '7.5.3', to: '7.5.5' };
     const snapshotFor = (runId, state) => {
       const url = `https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/${runId}`;
       return { checkedAt: new Date().toISOString(), githubState: 'available', currentMain: fixtureSha,
         activity: [{ kind: 'update-all.yml', state: 'success', url, sha: fixtureSha }],
         batch: { state, preparationUrl: url, report: { runId, mainSha: fixtureSha } } };
     };
-    const mockPages = await mobileSystem.evaluate(snapshots => Object.fromEntries(Object.entries(snapshots).map(([name, snapshot]) => {
+    const mockPages = await mobileSystem.evaluate(({ snapshots, ownerVersion }) => Object.fromEntries(Object.entries(snapshots).map(([name, snapshot]) => {
       const documentCopy = document.documentElement.cloneNode(true);
       const main = documentCopy.querySelector('main');
       main.dataset.updateFeedbackSnapshot = JSON.stringify(snapshot);
@@ -1133,9 +1149,28 @@ async function editorChecks() {
       const prepareAll = documentCopy.querySelector('section[data-batch-update-state] button[data-maintenance-mode="all"]');
       prepareAll.disabled = false;
       prepareAll.dataset.updateAction = 'prepare-maintenance';
+      const ownerActionArea = documentCopy.querySelector('[data-owner-technology-row="astro"] .technology-action');
+      if (!ownerActionArea) throw new Error('Rendered Astro update row unavailable');
+      const ownerButton = button.cloneNode(false);
+      delete ownerButton.dataset.updateProgress;
+      const waiting = snapshot.ownerCloudUpdates?.some(approval => approval.status === 'waiting');
+      ownerButton.dataset.updateAction = waiting ? 'owner-cancel-version' : 'owner-approve-version';
+      ownerButton.dataset.ownerName = ownerVersion.name;
+      ownerButton.dataset.ownerFrom = ownerVersion.from;
+      ownerButton.dataset.ownerTo = ownerVersion.to;
+      ownerButton.textContent = waiting ? 'Cancel approval' : 'Update';
+      ownerActionArea.replaceChildren(ownerButton);
       return [name, '<!doctype html>' + documentCopy.outerHTML];
-    })), { old: snapshotFor(firstRun - 1, 'ready'), ready: snapshotFor(firstRun, 'ready'), empty: snapshotFor(firstRun + 1, 'no-updates'),
-      maintenance: (() => { const snapshot = snapshotFor(firstRun + 2, 'ready'); snapshot.batch.report.maintenanceMode = 'all'; return snapshot; })() });
+    })), { ownerVersion, snapshots: {
+      old: snapshotFor(firstRun - 1, 'ready'), ready: snapshotFor(firstRun, 'ready'), empty: snapshotFor(firstRun + 1, 'no-updates'),
+      maintenance: (() => { const snapshot = snapshotFor(firstRun + 2, 'ready'); snapshot.batch.report.maintenanceMode = 'all'; return snapshot; })(),
+      ownerWaiting: { ...snapshotFor(firstRun + 2, 'ready'),
+        activity: [{ kind: 'owner-cloud-update-approval.yml', state: 'success', url: `https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/${firstRun + 3}`, sha: fixtureSha }],
+        ownerCloudUpdates: [{ ...ownerVersion, status: 'waiting' }] },
+      ownerCancelled: { ...snapshotFor(firstRun + 2, 'ready'),
+        activity: [{ kind: 'owner-cloud-update-approval.yml', state: 'success', url: `https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/${firstRun + 4}`, sha: fixtureSha }],
+        ownerCloudUpdates: [{ ...ownerVersion, status: 'cancelled' }] },
+    } });
     const mockSystem = await context.newPage();
     const actionGate = Promise.withResolvers();
     let mockState = 'old';
@@ -1144,7 +1179,9 @@ async function editorChecks() {
       await mockSystem.route(url => url.origin === origin && url.pathname === '/_cms/system-updates', route =>
         route.fulfill({ contentType: 'text/html', body: mockPages[mockState] }));
       await mockSystem.route(origin + '/_cms/system-updates/action', async route => {
-        assert.deepEqual(route.request().postDataJSON(), dispatches === 2 ? { action: 'prepare-maintenance', mode: 'all' } : { action: 'prepare' });
+        const expected = [{ action: 'prepare' }, { action: 'prepare' }, { action: 'prepare-maintenance', mode: 'all' },
+          { action: 'owner-approve-version', ...ownerVersion }, { action: 'owner-cancel-version', ...ownerVersion }][dispatches];
+        assert.deepEqual(route.request().postDataJSON(), expected);
         const runId = firstRun + dispatches++;
         if (runId === firstRun) await actionGate.promise;
         await route.fulfill({ status: 202, json: { message: 'Update review started.', runId, baseSha: fixtureSha } });
@@ -1193,12 +1230,37 @@ async function editorChecks() {
       await mockSystem.locator('[data-editor-feedback="success"]').getByText('Combined update tests passed.', { exact: false }).waitFor();
       assert.equal(dispatches, 3);
       assert.ok(await prepareAll.isEnabled());
+
+      const ownerUpdate = mockSystem.locator('[data-update-action="owner-approve-version"]');
+      mockSystem.once('dialog', async dialog => {
+        assert.match(dialog.message(), /Approve astro 7\.5\.3 → 7\.5\.5\?/);
+        await dialog.accept();
+      });
+      await ownerUpdate.click();
+      await mockSystem.locator('[data-editor-feedback="pending"]').getByText('Update review started. Results will refresh automatically.').waitFor();
+      assert.ok(await ownerUpdate.isDisabled());
+      mockState = 'ownerWaiting';
+      await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+      await mockSystem.locator('[data-editor-feedback="success"]').getByText('Permission recorded for this exact version.', { exact: false }).waitFor();
+      assert.equal(dispatches, 4);
+
+      const ownerCancel = mockSystem.locator('[data-update-action="owner-cancel-version"]');
+      mockSystem.once('dialog', async dialog => {
+        assert.match(dialog.message(), /Cancel the approval for astro 7\.5\.3 → 7\.5\.5\?/);
+        await dialog.accept();
+      });
+      await ownerCancel.click();
+      await mockSystem.locator('[data-editor-feedback="pending"]').getByText('Update review started. Results will refresh automatically.').waitFor();
+      mockState = 'ownerCancelled';
+      await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+      await mockSystem.locator('[data-editor-feedback="success"]').getByText('Cancellation recorded for this exact version.', { exact: false }).waitFor();
+      assert.equal(dispatches, 5);
     } finally {
       actionGate.resolve();
       await mockSystem.close();
     }
     await mobileSystem.close();
-    console.log('[QA] System Updates section navigation, compact technical disclosures, TypeScript 7 and TinaCMS v4 readiness, Update All controls, guarded approvals, disabled button contrast and mobile dashboard verified.');
+    console.log('[QA] System Updates technology list, advanced navigation, migration readiness, Update All, exact owner approval and cancellation, disabled button contrast and mobile dashboard verified.');
 
     // Tina's collection menu can remain mounted during transitions. Use the dedicated visible tool navigation.
     for (let cycle = 0; cycle < 2; cycle++) {
