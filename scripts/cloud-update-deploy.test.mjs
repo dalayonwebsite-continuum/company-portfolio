@@ -30,7 +30,7 @@ function fixture(options = {}) {
     if (options.siteDeployMissing && path.pathname.startsWith(`/api/v1/sites/${siteId}/deploys/`)) return new Response(null, { status: 404 });
     if (path.pathname.endsWith(`/deploys/${published}`)) return Response.json({ id: published, site_id: siteId,
       context: 'production', state: 'ready', locked: options.unlockAfterInitial ? siteReads === 1 : options.locked ?? true });
-    if (path.pathname.endsWith(`/deploys/${candidate}`)) return Response.json(deploy);
+    if (path.pathname.endsWith(`/deploys/${candidate}`)) return Response.json({ ...deploy, ...options.detail });
     if (path.pathname.endsWith('/deploys')) return Response.json(options.deploys ?? [deploy]);
     throw new Error('Unexpected provider endpoint');
   };
@@ -94,7 +94,24 @@ test('explicit future public launch mode still requires the locked release and p
 test('blocks missing or wrong exact Ready deployment and a moving branch', async () => {
   await assert.rejects(fixture({ deploy: { state: 'building' } }).verify(), /not passed/);
   await assert.rejects(fixture({ deploy: { commit_ref: 'd'.repeat(40) } }).verify(), /waiting/);
-  await assert.rejects(fixture({ deploy: { deploy_ssl_url: 'https://other.example/' } }).verify(), /unpublished/);
+  await assert.rejects(fixture({ deploy: { deploy_ssl_url: `https://${'e'.repeat(24)}--${project}.netlify.app` } }).verify(), /permalink/);
   await assert.rejects(fixture({ site: { name: 'other-project' } }).verify(), /project/);
   await assert.rejects(fixture({ changedBranch: true }).verify(), /branch changed/);
+});
+
+test('authenticated history corroborates omitted deployment detail fields and keeps the fixed immutable permalink', async () => {
+  const result = fixture({ detail: { site_id: undefined, commit_ref: null, branch: '', context: undefined, deploy_ssl_url: `https://${project}.netlify.app` } });
+  assert.equal((await result.verify()).origin, origin);
+  assert.ok(result.requests.some(({ url }) => url === origin + '/admin/index.html'));
+  assert.equal((await fixture({ detail: { deploy_ssl_url: origin + '/' } }).verify()).origin, origin);
+});
+
+test('contradictory detail metadata, changed ID, build error or different immutable permalink blocks the update', async () => {
+  for (const detail of [{ site_id: 'wrong' }, { branch: 'main' }, { commit_ref: 'd'.repeat(40) }, { context: 'production' }]) {
+    await assert.rejects(fixture({ detail }).verify(), /contradicts the authenticated project history/);
+  }
+  await assert.rejects(fixture({ detail: { id: 'd'.repeat(24) } }).verify(), /identity/);
+  await assert.rejects(fixture({ detail: { state: 'building' } }).verify(), /Ready status/);
+  await assert.rejects(fixture({ detail: { error_message: 'Build failed' } }).verify(), /build error/);
+  await assert.rejects(fixture({ detail: { deploy_ssl_url: `https://${'e'.repeat(24)}--${project}.netlify.app` } }).verify(), /permalink/);
 });
