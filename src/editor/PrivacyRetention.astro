@@ -271,6 +271,7 @@ const kinds = [
 </html>
 
 <script>
+  import { beginEditorAction, showEditorFeedback } from './action-feedback.client';
   import type { PrivacyCase } from '../lib/privacy-records';
   import { appNotificationSampleKinds, type AppNotificationSampleKind, type AppNotificationSamples } from '../lib/app-notification-sample-types';
   import { retentionSourceLabels, type RetentionCandidate, type RetentionInventory, type RetentionSourceId } from '../lib/privacy-retention';
@@ -712,14 +713,16 @@ const kinds = [
     try {
       const status = await request<AutomationResponse>('/automation');
       if (attempt === automationRequest) renderAutomation(status);
+      return true;
     } catch {
-      if (attempt !== automationRequest) return;
+      if (attempt !== automationRequest) return true;
       automationBadge('Status unavailable', 'attention');
       get('automation-last-check').textContent = 'Unavailable';
       get('automation-last-notification').textContent = 'Unavailable';
       get('automation-summary').hidden = true;
       get('automation-notification-status').hidden = true;
       message('automation-status', 'Automatic check status could not load. The manual review queue remains available.', true);
+      return false;
     }
   }
 
@@ -748,7 +751,7 @@ const kinds = [
 
   async function refreshSampleNotification() {
     const send = button('send-sample-notification');
-    if (!send || sampleBusy) return;
+    if (!send || sampleBusy) return true;
     const attempt = ++sampleRequest;
     sampleAvailable = false;
     send.disabled = true;
@@ -757,8 +760,11 @@ const kinds = [
     try {
       const status = await request<RetentionSampleStatus>('/automation/sample');
       if (attempt === sampleRequest) renderSampleNotification(status);
+      return true;
     } catch {
-      if (attempt === sampleRequest) message('sample-notification-status', 'Sample status is unavailable. Refresh data after confirming owner access.', true);
+      if (attempt !== sampleRequest) return true;
+      message('sample-notification-status', 'Sample status is unavailable. Refresh data after confirming owner access.', true);
+      return false;
     }
   }
 
@@ -768,6 +774,7 @@ const kinds = [
     sampleBusy = true;
     sampleAvailable = false;
     const send = button('send-sample-notification');
+    const feedback = beginEditorAction(send, 'Sending the fictional sample reminder…');
     send.disabled = true;
     send.textContent = 'Sending sample…';
     resetSampleConfirmation();
@@ -775,10 +782,14 @@ const kinds = [
     try {
       const result = await request<RetentionSampleStatus>('/automation/sample', {});
       renderSampleNotification(result);
+      if (result.state === 'sent') feedback.finish('success', 'Gmail accepted the sample reminder. Check the DALAYON mailbox.');
+      else if (result.state === 'failed') feedback.finish('failed', 'The sample reminder failed. Check the sender configuration.');
+      else feedback.finish('warning', 'The sample reminder delivery has not been confirmed. Check the DALAYON mailbox before another attempt.');
     } catch {
       // An interrupted request may still have been accepted by the Gmail sender.
       // Refresh the isolated status before another attempt; sending never retries from this page.
       message('sample-notification-status', 'Sample delivery could not be confirmed. Check the DALAYON mailbox and refresh data to check the recorded status.', true);
+      feedback.finish('warning', 'Sample reminder delivery is unconfirmed. Check the mailbox and refresh data before retrying.');
     } finally {
       sampleBusy = false;
       send.textContent = 'Send sample notification';
@@ -841,7 +852,7 @@ const kinds = [
 
   async function refreshAppSampleNotifications() {
     const send = button('send-app-sample-notifications');
-    if (!send || appSamplesBusy) return;
+    if (!send || appSamplesBusy) return true;
     const attempt = ++appSampleRequest;
     appSamples = undefined;
     send.disabled = true;
@@ -855,13 +866,16 @@ const kinds = [
     }
     try {
       const result = await request<AppNotificationSamples>('/automation/app-samples');
-      if (attempt !== appSampleRequest) return;
+      if (attempt !== appSampleRequest) return true;
       appSamples = result.samples;
       unconfirmedAppSamples.clear();
     } catch {
-      if (attempt !== appSampleRequest) return;
+      if (attempt !== appSampleRequest) return true;
+      renderAppSampleNotifications();
+      return false;
     }
     renderAppSampleNotifications();
+    return true;
   }
 
   async function sendAppSampleNotifications() {
@@ -870,6 +884,9 @@ const kinds = [
     ++appSampleRequest;
     appSamplesBusy = true;
     const send = button('send-app-sample-notifications');
+    const feedback = beginEditorAction(send, 'Sending the fictional app samples…');
+    let accepted = 0;
+    let failed = 0;
     send.disabled = true;
     send.textContent = 'Sending samples…';
     resetAppSampleConfirmation();
@@ -878,17 +895,25 @@ const kinds = [
       for (const kind of kinds) {
         // Each sample has its own claim. Skip any that became unavailable during the batch.
         if (!appSamples || !availableAppSampleKinds().includes(kind)) continue;
+        feedback.update(`Sending the ${kind} sample email…`);
         appSamples[kind] = { ...appSamples[kind], available: false, state: 'sending' };
         renderAppSampleNotifications();
         try {
           const result = await request<AppNotificationSamples>('/automation/app-samples', { kind });
           appSamples = result.samples;
+          if (result.samples[kind].state === 'sent') accepted++;
+          else if (result.samples[kind].state === 'failed') failed++;
         } catch {
           // A lost response may have accepted the send. Never retry it automatically.
           unconfirmedAppSamples.add(kind);
         }
         renderAppSampleNotifications();
       }
+      if (accepted === kinds.length) feedback.finish('success', `Gmail accepted ${accepted} sample email${accepted === 1 ? '' : 's'}.`);
+      else if (failed === kinds.length) feedback.finish('failed', 'The sample emails failed. Check the sender configuration.');
+      else feedback.finish('warning', `${accepted} of ${kinds.length} sample emails were confirmed accepted. Check the individual statuses and the DALAYON mailbox.`);
+    } catch {
+      feedback.finish('warning', 'Sample delivery is unconfirmed. Check the DALAYON mailbox and refresh data before retrying.');
     } finally {
       appSamplesBusy = false;
       send.textContent = 'Send app sample emails';
@@ -1005,57 +1030,72 @@ const kinds = [
     if (scroll) editForm.scrollIntoView({ block: 'nearest' });
   }
 
-  async function refresh() {
+  async function refresh(manual = false) {
     if (busy || !safeToNavigate()) return;
+    const feedback = manual ? beginEditorAction(button('privacy-refresh'), 'Checking retention sources, privacy cases and notification status…') : undefined;
     resetCompletion();
     if (dirty && !createForm.hidden) createForm.hidden = true;
     dirty = false;
     setBusy(true);
-    void refreshAutomation();
-    void refreshSampleNotification();
-    void refreshAppSampleNotifications();
-    message('inventory-status', 'Checking retention sources…');
-    message('register-status', 'Loading requests…');
-    const [inventoryResult, registerResult] = await Promise.allSettled([
-      request<RetentionInventory>('/inventory'),
-      request<RecordResponse>('/records'),
-    ]);
-    if (inventoryResult.status === 'fulfilled') {
-      inventory = inventoryResult.value;
-      inventoryReady = true;
-      const partial = inventory.sources.some(source => source.status !== 'available');
-      const scanTime = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(inventory.generatedAt));
-      message('inventory-status', 'Checked ' + scanTime + (partial ? ' · Some sources are incomplete or unavailable.' : ' · Review signals loaded.'));
-    } else {
-      inventoryReady = false;
-      message('inventory-status', 'Inventory unavailable. ' + (inventoryResult.reason instanceof Error ? inventoryResult.reason.message : 'Refresh and try again.'), true);
-    }
-    if (registerResult.status === 'fulfilled') {
-      const result = registerResult.value;
-      records = result.records;
-      recordMode = result.mode;
-      recordReady = true;
-      registerNotice = result.notice;
-      const notice = get('register-notice');
-      notice.textContent = result.notice ?? '';
-      notice.hidden = !result.notice;
-      message('register-status', records.length + ' case' + (records.length === 1 ? '' : 's') + ' · ' + records.filter(record => record.status === 'completed').length + ' completed');
-      if (selectedId && records.some(record => record.id === selectedId)) openRecord(selectedId, true, false);
-      else if (selectedId) {
-        selectedId = undefined;
-        editForm.hidden = true;
+    try {
+      const statusChecks = Promise.allSettled([refreshAutomation(), refreshSampleNotification(), refreshAppSampleNotifications()]);
+      message('inventory-status', 'Checking retention sources…');
+      message('register-status', 'Loading requests…');
+      const [inventoryResult, registerResult] = await Promise.allSettled([
+        request<RetentionInventory>('/inventory'),
+        request<RecordResponse>('/records'),
+      ]);
+      if (inventoryResult.status === 'fulfilled') {
+        inventory = inventoryResult.value;
+        inventoryReady = true;
+        const partial = inventory.sources.some(source => source.status !== 'available');
+        const scanTime = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(inventory.generatedAt));
+        message('inventory-status', 'Checked ' + scanTime + (partial ? ' · Some sources are incomplete or unavailable.' : ' · Review signals loaded.'));
+      } else {
+        inventoryReady = false;
+        message('inventory-status', 'Inventory unavailable. ' + (inventoryResult.reason instanceof Error ? inventoryResult.reason.message : 'Refresh and try again.'), true);
       }
-    } else {
+      if (registerResult.status === 'fulfilled') {
+        const result = registerResult.value;
+        records = result.records;
+        recordMode = result.mode;
+        recordReady = true;
+        registerNotice = result.notice;
+        const notice = get('register-notice');
+        notice.textContent = result.notice ?? '';
+        notice.hidden = !result.notice;
+        message('register-status', records.length + ' case' + (records.length === 1 ? '' : 's') + ' · ' + records.filter(record => record.status === 'completed').length + ' completed');
+        if (selectedId && records.some(record => record.id === selectedId)) openRecord(selectedId, true, false);
+        else if (selectedId) {
+          selectedId = undefined;
+          editForm.hidden = true;
+        }
+      } else {
+        recordReady = false;
+        registerNotice = undefined;
+        get('register-notice').textContent = '';
+        get('register-notice').hidden = true;
+        renderCaseAttention();
+        message('register-status', 'Register unavailable. ' + (registerResult.reason instanceof Error ? registerResult.reason.message : 'Refresh and try again.'), true);
+      }
+      modeLabel();
+      metrics();
+      if (feedback) {
+        const checks = await statusChecks;
+        if (!inventoryReady && !recordReady) feedback.finish('failed', 'The retention sources and case register could not be refreshed.');
+        else if (!inventoryReady || !recordReady || inventory?.sources.some(source => source.status !== 'available') || registerNotice || checks.some(check => check.status === 'rejected' || !check.value)) {
+          feedback.finish('warning', 'Privacy data refreshed with incomplete information. Review the flagged sources and status messages.');
+        } else feedback.finish('success', 'Privacy sources, cases and notification status refreshed.');
+      }
+    } catch {
+      inventoryReady = false;
       recordReady = false;
-      registerNotice = undefined;
-      get('register-notice').textContent = '';
-      get('register-notice').hidden = true;
-      renderCaseAttention();
-      message('register-status', 'Register unavailable. ' + (registerResult.reason instanceof Error ? registerResult.reason.message : 'Refresh and try again.'), true);
+      message('inventory-status', 'The refresh could not be completed. Try again.', true);
+      message('register-status', 'The register could not be verified. Refresh before making changes.', true);
+      feedback?.finish('failed', 'The privacy refresh could not be completed. Check the page status and try again.');
+    } finally {
+      setBusy(false);
     }
-    modeLabel();
-    metrics();
-    setBusy(false);
   }
 
   function replaceRecord(record: PrivacyCase) {
@@ -1073,15 +1113,18 @@ const kinds = [
     if (reference !== undefined) {
       if ((recordMode === 'qa' || recordMode === 'fixture') && !/^QA-[a-z\d._-]{1,96}$/i.test(reference)) {
         message('create-status', 'Use a fictional QA- reference with letters, numbers, dots, underscores or hyphens.', true);
+        showEditorFeedback('warning', 'Use a fictional QA- reference in the test workspace.');
         return;
       }
       if (records.some(record => record.reference === reference && record.kind === kind && record.status === 'open')) {
         message('create-status', 'An open retention review already exists for this reference. Open the existing case from the register.', true);
+        showEditorFeedback('warning', 'A retention review is already open. Open the existing case from the register.');
         return;
       }
     }
     const id = createAttemptId ??= crypto.randomUUID();
     const payload = { action: 'create', id, kind, ...(reference === undefined ? {} : { reference }), receivedOn: input('case-received').value, reviewOn: input('case-review-date').value };
+    const feedback = beginEditorAction(button('create-privacy-case'), 'Creating privacy case…');
     setBusy(true);
     message('create-status', 'Creating case…');
     try {
@@ -1089,8 +1132,10 @@ const kinds = [
       replaceRecord(record);
       createAttemptId = undefined;
       message('edit-status', 'Case created.');
+      feedback.finish('success', 'Privacy case created successfully.');
     } catch (error) {
       message('create-status', error instanceof Error ? error.message : 'Unable to create the case.', true);
+      feedback.finish('failed', 'Case creation was not confirmed. Check the case status before retrying.');
     } finally {
       setBusy(false);
     }
@@ -1117,6 +1162,7 @@ const kinds = [
       tasks,
       status: complete ? 'completed' : 'open',
     };
+    const feedback = beginEditorAction(button(complete ? 'complete-privacy-case' : 'save-privacy-case'), complete ? 'Completing privacy case…' : 'Saving privacy case changes…');
     resetCompletion();
     setBusy(true);
     message('edit-status', complete ? 'Completing case…' : 'Saving changes…');
@@ -1124,8 +1170,10 @@ const kinds = [
       const { record: saved } = await request<MutationResponse>('/records', payload);
       replaceRecord(saved);
       message('edit-status', complete ? 'Case completed and recorded.' : 'Changes saved.');
+      feedback.finish('success', complete ? 'Privacy case marked complete.' : 'Privacy case changes saved.');
     } catch (error) {
       message('edit-status', error instanceof Error ? error.message : 'Unable to save the case.', true);
+      feedback.finish('failed', complete ? 'Case completion was not confirmed. Review the case status.' : 'Changes could not be confirmed saved. Check the case status.');
     } finally {
       setBusy(false);
     }
@@ -1136,7 +1184,7 @@ const kinds = [
       if (busy || sampleBusy || appSamplesBusy || !safeToNavigate()) event.preventDefault();
     });
     button('new-privacy-request').addEventListener('click', () => openCreate());
-    button('privacy-refresh').addEventListener('click', () => void refresh());
+    button('privacy-refresh').addEventListener('click', () => void refresh(true));
     button('attention-candidates').addEventListener('click', () => {
       const first = get('retention-sources').querySelector<HTMLElement>('[data-review-attention="true"]');
       jumpTo(first?.closest<HTMLElement>('.source-card') ?? get('retention-inventory'));

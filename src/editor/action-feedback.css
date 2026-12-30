@@ -1,0 +1,95 @@
+[data-editor-feedback-container] {
+  position: fixed;
+  bottom: 76px;
+  right: 16px;
+  z-index: 10000;
+  width: min(410px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: calc(100dvh - 92px);
+  overflow-y: auto;
+  pointer-events: none;
+}
+
+[data-editor-feedback] {
+  --feedback-accent: #254c86;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 14px 12px;
+  border: 1px solid #cdd8e7;
+  border-left: 4px solid var(--feedback-accent);
+  border-radius: 10px;
+  background: #fff;
+  color: #16243b;
+  box-shadow: 0 4px 20px #172b4d24;
+  font: 14px/1.45 system-ui, sans-serif;
+  pointer-events: auto;
+  overflow-wrap: anywhere;
+}
+
+[data-editor-feedback='success'] { --feedback-accent: #18734d; }
+[data-editor-feedback='warning'] { --feedback-accent: #985b08; }
+[data-editor-feedback='failed'] { --feedback-accent: #b42318; }
+
+.editor-feedback-icon {
+  display: inline-flex;
+  flex: 0 0 21px;
+  height: 21px;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--feedback-accent);
+  color: var(--feedback-accent);
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.editor-feedback-content { flex: 1; min-width: 0; }
+.editor-feedback-content strong { display: block; color: var(--feedback-accent); margin-bottom: 3px; }
+
+.editor-feedback-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+  font-size: 23px;
+  line-height: 1;
+}
+
+.editor-feedback-close:hover { background: #eaf0f8; }
+.editor-feedback-close:focus-visible { outline: 2px solid #254c86; outline-offset: 2px; }
+
+[data-editor-feedback='pending'] .editor-feedback-icon,
+[data-editor-action-busy='true']::before {
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: editor-feedback-spin .8s linear infinite;
+}
+
+[data-editor-action-busy='true']::before {
+  content: '';
+  display: inline-block;
+  flex: 0 0 auto;
+  width: .9em;
+  height: .9em;
+  margin-inline-end: .45em;
+  vertical-align: -.1em;
+}
+
+@keyframes editor-feedback-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-editor-feedback='pending'] .editor-feedback-icon,
+  [data-editor-action-busy='true']::before { animation: none; }
+}

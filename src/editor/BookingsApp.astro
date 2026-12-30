@@ -142,7 +142,8 @@ function bookingTime(start: string, end: string) {
     <title>Bookings | DALAYON Apps</title>
   </head>
   <body>
-    <main>
+    <main data-booking-success={success} data-booking-notice={notice}
+      data-times-notice={availability?.notice} data-times-count={availability?.slots?.length}>
       <header class="app-header">
         <h1>Bookings</h1>
         <a class="button" href={dashboardUrl} target="_blank" rel="noopener noreferrer">Open Cal.com</a>
@@ -152,10 +153,10 @@ function bookingTime(start: string, end: string) {
         <div class="toolbar">
           <nav class="tabs" aria-label="Booking status">
             {(Object.keys(views) as BookingView[]).map((tab) => (
-              <a href={bookingsHref(tab)} aria-current={view === tab ? 'page' : undefined}>{views[tab].label}</a>
+              <a data-app-load href={bookingsHref(tab)} aria-current={view === tab ? 'page' : undefined}>{views[tab].label}</a>
             ))}
           </nav>
-          {authorized && !selection && <a class="button" href={bookingsHref(view, cursor)}>Refresh</a>}
+          {authorized && !selection && <a class="button" data-app-load="refresh" href={bookingsHref(view, cursor)}>Refresh</a>}
         </div>
       )}
 
@@ -170,7 +171,7 @@ function bookingTime(start: string, end: string) {
             {bookingTime(booking.start, booking.end)} (PH)
           </p>
           {selection.action === 'reschedule' && (
-            <form class="booking-action__form" method="get" action={bookingsEditorRoute}>
+            <form class="booking-action__form" data-app-action="times" method="get" action={bookingsEditorRoute}>
               <input type="hidden" name="view" value={view} />
               <input type="hidden" name="action" value={selection.action} />
               <input type="hidden" name="booking" value={selection.uid} />
@@ -184,7 +185,7 @@ function bookingTime(start: string, end: string) {
               {availability?.slots?.length === 0 && <p>No other times are available on this date.</p>}
             </form>
           )}
-          <form class="booking-action__form" method="post" action={bookingsHref(view, cursor, selection, selection.action === 'reschedule' ? date : undefined)}>
+          <form class="booking-action__form" data-app-action="booking" method="post" action={bookingsHref(view, cursor, selection, selection.action === 'reschedule' ? date : undefined)}>
             {selection.action === 'approve' && <p>Cal.com will confirm the booking and send the calendar invitation.</p>}
             {selection.action === 'invite' && (
               <>
@@ -214,7 +215,7 @@ function bookingTime(start: string, end: string) {
               </>
             )}
             <div class="booking-action__buttons">
-              <a class="button" href={bookingsHref(view, cursor)}>{selection.action === 'cancel' ? 'Keep booking' : 'Back to bookings'}</a>
+              <a class="button" data-app-load href={bookingsHref(view, cursor)}>{selection.action === 'cancel' ? 'Keep booking' : 'Back to bookings'}</a>
               <button class:list={['button', (selection.action === 'cancel' || selection.action === 'decline') ? 'button--danger' : 'button--primary']}
                 type="submit" disabled={selection.action === 'reschedule' && !availability?.slots?.length}>
                 {actions[selection.action].confirm}
@@ -223,7 +224,7 @@ function bookingTime(start: string, end: string) {
           </form>
         </section>
       )}
-      {authorized && selection && !booking && <a class="button back-link" href={bookingsHref(view, cursor)}>Back to bookings</a>}
+      {authorized && selection && !booking && <a class="button back-link" data-app-load href={bookingsHref(view, cursor)}>Back to bookings</a>}
       {result?.bookings && (
         <>
           {result.bookings.length ? (
@@ -246,7 +247,7 @@ function bookingTime(start: string, end: string) {
                       </td>
                       <td>{bookingTime(start, end)}</td>
                       {view !== 'cancelled' && <td><div class="row-actions">
-                        {rowActions[view].map((action) => <a href={bookingsHref(view, cursor, { action, uid })}>{actions[action].label}</a>)}
+                        {rowActions[view].map((action) => <a data-app-load href={bookingsHref(view, cursor, { action, uid })}>{actions[action].label}</a>)}
                       </div></td>}
                     </tr>
                   ))}
@@ -257,8 +258,8 @@ function bookingTime(start: string, end: string) {
 
           {(cursor || result.nextCursor) && (
             <nav class="pagination" aria-label="Booking pages">
-              {cursor && <a class="button" href={bookingsHref(view)}>First page</a>}
-              {result.nextCursor && <a class="button" href={bookingsHref(view, result.nextCursor)}>Next page</a>}
+              {cursor && <a class="button" data-app-load href={bookingsHref(view)}>First page</a>}
+              {result.nextCursor && <a class="button" data-app-load href={bookingsHref(view, result.nextCursor)}>Next page</a>}
             </nav>
           )}
         </>
@@ -266,6 +267,27 @@ function bookingTime(start: string, end: string) {
     </main>
   </body>
 </html>
+
+<script>
+  import { installAppNavigationFeedback } from './app-navigation-feedback.client';
+
+  const page = document.querySelector('main');
+  installAppNavigationFeedback((kind) => {
+    const { bookingSuccess, bookingNotice, timesNotice, timesCount } = page?.dataset ?? {};
+    if (kind === 'booking' && bookingSuccess) {
+      return { tone: bookingNotice ? 'warning' : 'success', message: bookingNotice ? `${bookingSuccess} ${bookingNotice}` : bookingSuccess };
+    }
+    if (bookingNotice) return { tone: 'warning', message: bookingNotice };
+    if (kind === 'booking') return { tone: 'warning', message: 'Could not confirm the booking change. Check the current status in Cal.com.' };
+    if (kind === 'refresh') return { tone: 'success', message: 'Bookings refreshed.' };
+    if (kind === 'times') {
+      if (timesNotice) return { tone: 'failed', message: timesNotice };
+      if (timesCount === '0') return { tone: 'warning', message: 'No other times are available on this date.' };
+      if (timesCount !== undefined) return { tone: 'success', message: 'Available times loaded.' };
+      return { tone: 'warning', message: 'Could not confirm available times.' };
+    }
+  });
+</script>
 
 <style>
   :global(html) { background: #f8f9fc; color: #16243b; color-scheme: light; font: 14px/1.55 system-ui, sans-serif; }

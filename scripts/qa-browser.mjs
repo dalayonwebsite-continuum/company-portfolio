@@ -737,7 +737,31 @@ async function editorChecks() {
       await preview.getByRole('heading', { name: label, exact: true }).first().waitFor({ state: 'visible' });
       await preview.close();
     }
-    await frame.getByRole('link', { name: 'Refresh status' }).click();
+    const policyRefresh = frame.getByRole('link', { name: 'Refresh status' });
+    const policyStatusRoute = '**/_cms/policies';
+    let releasePolicyStatus;
+    const delayedPolicyStatus = new Promise(resolve => { releasePolicyStatus = resolve; });
+    await page.route(policyStatusRoute, async intercepted => {
+      await delayedPolicyStatus;
+      await intercepted.fulfill({ status: 503, body: 'Synthetic policy status failure.' });
+    });
+    try {
+      await policyRefresh.click();
+      await frame.locator('[data-editor-feedback="pending"]').getByText('Refreshing saved policy and legal details…', { exact: true }).waitFor();
+      assert.equal(await policyRefresh.getAttribute('aria-busy'), 'true');
+    } finally {
+      releasePolicyStatus();
+    }
+    const policyRefreshFailure = frame.locator('[data-editor-feedback="failed"]').filter({ hasText: 'Policy status refresh failed.' });
+    await policyRefreshFailure.waitFor();
+    assert.equal(await policyRefresh.getAttribute('aria-busy'), null);
+    assert.equal(await policyEntries.count(), 2, 'A failed refresh must keep the previously displayed policy status.');
+    await policyRefreshFailure.getByRole('button', { name: 'Dismiss notification' }).click();
+    await page.unroute(policyStatusRoute);
+    await policyRefresh.click();
+    const policyRefreshSuccess = frame.locator('[data-editor-feedback="success"]').filter({ hasText: 'Saved policy and legal details refreshed.' });
+    await policyRefreshSuccess.waitFor();
+    await policyRefreshSuccess.getByRole('button', { name: 'Dismiss notification' }).click();
     await waitForPolicies();
     await frame.getByRole('link', { name: 'Edit Privacy Policy' }).click();
     await page.waitForFunction(() => location.hash.split('?')[0] === '#/~/_cms/pages/privacy-policy');
@@ -1057,6 +1081,105 @@ async function editorChecks() {
       assert.notDeepEqual([disabled.color, disabled.backgroundColor, disabled.borderColor], [enabled.color, enabled.backgroundColor, enabled.borderColor],
         'Disabled dashboard controls must look distinct from enabled controls.');
     }
+    const checkUpdates = mobileSystem.getByRole('link', { name: 'Check for updates', exact: true });
+    const checkUrl = new URL(await checkUpdates.getAttribute('href'), origin).href;
+    const renderedSnapshot = await mobileSystem.content();
+    await mobileSystem.route(checkUrl, intercepted => intercepted.fulfill({ contentType: 'text/html', body: renderedSnapshot }));
+    const pendingCheck = await checkUpdates.evaluate(element => {
+      element.click();
+      const pending = document.querySelector('[data-editor-feedback="pending"]');
+      const bounds = pending?.getBoundingClientRect();
+      return { text: pending?.textContent, busy: element.getAttribute('aria-busy'),
+        fits: bounds && bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight };
+    });
+    assert.match(pendingCheck.text, /Checking for updates/);
+    assert.equal(pendingCheck.busy, 'true');
+    assert.ok(pendingCheck.fits, 'System Updates notification must fit the mobile viewport.');
+    await mobileSystem.waitForURL(checkUrl);
+    await mobileSystem.locator('[data-editor-feedback="info"], [data-editor-feedback="warning"]').first().waitFor({ state: 'visible' });
+    assert.equal(await checkUpdates.getAttribute('aria-busy'), null);
+    await mobileSystem.unroute(checkUrl);
+
+    // Exercise the real direct-action script with an isolated, mocked owner
+    // button. The local endpoint itself continues to reject real dispatches.
+    const fixtureSha = 'a'.repeat(40);
+    const firstRun = 900001;
+    const snapshotFor = (runId, state) => {
+      const url = `https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/${runId}`;
+      return { checkedAt: new Date().toISOString(), githubState: 'available', currentMain: fixtureSha,
+        activity: [{ kind: 'update-all.yml', state: 'success', url, sha: fixtureSha }],
+        batch: { state, preparationUrl: url, report: { runId, mainSha: fixtureSha } } };
+    };
+    const mockPages = await mobileSystem.evaluate(snapshots => Object.fromEntries(Object.entries(snapshots).map(([name, snapshot]) => {
+      const documentCopy = document.documentElement.cloneNode(true);
+      const main = documentCopy.querySelector('main');
+      main.dataset.updateFeedbackSnapshot = JSON.stringify(snapshot);
+      main.removeAttribute('data-auto-refresh');
+      documentCopy.querySelector('[data-editor-feedback-container]')?.remove();
+      const inline = documentCopy.querySelector('[data-update-feedback]');
+      inline.hidden = true;
+      inline.textContent = '';
+      const original = [...documentCopy.querySelectorAll('section[data-batch-update-state] :is(button,a)')].find(control => control.textContent.trim() === 'Update All');
+      if (!original) throw new Error('Rendered Update All control unavailable');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = original.className;
+      for (const attribute of original.attributes) if (attribute.name.startsWith('data-astro-cid-')) button.setAttribute(attribute.name, attribute.value);
+      button.dataset.updateAction = 'prepare';
+      button.dataset.updateProgress = 'prepare';
+      button.textContent = 'Update All';
+      original.replaceWith(button);
+      return [name, '<!doctype html>' + documentCopy.outerHTML];
+    })), { old: snapshotFor(firstRun - 1, 'ready'), ready: snapshotFor(firstRun, 'ready'), empty: snapshotFor(firstRun + 1, 'no-updates') });
+    const mockSystem = await context.newPage();
+    const actionGate = Promise.withResolvers();
+    let mockState = 'old';
+    let dispatches = 0;
+    try {
+      await mockSystem.route(url => url.origin === origin && url.pathname === '/_cms/system-updates', route =>
+        route.fulfill({ contentType: 'text/html', body: mockPages[mockState] }));
+      await mockSystem.route(origin + '/_cms/system-updates/action', async route => {
+        assert.deepEqual(route.request().postDataJSON(), { action: 'prepare' });
+        const runId = firstRun + dispatches++;
+        if (runId === firstRun) await actionGate.promise;
+        await route.fulfill({ status: 202, json: { message: 'Update review started.', runId, baseSha: fixtureSha } });
+      });
+      await visit(mockSystem, '/_cms/system-updates');
+      const button = mockSystem.locator('[data-update-action="prepare"]');
+      await button.click();
+      await mockSystem.locator('[data-editor-feedback="pending"]').getByText('Starting combined update checks…').waitFor();
+      assert.equal(await button.getAttribute('aria-busy'), 'true');
+      assert.ok(await button.isDisabled());
+      await button.evaluate(element => element.click());
+      actionGate.resolve();
+      await mockSystem.locator('[data-editor-feedback="pending"]').getByText('Update review started. Results will refresh automatically.').waitFor();
+      assert.equal(dispatches, 1);
+      assert.equal(await mockSystem.locator('[data-editor-feedback="success"]').count(), 0, 'HTTP 202 must not report success.');
+
+      // The stale successful preparation belongs to a previous run. A reload
+      // must retain the pending indicator and the duplicate-dispatch guard.
+      await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+      await mockSystem.locator('[data-editor-feedback="pending"]').waitFor();
+      assert.equal(await button.getAttribute('aria-busy'), 'true');
+      assert.ok(await button.isDisabled());
+      assert.equal(await mockSystem.locator('[data-editor-feedback="success"]').count(), 0);
+      mockState = 'ready';
+      await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+      await mockSystem.locator('[data-editor-feedback="success"]').getByText('Combined update tests passed.', { exact: false }).waitFor();
+      assert.equal(await button.getAttribute('aria-busy'), null);
+      assert.ok(await button.isEnabled());
+
+      await button.click();
+      await mockSystem.locator('[data-editor-feedback="pending"]').getByText('Update review started. Results will refresh automatically.').waitFor();
+      mockState = 'empty';
+      await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+      await mockSystem.locator('[data-editor-feedback="info"]').getByText('No compatible updates are available for this batch.', { exact: false }).waitFor();
+      assert.equal(dispatches, 2);
+      assert.ok(await button.isEnabled());
+    } finally {
+      actionGate.resolve();
+      await mockSystem.close();
+    }
     await mobileSystem.close();
     console.log('[QA] System Updates section navigation, compact technical disclosures, TypeScript 7 and TinaCMS v4 readiness, Update All controls, guarded approvals, disabled button contrast and mobile dashboard verified.');
 
@@ -1082,6 +1205,86 @@ async function editorChecks() {
           const primaryLink = main.locator('a.button').first();
           await assertControlContrast(primaryLink, `${heading} main action`);
           if (path === 'netlify-forms') await assertControlContrast(primaryLink, 'Netlify Forms main action', { boundary: true });
+          if (path === 'website-activity') {
+            // The local editor has no authenticated inbox. Exercise the real client
+            // handlers using DOM-only controls and intercepted, synthetic responses.
+            const inboxUrl = await main.evaluate(() => location.origin + location.pathname + location.search);
+            const refreshGate = Promise.withResolvers();
+            await page.route(inboxUrl, async intercepted => {
+              await refreshGate.promise;
+              await intercepted.fulfill({ contentType: 'text/html', body: '<main data-gmail-view data-live="true" data-total-unread="0"></main>' });
+            });
+            await main.evaluate(element => {
+              const fixture = document.createElement('div');
+              fixture.innerHTML = '<button type="button" data-refresh-gmail>Fixture refresh</button>' +
+                '<details data-inquiry-menu="qa-inquiry" open><summary>Fixture actions</summary><button type="button" data-inquiry-action="archive">Fixture archive</button></details>' +
+                '<form data-contact-reply="qa-inquiry"><textarea></textarea><button type="submit">Fixture reply</button></form><p data-reply-status></p>';
+              element.append(fixture);
+            });
+            const refresh = app.getByRole('button', { name: 'Fixture refresh' });
+            try {
+              await refresh.click();
+              await app.locator('[data-editor-feedback="pending"]').getByText('Refreshing inquiries…').waitFor({ state: 'visible' });
+              assert.equal(await refresh.getAttribute('aria-busy'), 'true');
+            } finally { refreshGate.resolve(); }
+            const refreshed = app.locator('[data-editor-feedback="success"]').getByText('Inquiries refreshed.');
+            await refreshed.waitFor({ state: 'visible' });
+            await app.locator('[data-editor-feedback="success"]').getByRole('button', { name: 'Dismiss notification' }).click();
+            for (const [suffix, button, pending, outcome, message, response] of [
+              ['/actions', 'Fixture archive', 'Updating inquiry…', 'success', 'Synthetic archive complete.', { status: 200, json: { message: 'Synthetic archive complete.' } }],
+              ['/reply', 'Fixture reply', 'Sending reply…', 'warning', 'Synthetic delivery unconfirmed.', { status: 409, json: { state: 'unknown', message: 'Synthetic delivery unconfirmed.' } }],
+            ]) {
+              const endpoint = new URL(new URL(inboxUrl).pathname + suffix, origin).href;
+              const gate = Promise.withResolvers();
+              await page.route(endpoint, async intercepted => { await gate.promise; await intercepted.fulfill(response); });
+              try {
+                if (suffix === '/actions') await app.getByText('Fixture actions', { exact: true }).click();
+                else await app.locator('[data-contact-reply] textarea').fill('Fictional QA reply');
+                await app.getByRole('button', { name: button }).click();
+                await app.locator('[data-editor-feedback="pending"]').getByText(pending).waitFor({ state: 'visible' });
+              } finally { gate.resolve(); }
+              const popup = app.locator(`[data-editor-feedback="${outcome}"]`).filter({ hasText: message });
+              await popup.waitFor({ state: 'visible' });
+              await popup.getByRole('button', { name: 'Dismiss notification' }).click();
+              await page.unroute(endpoint);
+            }
+            await page.unroute(inboxUrl);
+          }
+          if (path === 'klaviyo') {
+            const check = app.getByRole('button', { name: 'Check list access' });
+            const endpoint = new URL(await check.getAttribute('data-check-connection'), origin).href;
+            for (const [state, tone, message] of [
+              ['verified', 'success', 'Synthetic newsletter list'],
+              ['missing', 'warning', 'Synthetic setup is missing.'],
+              ['failed', 'failed', 'Synthetic list access failed.'],
+            ]) {
+              const gate = Promise.withResolvers();
+              await page.route(endpoint, async intercepted => { await gate.promise; await intercepted.fulfill({ json: { state, message } }); });
+              try {
+                await check.click();
+                await app.locator('[data-editor-feedback="pending"]').getByText('Checking Klaviyo list access…').waitFor({ state: 'visible' });
+                assert.equal(await check.getAttribute('aria-busy'), 'true');
+                assert.equal(await check.isDisabled(), true);
+              } finally { gate.resolve(); }
+              const popup = app.locator(`[data-editor-feedback="${tone}"]`).filter({ hasText: message });
+              await popup.waitFor({ state: 'visible' });
+              assert.equal(await check.getAttribute('aria-busy'), null);
+              assert.equal(await check.isDisabled(), false);
+              await popup.getByRole('button', { name: 'Dismiss notification' }).click();
+              await page.unroute(endpoint);
+            }
+            // The native newsletter view replaces this iframe's document. During
+            // the request show loading, then display the actual local access notice.
+            const subscribersLink = app.getByRole('link', { name: 'Newsletter Subscribers' });
+            const pendingNavigation = await subscribersLink.evaluate(element => {
+              element.click();
+              return { text: document.querySelector('[data-editor-feedback="pending"]')?.textContent,
+                busy: element.getAttribute('aria-busy') };
+            });
+            assert.match(pendingNavigation.text, /Loading records/);
+            assert.equal(pendingNavigation.busy, 'true');
+            await app.locator('[data-editor-feedback="warning"]').getByText('Live subscribers are available in the hosted TinaCMS editor.').waitFor({ state: 'visible' });
+          }
         }
         console.log(`[QA] TinaCMS Apps → ${heading} opened (cycle ${cycle + 1}).`);
       }
@@ -1220,15 +1423,36 @@ async function privacyChecks() {
     assert.ok(await page.locator('[data-case-attention]').count() > 0, 'Open register case must be highlighted.');
     await page.locator('#privacy-record-filter').selectOption('all');
     const inventoryRoute = '**/_cms/privacy-retention/inventory?qa=1';
-    await page.route(inventoryRoute, intercepted => intercepted.fulfill({ status: 503, json: { message: 'Synthetic inventory failure.' } }));
-    await page.locator('#privacy-refresh').click();
+    let releaseInventory;
+    const pendingInventory = new Promise(resolve => { releaseInventory = resolve; });
+    await page.route(inventoryRoute, async intercepted => {
+      await pendingInventory;
+      await intercepted.fulfill({ status: 503, json: { message: 'Synthetic inventory failure.' } });
+    });
+    try {
+      await page.locator('#privacy-refresh').click();
+      await page.locator('[data-editor-feedback="pending"]').getByText('Checking retention sources, privacy cases and notification status…', { exact: true }).waitFor();
+      assert.equal(await page.locator('#privacy-refresh').getAttribute('aria-busy'), 'true');
+      assert.equal(await page.locator('#privacy-refresh').isDisabled(), true);
+    } finally {
+      releaseInventory();
+    }
     await page.getByText(/Inventory unavailable/).waitFor();
+    const refreshWarning = page.locator('[data-editor-feedback="warning"]').filter({ hasText: 'Privacy data refreshed with incomplete information.' });
+    await refreshWarning.waitFor();
+    assert.equal(await page.locator('#privacy-refresh').getAttribute('aria-busy'), null);
+    const dismissRefreshWarning = async () => {
+      await refreshWarning.getByRole('button', { name: 'Dismiss notification' }).click();
+      await refreshWarning.waitFor({ state: 'hidden' });
+    };
+    await dismissRefreshWarning();
     await page.waitForFunction(() => document.querySelector('#review-attention-coverage')?.textContent === 'Incomplete scan');
     assert.equal(await page.locator('#review-attention-count').innerText(), await page.locator('#metric-open').innerText(),
       'An unavailable inventory must preserve the known open-case count and identify incomplete coverage.');
     await page.unroute(inventoryRoute);
     await page.locator('#privacy-refresh').click();
     await page.waitForFunction(expected => document.querySelector('#review-attention-count')?.textContent === String(expected), attention.count);
+    await dismissRefreshWarning();
     const automationPanel = page.locator('section[aria-labelledby="automation-title"]');
     await automationPanel.getByRole('heading', { name: 'Automatic retention checks' }).waitFor();
     await automationPanel.getByText('Isolated test mode', { exact: true }).waitFor();
@@ -1282,10 +1506,12 @@ async function privacyChecks() {
     assert.equal(await page.locator('#automation-due-cases').innerText(), '3');
     assert.equal(await automationPanel.getByText('Unavailable', { exact: true }).count(), 1);
     assert.equal(await page.locator('#automation-register-notice').isVisible(), true);
+    await dismissRefreshWarning();
     await page.unroute(automationRoute);
     await page.route(automationRoute, intercepted => intercepted.fulfill({ status: 503, json: { message: 'Synthetic status failure.' } }));
     await page.locator('#privacy-refresh').click();
     await automationPanel.getByText('Status unavailable', { exact: true }).waitFor();
+    await dismissRefreshWarning();
     await page.waitForFunction(() => {
       const control = document.querySelector('#new-privacy-request');
       return control instanceof HTMLButtonElement && !control.disabled;
@@ -1293,6 +1519,7 @@ async function privacyChecks() {
     await page.unroute(automationRoute);
     await page.locator('#privacy-refresh').click();
     await automationPanel.getByText('Isolated test mode', { exact: true }).waitFor();
+    await dismissRefreshWarning();
     assert.equal(sampleRequests, 0, 'Local browser must never request sample delivery status or make a send.');
     const endpoint = origin + route + '/records?qa=1';
     const post = async (data, status = 200, requestOrigin = origin) => {
@@ -1320,9 +1547,11 @@ async function privacyChecks() {
     await assertControlContrast(referenceField, 'Automatic privacy reference field', { boundary: true, placeholder: true });
     await page.locator('#case-received').fill(blockedCreate.receivedOn);
     await page.locator('#case-review-date').fill(blockedCreate.reviewOn);
+    const invalidCreateFields = await page.locator('#privacy-create-form').evaluate(form => Array.from(form.querySelectorAll(':invalid')).map(element => ({ id: element.id, message: element.validationMessage })));
+    assert.deepEqual(invalidCreateFields, [], 'The filled synthetic create request must pass native validation.');
     const [createdResponse] = await Promise.all([
       page.waitForResponse(response => response.url() === endpoint && response.request().method() === 'POST'),
-      createButton.click(),
+      createButton.click({ timeout: 8_000 }),
     ]);
     assert.equal(createdResponse.status(), 200, await createdResponse.text());
     const create = createdResponse.request().postDataJSON();
@@ -1331,6 +1560,9 @@ async function privacyChecks() {
     const created = (await createdResponse.json()).record;
     assert.equal(created.reference, 'QA-PRIV-001');
     await page.getByText('Case created.', { exact: true }).waitFor();
+    const caseCreatedNotice = page.locator('[data-editor-feedback="success"]').filter({ hasText: 'Privacy case created successfully.' });
+    await caseCreatedNotice.waitFor();
+    await caseCreatedNotice.getByRole('button', { name: 'Dismiss notification' }).click();
     assert.match(await page.locator('#case-title').innerText(), /QA-PRIV-001/);
     assert.equal(created.version, 1);
     assert.deepEqual((await post(create)).record, created);
@@ -1351,24 +1583,27 @@ async function privacyChecks() {
     assert.deepEqual(persisted.records.find(record => record.id === id), closed);
     await page.locator('#privacy-refresh').click();
     await page.getByText(created.reference, { exact: true }).first().waitFor();
+    await dismissRefreshWarning();
 
     await page.locator('#new-privacy-request').click();
     assert.equal(await referenceField.isEditable(), false);
     assert.equal(await referenceField.inputValue(), '', 'Starting another request must not reuse the prior generated reference.');
     const [secondResponse] = await Promise.all([
       page.waitForResponse(response => response.url() === endpoint && response.request().method() === 'POST'),
-      createButton.click(),
+      createButton.click({ timeout: 8_000 }),
     ]);
     assert.equal(secondResponse.status(), 200, await secondResponse.text());
     const second = (await secondResponse.json()).record;
     assert.equal(second.reference, 'QA-PRIV-002', 'The next privacy request must receive the next automatic reference.');
     await page.getByText('Case created.', { exact: true }).waitFor();
+    await caseCreatedNotice.getByRole('button', { name: 'Dismiss notification' }).click();
     assert.match(await page.locator('#case-title').innerText(), /QA-PRIV-002/);
     const secondTasks = second.tasks.map(task => ({ ...task, status: 'not-applicable', evidence: 'Synthetic fixture verification' }));
     await post({ action: 'update', id: second.id, version: second.version, reviewOn: second.reviewOn, identity: 'verified', holdReason: '',
       decision: 'retain', decisionNote: 'Synthetic fixture review', tasks: secondTasks, status: 'completed' });
     await page.locator('#privacy-refresh').click();
     await page.waitForFunction(expected => document.querySelector('#review-attention-count')?.textContent === String(expected), attention.count);
+    await dismissRefreshWarning();
 
     const countBeforeReview = await page.locator('#review-attention-count').innerText();
     await page.getByRole('button', { name: 'Start review', exact: true }).first().click();
@@ -1380,6 +1615,7 @@ async function privacyChecks() {
     assert.equal(await page.locator('#case-kind').isDisabled(), true, 'A source-linked retention review must retain its request type.');
     await page.locator('#create-privacy-case').click();
     await page.getByText('Case created.', { exact: true }).waitFor();
+    await caseCreatedNotice.getByRole('button', { name: 'Dismiss notification' }).click();
     assert.equal(await page.locator('#review-attention-count').innerText(), countBeforeReview,
       'Starting a case for a flagged record must not inflate the notification count.');
     assert.equal(await page.locator('.candidate[data-review-attention="true"]').filter({ hasText: candidateReference }).count(), 0,
@@ -1406,6 +1642,7 @@ async function privacyChecks() {
     await page.locator('#edit-hold-reason').fill('Synthetic preservation check');
     await page.locator('#save-privacy-case').click();
     await page.getByText('Changes saved.', { exact: true }).waitFor();
+    await page.locator('[data-editor-feedback="success"]').filter({ hasText: 'Privacy case changes saved.' }).getByRole('button', { name: 'Dismiss notification' }).click();
     assert.equal(await page.locator('#case-state').innerText(), 'On hold');
     await page.reload();
     await page.locator('.record-row').filter({ hasText: candidateReference }).getByRole('button', { name: 'Open case' }).click();
@@ -1427,6 +1664,7 @@ async function privacyChecks() {
     ]);
     assert.equal(result.status(), 200, await result.text());
     await page.getByText('Case completed and recorded.', { exact: true }).waitFor();
+    await page.locator('[data-editor-feedback="success"]').filter({ hasText: 'Privacy case marked complete.' }).getByRole('button', { name: 'Dismiss notification' }).click();
     assert.equal(await page.locator('#case-state').innerText(), 'Completed');
     assert.equal(await page.locator('.record-row[data-case-attention]').filter({ hasText: candidateReference }).count(), 0,
       'Completed cases must no longer appear as open review alerts.');
@@ -1446,6 +1684,13 @@ async function privacyChecks() {
       inventory: await page.locator('#inventory-status').innerText().catch(() => ''),
       register: await page.locator('#register-status').innerText().catch(() => ''),
       caseStatus: await page.locator('#edit-status').innerText().catch(() => ''),
+      createStatus: await page.locator('#create-status').innerText().catch(() => ''),
+      createForm: await page.locator('#privacy-create-form').evaluate(form => ({
+        hidden: form.hidden,
+        busy: form.querySelector('#create-privacy-case')?.disabled,
+        invalid: Array.from(form.querySelectorAll(':invalid')).map(element => ({ id: element.id, message: element.validationMessage })),
+      })).catch(() => undefined),
+      notices: await page.locator('[data-editor-feedback]').allTextContents().catch(() => []),
     });
     throw error;
   } finally { await context.close(); }

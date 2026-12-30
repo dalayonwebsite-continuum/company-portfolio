@@ -71,10 +71,17 @@ export async function dispatchSystemUpdate(action: SystemUpdateAction, token: st
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json',
       'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'DALAYON-System-Updates' },
-    body: JSON.stringify({ ref: 'main', ...(inputs ? { inputs } : {}) }),
+    body: JSON.stringify({ ref: 'main', return_run_details: true, ...(inputs ? { inputs } : {}) }),
   });
-  await response.body?.cancel();
-  return response.ok;
+  if (!response.ok) {
+    await response.body?.cancel();
+    return undefined;
+  }
+  // Older dispatch responses can acknowledge a request without a run ID.
+  // Never retry an accepted dispatch just to obtain tracking information.
+  const details = response.status === 200 ? await response.json().catch(() => undefined) : undefined;
+  const runId = details?.workflow_run_id;
+  return Number.isSafeInteger(runId) && runId > 0 ? { runId: Number(runId) } : {};
 }
 
 export function validateSystemUpdateAction(action: SystemUpdateAction, status: SystemUpdateStatus) {
