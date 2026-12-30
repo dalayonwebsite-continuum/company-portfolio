@@ -9,8 +9,10 @@ import { getSystemUpdateAttention, type SystemUpdateAttentionItem } from '../lib
 import { getSystemUpdateMonitorStatus, loadSystemUpdateSecurityAudit } from './system-update-monitor';
 import { managedTechnologyServices } from '../lib/technology-stack';
 import { loadProviderCompatibility } from './provider-compatibility';
-import { loadOwnerCloudUpdates, type OwnerCloudUpdate } from './owner-cloud-updates';
+import { loadOwnerCloudUpdates } from './owner-cloud-updates';
 import { isActiveOwnerApproval, ownerTechnologyGroups } from './owner-technology-list';
+import { cloudPhaseLabels, cloudPhaseTone } from './owner-cloud-progress';
+import OwnerCloudActivity from './OwnerCloudActivity.astro';
 
 export const prerender = false;
 
@@ -60,19 +62,6 @@ const activeOwnerApprovals = ownerApprovals.filter(isActiveOwnerApproval);
 const ownerGroups = ownerTechnologyGroups(build, status, ownerApprovals);
 const ownerUpdateCount = ownerGroups.flatMap(group => group.rows).filter(row => row.state === 'available' || row.state === 'cooldown').length;
 const ownerCloudReady = Boolean(directActions && ownerCloud?.state === 'available');
-const ownerApprovalLabels: Record<OwnerCloudUpdate['status'], string> = {
-  approved: 'Approved', waiting: 'Scheduled', testing: 'Testing', staging: 'Testing private preview', ready: 'Final checks', applied: 'Applied', blocked: 'Needs review', cancelled: 'Cancelled',
-};
-const ownerApprovalGuidance: Record<OwnerCloudUpdate['status'], string> = {
-  approved: 'The cloud will run the required checks for this approved version.',
-  waiting: 'The update will be checked when its release waiting period ends.',
-  testing: 'Compatibility and security checks are running.',
-  staging: 'The approved update is being checked in a private preview.',
-  ready: 'The private build passed its checks. Final verification is in progress.',
-  applied: 'The approved version has been applied.',
-  blocked: 'A safety check stopped this update. Review the result before continuing.',
-  cancelled: 'The approval has been cancelled.',
-};
 const ownerRowLabels = { current: 'Up to date', available: 'Update available', cooldown: 'Waiting period', review: 'Review required', blocked: 'Blocked', unknown: 'Unavailable', approved: 'Approved' };
 const batchInProgress = ['preparing', 'awaiting-tests', 'testing'].includes(batchState);
 const maintenanceReady = Boolean(directActions && status?.githubState === 'available' && status.currentMain && !batchInProgress && batchState !== 'unverified');
@@ -92,7 +81,7 @@ function attentionAction(item: SystemUpdateAttentionItem): { label: string; acti
   if (item.href === '#staging-title' && status.staging.sha && status.staging.qa?.state !== 'passed' && retestAllowed('stage', status.staging.sha)) return { label: 'Retest', action: { action: 'retest', target: 'stage', sha: status.staging.sha } };
   return undefined;
 }
-const anyTesting = activeOwnerApprovals.some(approval => ['approved', 'waiting', 'testing', 'staging', 'ready'].includes(approval.status)) || batchInProgress || ['preparing', 'testing'].includes(status?.automaticTypeScript?.state ?? '') || status?.mainQa?.state === 'running' || status?.staging.qa?.state === 'running' || status?.openRequests.some(request => request.qa?.state === 'running' || request.platformQa?.state === 'running') || status?.activity?.some(run => ['apply-system-release.yml', 'retest-system-update.yml'].includes(run.kind) && ['queued', 'in_progress', 'requested', 'waiting'].includes(run.state));
+const anyTesting = activeOwnerApprovals.length > 0 || batchInProgress || ['preparing', 'testing'].includes(status?.automaticTypeScript?.state ?? '') || status?.mainQa?.state === 'running' || status?.staging.qa?.state === 'running' || status?.openRequests.some(request => request.qa?.state === 'running' || request.platformQa?.state === 'running') || status?.activity?.some(run => ['apply-system-release.yml', 'retest-system-update.yml'].includes(run.kind) && ['queued', 'in_progress', 'requested', 'waiting'].includes(run.state));
 const appliedStage = status?.staging.appliedRelease ?? status?.staging.appliedMigration;
 const stageFresh = status?.staging.mainFreshness === 'current';
 const previewReady = stageFresh && status?.staging.preview === 'verified';
@@ -280,6 +269,7 @@ const qaGuidance = {
         <section class="card"><p role="alert">{user ? 'System Updates is available to the project owner and TinaCloud admins.' : 'Sign in to the TinaCloud editor to view System Updates.'}</p></section>
       ) : <>
         <p class="action-feedback" role="status" aria-live="polite" data-update-feedback hidden></p>
+        <OwnerCloudActivity owner={Boolean(verifiedOwnerId)} cloud={ownerCloud} />
         <section class="card" aria-labelledby="owner-technologies-title" data-owner-cloud-state={ownerCloud?.state ?? 'unavailable'}>
           <div class="section-heading">
             <h2 id="owner-technologies-title">Your technologies</h2>
@@ -307,9 +297,9 @@ const qaGuidance = {
                     <span class="version"><small>Available</small> {row.latest ?? '—'}</span>
                   </div>
                   <div class="technology-status">
-                    <span class:list={['badge', row.approval ? row.approval.status === 'blocked' ? 'bad' : 'attention' : row.state === 'current' ? 'good' : row.state === 'blocked' ? 'bad' : ['unknown', 'review'].includes(row.state) ? 'neutral' : 'attention']}>{row.approval ? ownerApprovalLabels[row.approval.status] : ownerRowLabels[row.state]}</span>
+                    <span class:list={['badge', row.approval ? cloudPhaseTone(row.approval.phase) : row.state === 'current' ? 'good' : row.state === 'blocked' ? 'bad' : ['unknown', 'review'].includes(row.state) ? 'neutral' : 'attention']}>{row.approval ? cloudPhaseLabels[row.approval.phase] : ownerRowLabels[row.state]}</span>
                     {row.approval ? <>
-                      <p class="secondary">Approved {row.approval.from} → {row.approval.to}. {ownerApprovalGuidance[row.approval.status]}</p>
+                      <p class="secondary">Approved {row.approval.from} → {row.approval.to}.</p>
                       {row.approval.eligibleAt && row.approval.status === 'waiting' && <p class="secondary">Eligible {formatted(row.approval.eligibleAt)} (PH)</p>}
                       {row.approval.message && <details class="owner-result-details"><summary>Check details</summary><p class="secondary">{row.approval.message}</p></details>}
                       {row.approval.runUrl && <a class="secondary" href={row.approval.runUrl} target="_blank" rel="noopener noreferrer">View results</a>}
@@ -875,6 +865,7 @@ const qaGuidance = {
 <script>
   import { beginEditorAction, setEditorControlBusy, showEditorFeedback, type EditorFeedbackTone } from './action-feedback.client';
   import { getSystemUpdateFeedback, isPendingSystemUpdate, type PendingSystemUpdate, type UpdateFeedbackSnapshot } from './system-update-feedback';
+  import { changedCloudProgress, cloudPhaseLabels } from './owner-cloud-progress';
   import { systemUpdateRepository } from '../lib/system-updates';
 
   const sectionLinks = [...document.querySelectorAll<HTMLAnchorElement>('.section-nav a')];
@@ -938,6 +929,23 @@ const qaGuidance = {
   }
   const storedPending = readStored(pendingKey);
   let pendingAction: PendingSystemUpdate | undefined = isPendingSystemUpdate(storedPending) ? storedPending : undefined;
+  const cloudProgress = document.querySelector<HTMLElement>('[data-cloud-progress-snapshot]')?.dataset.cloudProgressSnapshot;
+  if (cloudProgress) {
+    try {
+      const key = 'dalayon-owner-cloud-progress';
+      const current = JSON.parse(cloudProgress);
+      if (Array.isArray(current)) {
+        const changes = changedCloudProgress(readStored(key), current).filter(change =>
+          !(pendingAction?.action === 'owner-cancel-version' && change.phase === 'cancelled'));
+        store(key, current);
+        for (const change of changes.slice(0, 3)) {
+          const tone = change.phase === 'applied' ? 'success' : change.phase === 'blocked' || change.phase === 'unknown' ? 'warning' : 'info';
+          showEditorFeedback(tone, `${cloudPhaseLabels[change.phase]} · ${change.count} approved version${change.count === 1 ? '' : 's'}. See Automatic update activity.`);
+        }
+        if (changes.length > 3) showEditorFeedback('info', 'More approved updates changed status. See Automatic update activity.');
+      }
+    } catch { /* The recorded activity panel remains available when browser storage is blocked. */ }
+  }
   let submitting = false;
   let refreshing = false;
   let refreshTimer: number | undefined;

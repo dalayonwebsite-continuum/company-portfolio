@@ -279,6 +279,10 @@ async function followUpdateDashboardLink(root, link) {
 }
 
 async function verifySystemUpdatesLayout(root) {
+  const cloudActivity = root.getByRole('region', { name: 'Automatic update activity' });
+  await cloudActivity.waitFor({ state: 'visible' });
+  assert.equal(await cloudActivity.getAttribute('data-owner-cloud-activity'), 'unavailable', 'Credential-free local QA must not expose owner update records.');
+  assert.equal(await cloudActivity.getAttribute('data-cloud-progress-snapshot'), null);
   const technologies = root.getByRole('region', { name: 'Your technologies' });
   await technologies.waitFor({ state: 'visible' });
   for (const name of ['TinaCMS', 'Astro', 'TypeScript', 'React', 'Fonts', 'Website and integrations', 'Platform and services']) {
@@ -1132,6 +1136,7 @@ async function editorChecks() {
       const main = documentCopy.querySelector('main');
       main.dataset.updateFeedbackSnapshot = JSON.stringify(snapshot);
       main.removeAttribute('data-auto-refresh');
+      if (snapshot.cloudProgressSummary) documentCopy.querySelector('[data-owner-cloud-activity]').dataset.cloudProgressSnapshot = JSON.stringify(snapshot.cloudProgressSummary);
       documentCopy.querySelector('[data-editor-feedback-container]')?.remove();
       const inline = documentCopy.querySelector('[data-update-feedback]');
       inline.hidden = true;
@@ -1170,6 +1175,8 @@ async function editorChecks() {
       ownerCancelled: { ...snapshotFor(firstRun + 2, 'ready'),
         activity: [{ kind: 'owner-cloud-update-approval.yml', state: 'success', url: `https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/${firstRun + 4}`, sha: fixtureSha }],
         ownerCloudUpdates: [{ ...ownerVersion, status: 'cancelled' }] },
+      ...Object.fromEntries(['cooldown', 'candidate-tests', 'staging', 'release-checks', 'applying', 'post-release', 'blocked', 'applied'].map(phase =>
+        [`cloud-${phase}`, { ...snapshotFor(firstRun + 2, 'ready'), cloudProgressSummary: [{ grantId: '7654321-1', phase, count: 5 }] }])),
     } });
     const mockSystem = await context.newPage();
     const actionGate = Promise.withResolvers();
@@ -1255,6 +1262,25 @@ async function editorChecks() {
       await mockSystem.reload({ waitUntil: 'domcontentloaded' });
       await mockSystem.locator('[data-editor-feedback="success"]').getByText('Cancellation recorded for this exact version.', { exact: false }).waitFor();
       assert.equal(dispatches, 5);
+
+      // Scheduled cloud actions are performed elsewhere. Real phase changes on
+      // the next verified dashboard snapshot announce once per exact grant.
+      mockState = 'cloud-cooldown';
+      await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+      assert.equal(await mockSystem.locator('[data-editor-feedback]').count(), 0, 'First observation should display history without replaying popups.');
+      const phases = [ ['candidate-tests', 'info', 'Compatibility and security tests'], ['staging', 'info', 'Private preview tests'],
+        ['release-checks', 'info', 'Final release checks'], ['applying', 'info', 'Applying approved update'],
+        ['post-release', 'info', 'Verifying applied update'], ['blocked', 'warning', 'Needs attention'], ['applied', 'success', 'Update verified'] ];
+      for (const [phase, tone, label] of phases) {
+        mockState = `cloud-${phase}`;
+        await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+        const notification = mockSystem.locator(`[data-editor-feedback="${tone}"]`).getByText(`${label} · 5 approved versions. See Automatic update activity.`, { exact: true });
+        await notification.waitFor({ state: 'visible' });
+        assert.equal(await notification.count(), 1, 'A five-package approval must announce its current stage only once.');
+        await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+        assert.equal(await notification.count(), 0, 'Reloading an identical cloud status must not replay its notification.');
+      }
+      assert.equal(dispatches, 5, 'Automatic activity display must not dispatch or apply updates.');
     } finally {
       actionGate.resolve();
       await mockSystem.close();

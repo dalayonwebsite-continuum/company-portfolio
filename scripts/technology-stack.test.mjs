@@ -161,3 +161,60 @@ test('owner technology rows keep exact versions, release timing and blocked upgr
   assert.deepEqual(waiting.approval, approval, 'A newer release must not replace the scoped permission or cancellation target');
   assert.equal(rows(status, [{ ...approval, status: 'cancelled' }]).astro.state, 'cooldown');
 });
+
+test('cloud update activity groups exact approvals, verifies recorded transitions, and displays only evidenced progress', async () => {
+  const load = async entrypoint => {
+    const output = await bundle({ entryPoints: [entrypoint], bundle: true, write: false, platform: 'node', format: 'esm' });
+    return import(`data:text/javascript;base64,${Buffer.from(output.outputFiles[0].contents).toString('base64')}`);
+  };
+  const { ownerCloudDisplay } = await load('src/editor/owner-cloud-updates.ts');
+  const { ownerCloudProgressView, cloudSteps, changedCloudProgress } = await load('src/editor/owner-cloud-progress.ts');
+  const approvedAt = Date.parse('2026-12-30T00:00:00Z');
+  const now = Date.parse('2026-12-31T00:00:00Z');
+  const updatedAt = '2026-12-30T12:00:00.000Z';
+  const id = '123-1';
+  const identity = { grantId: id, runId: 123, runAttempt: 1 };
+  const runUrl = 'https://github.com/dalayonwebsite-continuum/company-portfolio/actions/runs/456';
+  const targets = [{ name: 'astro', from: '7.5.3', to: '7.5.5', eligibleAt: Date.parse('2027-01-02T00:00:00Z') },
+    { name: '@tinacms/mdx', from: '2.4.2', to: '2.4.3', eligibleAt: Date.parse('2026-12-30T14:00:00Z') }];
+  const grant = { id, runId: 123, runAttempt: 1, approvedAt, status: 'approved', targets };
+  const report = { entries: [], events: [], notifications: [] };
+  const waiting = ownerCloudProgressView(ownerCloudDisplay([grant], report, now));
+  assert.equal(waiting.pending.length, 1);
+  assert.equal(waiting.pending[0].phase, 'cooldown', 'A group waits for its last exact release cooldown.');
+  assert.equal(waiting.pending[0].eligibleAt, '2027-01-02T00:00:00.000Z');
+  assert.equal(waiting.notices.length, 1, 'Show a group once, not once per package.');
+  assert.equal(waiting.notices[0].latestOnly, true);
+  assert.equal(waiting.notices[0].updatedAt, undefined, 'Do not invent an event time when there is only a current approval.');
+
+  const entries = targets.map(target => ({ ...identity, name: target.name, from: target.from, to: target.to, status: 'ready', phase: 'applying', updatedAt, runUrl, cancellable: false }));
+  const event = { ...identity, id: 'event-1', phase: 'applying', updatedAt, runUrl };
+  const email = { ...identity, id: 'mail-1', phase: 'preparing', kind: 'started', updatedAt, status: 'sent' };
+  const current = ownerCloudProgressView(ownerCloudDisplay([grant], {
+    entries, events: [event, event, { ...event, id: 'foreign', grantId: '999-1' }, { ...event, id: 'wrong-attempt', runAttempt: 2 },
+      { ...event, id: 'wrong-url', runUrl: 'https://example.test/' }],
+    notifications: [email, email, { ...email, id: 'applying-mail', kind: 'applying', phase: 'applying', status: 'pending' },
+      { ...email, id: 'unverified-email', runId: 444 }, { ...email, id: 'wrong-state', status: 'delivered' }],
+  }, now));
+  assert.equal(current.pending[0].phase, 'applying');
+  assert.equal(current.pending[0].currentSteps[4].state, 'current');
+  assert.equal(current.pending[0].currentSteps[5].state, 'waiting', 'Applying never implies exact post-release tests have passed.');
+  assert.equal(current.notices.length, 1, 'Only verified distinct transition records may appear.');
+  assert.equal(current.emails.length, 2);
+  assert.equal(current.emails.find(mail => mail.kind === 'started').status, 'sent');
+  assert.equal(current.emails.find(mail => mail.kind === 'applying').status, 'pending', 'A queued email must not show delivery success.');
+  assert.equal(changedCloudProgress(waiting.summary, current.summary).length, 1);
+  assert.equal(changedCloudProgress(current.summary, current.summary).length, 0, 'Reloading the same phase cannot duplicate its popup.');
+
+  assert.equal(cloudSteps('candidate-tests')[1].state, 'current');
+  assert.equal(cloudSteps('post-release')[5].state, 'current');
+  assert.ok(cloudSteps('applied').every(step => step.state === 'complete'));
+  assert.equal(cloudSteps('blocked', 'staging')[2].state, 'blocked');
+  assert.deepEqual(cloudSteps('blocked'), [], 'An unknown failure stage cannot be invented.');
+  assert.deepEqual(cloudSteps('already-installed'), [], 'An already-installed duplicate does not prove a new release succeeded.');
+  assert.deepEqual(cloudSteps('cancelled'), []);
+  const oldStatus = ownerCloudDisplay([grant], { ...report, entries: entries.map(({ phase, updatedAt, ...old }) => ({ ...old, status: 'testing' })) }, now);
+  assert.ok(oldStatus.approvals.every(approval => approval.phase === 'post-release' && approval.updatedAt === undefined));
+  const duplicate = ownerCloudDisplay([grant], { ...report, entries: entries.map(old => ({ ...old, status: 'applied', phase: 'already-installed' })) }, now);
+  assert.equal(ownerCloudProgressView(duplicate).completed[0].phase, 'already-installed');
+});
