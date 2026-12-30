@@ -9,6 +9,10 @@ on:
         description: Verify cloud connections and private deployment without processing approvals
         type: boolean
         default: false
+      send_notification_sample:
+        description: Send one fictional branded email sample without processing approvals
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -44,10 +48,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERIFY_SETUP: ${{ inputs.verify_setup }}
+          SEND_NOTIFICATION_SAMPLE: ${{ inputs.send_notification_sample }}
           DALAYON_CLOUD_UPDATE_NETLIFY_TOKEN: ${{ secrets.DALAYON_CLOUD_UPDATE_NETLIFY_TOKEN }}
           DALAYON_CLOUD_UPDATE_NETLIFY_SITE_ID: ${{ vars.DALAYON_CLOUD_UPDATE_NETLIFY_SITE_ID }}
           DALAYON_CLOUD_UPDATE_LIVE_VISIBILITY: ${{ vars.DALAYON_CLOUD_UPDATE_LIVE_VISIBILITY }}
           DALAYON_CLOUD_UPDATE_PR_TOKEN: ${{ secrets.DALAYON_CLOUD_UPDATE_PR_TOKEN }}
+          DALAYON_CLOUD_EMAIL_ENABLED: ${{ vars.DALAYON_CLOUD_EMAIL_ENABLED }}
+          DALAYON_CLOUD_EMAIL_CLIENT_ID: ${{ secrets.DALAYON_CLOUD_EMAIL_CLIENT_ID }}
+          DALAYON_CLOUD_EMAIL_CLIENT_SECRET: ${{ secrets.DALAYON_CLOUD_EMAIL_CLIENT_SECRET }}
+          DALAYON_CLOUD_EMAIL_REFRESH_TOKEN: ${{ secrets.DALAYON_CLOUD_EMAIL_REFRESH_TOKEN }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node scripts/cloud-update-runner.mjs
