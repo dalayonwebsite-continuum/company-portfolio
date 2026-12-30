@@ -595,7 +595,7 @@ export function verifyQaJobs(jobs) {
     'The latest candidate QA did not pass every required compatibility and security check.');
 }
 
-function createRepositoryApi(token) {
+export function createRepositoryApi(token) {
   requireCondition(typeof token === 'string' && token.length > 0, 'The staging workflow is missing its GitHub token.');
   const baseUrl = 'https://api.github.com/repos/' + repositoryName;
   async function request(path, options = {}) {

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createHash } from 'node:crypto';
 import * as policy from './stage-system-update.mjs';
 import { retryEvidenceRead, verifyRoutineRegistryArtifacts } from './registry-release-evidence.mjs';
+import { discoverPreparedUpdates, maintenanceSelection, verifyMaintenanceScope, verifyPreparedEvidence, verifyPreparedReport } from './dependency-maintenance.mjs';
 import {
   approveBatch, batchPlanFingerprint, combineDependencyChanges, discoverBatch, inspectAutomaticBatch, majorChange, notifyTechnologyOwner, prepareBatch, prepareAutomaticTinaV4,
   readBatchInputs, readBatchReport, refreshExactPrEvidence, reviewAutomaticBatch, reviewAutomaticPlatforms, reviewAutomaticTechnologyMajors, verifyBatchLock, verifyExactBatchQa,
@@ -183,6 +184,120 @@ function fixture() {
 function dispatches(fixture) { return fixture.writes.filter(write => write.path.endsWith('/dispatches')).map(write => write.body); }
 function refWrites(fixture) { return fixture.writes.filter(write => write.path === '/git/refs' || write.path.startsWith('/git/refs/heads/')); }
 const approval = (fixture, sha) => ({ ...fixture.env, candidateSha: sha, runId: 600 });
+
+function registryFixture(releases, released = '2025-01-01T00:00:00Z') {
+  return async (name, suffix) => {
+    const versions = releases[name];
+    assert.ok(versions, 'Unexpected registry package ' + name);
+    const latest = versions.at(-1);
+    const documents = Object.fromEntries(versions.map(version => [version, { name, version }]));
+    if (suffix === '/latest') return documents[latest];
+    return { name, 'dist-tags': { latest }, versions: documents, time: Object.fromEntries(versions.map(version => [version, released])) };
+  };
+}
+
+test('stable discovered maintenance respects cooldown, excludes majors and rejects invalid report selections', async () => {
+  const base = depSnapshot();
+  const readRegistry = registryFixture({ a: ['1.0.0', '1.0.1'], b: ['2.0.0', '3.0.0'] });
+  const now = Date.parse('2025-01-04T00:00:00Z');
+  const target = { name: 'a', from: '1.0.0', to: '1.0.1', kind: 'direct' };
+  const dependencies = { readRegistry, audit: async () => ({}), now };
+  assert.deepEqual(await discoverPreparedUpdates(base, { mode: 'all' }, dependencies), [target]);
+  assert.deepEqual(await discoverPreparedUpdates(base, { mode: 'all' }, { ...dependencies, now: now - 1 }), []);
+  assert.deepEqual(await discoverPreparedUpdates(base, { mode: 'package', name: 'b' }, dependencies), []);
+  await assert.rejects(discoverPreparedUpdates(base, { mode: 'package', name: 'unmonitored' }, dependencies), /outside the monitored/);
+  assert.throws(() => maintenanceSelection('all', 'a'), /exact npm package/);
+  assert.throws(() => maintenanceSelection('package', '../a'), /exact npm package/);
+  assert.throws(() => verifyPreparedReport({ maintenanceMode: 'package', maintenancePackage: 'a', prepared: [{ ...target, name: 'b' }] }), /out-of-scope/);
+  assert.throws(() => verifyPreparedReport({ maintenanceMode: 'all', prepared: [{ ...target, to: '2.0.0' }] }), /out-of-scope/);
+  await assert.rejects(verifyPreparedEvidence(base, [target], { ...dependencies, now: now - 1 }), /eligible stable/);
+  assert.throws(() => verifyMaintenanceScope(base, depSnapshot('1.0.1', '2.1.0'), [target]), /outside its exact/);
+});
+
+test('security preparation proves a same-major patch against complete direct advisory evidence and preserves override scope', async () => {
+  const base = depSnapshot();
+  base.manifest.overrides = { parent: { minimatch: '11.0.23' }, untouched: '2.0.0' };
+  const lockEntry = version => ({ version, integrity, resolved: 'https://registry.npmjs.org/minimatch/-/minimatch-' + version + '.tgz' });
+  base.lock.packages['node_modules/minimatch'] = lockEntry('11.0.23');
+  const affected = { name: 'minimatch', dependency: 'minimatch', range: '<11.0.24' };
+  const finding = { name: 'minimatch', fixAvailable: true, nodes: ['node_modules/minimatch'], via: [affected] };
+  const dependencies = { audit: async () => ({ minimatch: finding }),
+    readRegistry: registryFixture({ minimatch: ['11.0.23', '11.0.24', '12.0.0'] }, '2030-01-01T00:00:00Z'),
+    satisfies: version => version === '11.0.23', now: Date.parse('2029-01-01T00:00:00Z') };
+  const target = { name: 'minimatch', from: '11.0.23', to: '11.0.24', kind: 'security' };
+  const selection = { mode: 'security', name: 'minimatch' };
+  assert.deepEqual(await discoverPreparedUpdates(base, selection, dependencies), [target]);
+  await verifyPreparedEvidence(base, [target], dependencies);
+  const candidate = structuredClone(base);
+  candidate.manifest.overrides.parent.minimatch = '11.0.24';
+  candidate.lock.packages['node_modules/minimatch'] = lockEntry('11.0.24');
+  assert.doesNotThrow(() => verifyMaintenanceScope(base, candidate, [target]));
+  candidate.manifest.overrides.untouched = '2.1.0';
+  assert.throws(() => verifyMaintenanceScope(base, candidate, [target]), /outside its exact/);
+  assert.deepEqual(await discoverPreparedUpdates(base, selection, { ...dependencies, audit: async () => ({ minimatch: { ...finding, via: ['another-package'] } }) }), []);
+  await assert.rejects(verifyPreparedEvidence(base, [target], { ...dependencies, audit: async () => ({}) }), /reconfirm the recorded security patch/);
+});
+
+test('single discovered preparation uses exact QA and approval without fabricating a pull request', async () => {
+  const f = fixture();
+  const main = f.refs.get('main');
+  const target = { name: 'a', from: '1.0.0', to: '1.0.1', kind: 'direct' };
+  f.api.maintenanceDependencies = { readRegistry: registryFixture({ a: ['1.0.0', '1.0.1'] }), now: Date.parse('2025-01-05') };
+  f.api.resolvePreparedUpdates = (snapshot, entries) => {
+    assert.deepEqual(snapshot, depSnapshot());
+    assert.deepEqual(entries, [target]);
+    return depSnapshot('1.0.1');
+  };
+  f.addPr(1, '1.0.0', '2.1.0', { failed: true });
+  const result = await prepareBatch(f.api, policy, { ...f.env, maintenance: { mode: 'package', name: 'a' } });
+  assert.deepEqual(result.report.prepared, [target]);
+  assert.equal(result.report.maintenanceMode, 'package');
+  assert.equal(result.report.maintenancePackage, 'a');
+  assert.deepEqual(result.report.included, []);
+  assert.deepEqual(result.report.blocked, []);
+  assert.deepEqual(result.report.excluded.map(item => item.number), [1]);
+  assert.equal(result.qaRequested, true);
+  f.recordPrepare(result.report, { display_title: 'Prepare DALAYON Update All manual' });
+  await assert.rejects(approveBatch(f.api, policy, approval(f, result.sha)), /latest exact combined/);
+  f.recordCombined(result.sha);
+  const inspection = await inspectAutomaticBatch(f.api, policy, main, true);
+  assert.equal(inspection.state, 'candidate');
+  assert.equal(inspection.sha, result.sha);
+  assert.deepEqual(inspection.plan.prepared, [target]);
+  const approved = await approveBatch(f.api, policy, approval(f, result.sha));
+  assert.equal(f.refs.get('cms-updates'), approved.staged);
+  assert.equal(f.refs.get('main'), main);
+  assert.ok(refWrites(f).every(write => !write.path.endsWith('/main')));
+});
+
+test('scheduled discovery prepares registry-only updates and sends a single readiness notice after exact QA', async () => {
+  const f = fixture();
+  f.api.maintenanceDependencies = { readRegistry: registryFixture({ a: ['1.0.0', '1.0.1'], b: ['2.0.0'] }),
+    audit: async () => ({}), now: Date.parse('2025-01-05') };
+  f.api.resolvePreparedUpdates = () => depSnapshot('1.0.1');
+  const scan = { ...f.env, runId: 900 };
+  f.automation.set(900, { name: 'Technology stack automatic review', workflow_id: 102, id: 900, run_attempt: 1,
+    head_branch: 'main', head_sha: f.env.workflowSha, head_repository: { full_name: repository }, event: 'schedule', status: 'in_progress' });
+  let candidate;
+  const result = await reviewAutomaticBatch(f.api, policy, scan, async () => {
+    assert.equal(candidate, undefined);
+    const { automatic_plan_key, maintenance_mode } = dispatches(f)[0].inputs;
+    assert.equal(maintenance_mode, 'all');
+    candidate = await prepareBatch(f.api, policy, { ...f.env, maintenance: { mode: maintenance_mode },
+      automatic: { runId: 900, runAttempt: 1, planKey: automatic_plan_key } });
+    f.recordPrepare(candidate.report, { display_title: 'Prepare DALAYON Update All ' + automatic_plan_key });
+    f.recordCombined(candidate.sha);
+  }, true);
+  assert.equal(result.state, 'ready');
+  assert.equal(result.notice, 'notified');
+  assert.deepEqual(candidate.report.prepared, [{ name: 'a', from: '1.0.0', to: '1.0.1', kind: 'direct' }]);
+  assert.deepEqual(candidate.report.included, []);
+  assert.equal(f.refs.has('cms-updates'), false);
+  const repeat = await reviewAutomaticBatch(f.api, policy, scan, async () => assert.fail('No repeated preparation'), true);
+  assert.equal(repeat.notice, 'already-notified');
+  assert.equal(f.issues.length, 1);
+  assert.equal(dispatches(f).filter(item => item.ref === 'main').length, 1);
+});
 
 test('routine review verifies exact new direct and nested artifacts and rejects changed integrity for the same artifact', async () => {
   const f = fixture();

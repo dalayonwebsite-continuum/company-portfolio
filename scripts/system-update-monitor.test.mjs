@@ -164,6 +164,22 @@ test('an exact passing combined batch replaces only its included compatible requ
   assert.deepEqual(older.items.slice(0, 3).map(item => item.href), ['#request-6', '#request-7', '#request-8']);
 });
 
+test('a verified dependency-only batch consolidates package attention into owner approval', () => {
+  const main = 'b'.repeat(40), candidate = 'c'.repeat(40);
+  const pkg = { name: '@tinacms/graphql', kind: 'Transitive', state: 'available', installed: ['4.1.2'], latest: '4.2.0', maintenanceEligible: true };
+  const report = { mainSha: main, included: [], blocked: [], excluded: [], maintenanceMode: 'all',
+    prepared: [{ name: pkg.name, from: pkg.installed[0], to: pkg.latest, kind: 'transitive' }] };
+  const acceptedOnly = { ...security, state: 'passed', production: 0, findings: security.findings.filter(finding => finding.category === 'accepted') };
+  const base = status({ currentMain: main, packages: [pkg], v4: { state: 'not-released', releases: [] }, openRequests: [],
+    batch: { state: 'ready', sha: candidate, qa: { state: 'passed' }, report } });
+  const queue = getSystemUpdateAttention(base, acceptedOnly);
+  assert.deepEqual(queue.items.map(item => item.href), ['#batch-title']);
+  assert.equal(queue.items[0].state, 'ready');
+  const changed = getSystemUpdateAttention({ ...base, currentMain: 'd'.repeat(40) }, acceptedOnly);
+  assert.ok(changed.items.some(item => item.label.includes(pkg.name)));
+  assert.equal(changed.items.find(item => item.href === '#batch-title').state, 'warning');
+});
+
 test('applied private staging does not prompt another review but genuine new requests and stale batches remain visible', () => {
   const request = { number: 8, sha, title: 'Major TypeScript update', state: 'open', stageEligible: false, reviewReason: 'Major dependency update requires separate review.' };
   const acceptedOnly = { ...security, state: 'passed', production: 0, findings: security.findings.filter(finding => finding.category === 'accepted') };

@@ -68,13 +68,16 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
   const currentMain = gitCommit(status?.currentMain);
   const verifiedReport = batch && ['ready', 'staged'].includes(batch.state) &&
     gitCommit(batch.sha) && batch.qa?.state === 'passed' && batch.report && currentMain &&
-    batch.report.mainSha === currentMain && batch.report.included.length > 0 && batch.report.blocked.length === 0 ? batch.report : undefined;
+    batch.report.mainSha === currentMain && (batch.report.included.length > 0 || Boolean(batch.report.prepared?.length)) && batch.report.blocked.length === 0 ? batch.report : undefined;
   const included = new Set(verifiedReport?.included.map(request => `${request.number}:${request.sha}`) ?? []);
+  const prepared = new Set(verifiedReport?.prepared?.map(change => `${change.name}@${change.to}`) ?? []);
   const v4 = status?.v4.state === 'available' ? status.v4.releases : [];
   for (const release of v4) items.push({ key: `v4:${release.name}:${release.version}`, label: `${release.name} ${release.version} migration`, href: '#v4-title', state: 'review', detail: 'Stable major release requires a dedicated migration review.' });
   for (const pkg of status?.packages ?? []) {
-    if (pkg.state !== 'available' || !pkg.latest || v4.some(release => release.name === pkg.name && release.version === pkg.latest)) continue;
-    items.push({ key: `package:${pkg.name}:${pkg.latest}`, label: `${pkg.name} ${pkg.latest}`, href: '#packages-title', state: 'review', detail: 'A supported stable package release is available.' });
+    if (pkg.state !== 'available' || !pkg.latest || prepared.has(`${pkg.name}@${pkg.latest}`) || v4.some(release => release.name === pkg.name && release.version === pkg.latest)) continue;
+    const detail = pkg.cooldownState === 'waiting' && pkg.eligibleAt ? 'The stable release is within the release cooldown. Preparation becomes available once the cooldown ends.' :
+      pkg.maintenanceEligible ? 'A compatible stable release is eligible for preparation and testing.' : 'Review the release and compatibility evidence before preparing an update.';
+    items.push({ key: `package:${pkg.name}:${pkg.latest}`, label: `${pkg.name} ${pkg.latest}`, href: '#packages-title', state: 'review', detail });
   }
   const compiler = status?.typescriptMigration;
   const compilerRequests = (status?.openRequests ?? []).filter(request => request.state === 'open' && isTypeScript7Version(request.typescriptTarget));
@@ -122,6 +125,7 @@ export function getSystemUpdateAttention(status: SystemUpdateStatus | undefined,
       request.dependencyScope.changes.some(change => change.name === name && change.to === latest)));
     const uncovered = stack.dependencies.filter(dependency => dependency.state === 'available' && dependency.latest &&
       !['typescript', 'tina'].includes(dependency.path) &&
+      !prepared.has(`${dependency.name}@${dependency.latest}`) &&
       !(status?.packages ?? []).some(pkg => pkg.name === dependency.name && pkg.latest === dependency.latest && pkg.state === 'available') &&
       !represented(dependency.name, dependency.latest));
     for (const path of ['batch', 'major'] as const) {

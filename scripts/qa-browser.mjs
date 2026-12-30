@@ -1011,6 +1011,7 @@ async function editorChecks() {
     }
     const batchSection = frame.locator('section[data-batch-update-state]');
     await batchSection.getByRole('heading', { name: 'Update All', exact: true }).waitFor({ state: 'visible' });
+    assert.ok(await batchSection.getByRole('button', { name: 'Prepare All', exact: true }).isDisabled(), 'Unconfigured local editor must not enable direct discovery preparation.');
     const batchState = await batchSection.getAttribute('data-batch-update-state');
     assert.ok(['not-run', 'preparing', 'awaiting-tests', 'testing', 'failed', 'blocked', 'stale', 'unverified', 'ready', 'staged', 'released', 'no-updates'].includes(batchState), 'Unknown combined update status.');
     if (['preparing', 'awaiting-tests', 'testing'].includes(batchState)) {
@@ -1129,8 +1130,12 @@ async function editorChecks() {
       button.dataset.updateProgress = 'prepare';
       button.textContent = 'Update All';
       original.replaceWith(button);
+      const prepareAll = documentCopy.querySelector('section[data-batch-update-state] button[data-maintenance-mode="all"]');
+      prepareAll.disabled = false;
+      prepareAll.dataset.updateAction = 'prepare-maintenance';
       return [name, '<!doctype html>' + documentCopy.outerHTML];
-    })), { old: snapshotFor(firstRun - 1, 'ready'), ready: snapshotFor(firstRun, 'ready'), empty: snapshotFor(firstRun + 1, 'no-updates') });
+    })), { old: snapshotFor(firstRun - 1, 'ready'), ready: snapshotFor(firstRun, 'ready'), empty: snapshotFor(firstRun + 1, 'no-updates'),
+      maintenance: (() => { const snapshot = snapshotFor(firstRun + 2, 'ready'); snapshot.batch.report.maintenanceMode = 'all'; return snapshot; })() });
     const mockSystem = await context.newPage();
     const actionGate = Promise.withResolvers();
     let mockState = 'old';
@@ -1139,7 +1144,7 @@ async function editorChecks() {
       await mockSystem.route(url => url.origin === origin && url.pathname === '/_cms/system-updates', route =>
         route.fulfill({ contentType: 'text/html', body: mockPages[mockState] }));
       await mockSystem.route(origin + '/_cms/system-updates/action', async route => {
-        assert.deepEqual(route.request().postDataJSON(), { action: 'prepare' });
+        assert.deepEqual(route.request().postDataJSON(), dispatches === 2 ? { action: 'prepare-maintenance', mode: 'all' } : { action: 'prepare' });
         const runId = firstRun + dispatches++;
         if (runId === firstRun) await actionGate.promise;
         await route.fulfill({ status: 202, json: { message: 'Update review started.', runId, baseSha: fixtureSha } });
@@ -1176,6 +1181,18 @@ async function editorChecks() {
       await mockSystem.locator('[data-editor-feedback="info"]').getByText('No compatible updates are available for this batch.', { exact: false }).waitFor();
       assert.equal(dispatches, 2);
       assert.ok(await button.isEnabled());
+
+      const prepareAll = mockSystem.locator('[data-update-action="prepare-maintenance"][data-maintenance-mode="all"]');
+      await prepareAll.click();
+      await mockSystem.locator('[data-editor-feedback="pending"]').getByText('Update review started. Results will refresh automatically.').waitFor();
+      assert.equal(await prepareAll.getAttribute('aria-busy'), 'true');
+      assert.ok(await prepareAll.isDisabled());
+      assert.ok(await button.isDisabled());
+      mockState = 'maintenance';
+      await mockSystem.reload({ waitUntil: 'domcontentloaded' });
+      await mockSystem.locator('[data-editor-feedback="success"]').getByText('Combined update tests passed.', { exact: false }).waitFor();
+      assert.equal(dispatches, 3);
+      assert.ok(await prepareAll.isEnabled());
     } finally {
       actionGate.resolve();
       await mockSystem.close();

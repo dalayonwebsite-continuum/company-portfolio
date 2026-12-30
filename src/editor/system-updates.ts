@@ -7,7 +7,7 @@ import { Buffer } from 'node:buffer';
 import { githubSystemUpdateReadFetcher } from './system-update-read';
 import { downloadSecurityArtifact } from './system-security-artifact';
 import { isTypeScript7Version, loadTypeScriptMigrationStatus, type TypeScriptMigrationStatus } from '../lib/typescript-migration';
-import { loadTechnologyStackStatus, type TechnologyStackStatus } from '../lib/technology-stack';
+import { loadTechnologyStackStatus, npmReleaseCooldown, type TechnologyStackStatus, type TechnologyDependencyStatus } from '../lib/technology-stack';
 import {
   evaluateTinaV4ReleaseStatus, isTinaV4Stable, readSystemUpdateJson, tinaV4CorePackages, tinaV4RegistryUrl,
   type V4RegistryResult, type V4ReleaseStatus, type V4Release,
@@ -43,6 +43,9 @@ export type PackageStatus = {
   latest?: string;
   releaseUrl?: string;
   state: 'current' | 'available' | 'ahead' | 'unknown';
+  maintenanceEligible?: boolean;
+  cooldownState?: TechnologyDependencyStatus['cooldownState'];
+  eligibleAt?: string;
 };
 
 function packageStatus(build: SystemUpdateBuild, pkg: typeof systemUpdatePackages[number], release: JsonResult): PackageStatus {
@@ -57,6 +60,18 @@ function packageStatus(build: SystemUpdateBuild, pkg: typeof systemUpdatePackage
     else state = 'current';
   }
   return { ...pkg, installed, latest, state, releaseUrl: latest ? `https://www.npmjs.com/package/${pkg.name}/v/${latest}` : undefined };
+}
+
+async function packageMaintenanceStatus(pkg: PackageStatus, currentBuild: boolean, read: Reader, checkedAt: string): Promise<PackageStatus> {
+  if (pkg.state !== 'available' || !pkg.latest) return pkg;
+  const latest = pkg.latest;
+  const compatible = currentBuild && pkg.installed.length > 0 && pkg.installed.every(installed => stableVersion(installed) &&
+    installed.split('.')[0] === latest.split('.')[0] && compareStableVersions(installed, latest) < 0);
+  if (!compatible) return { ...pkg, maintenanceEligible: false, cooldownState: 'not-applicable' };
+  const response = await read(`https://registry.npmjs.org/${encodeURIComponent(pkg.name)}`);
+  const metadata = response.state === 'ok' ? object(response.data) : {};
+  const timing = metadata.name === pkg.name ? npmReleaseCooldown(latest, metadata, checkedAt) : { cooldownState: 'unknown' as const };
+  return { ...pkg, ...timing, maintenanceEligible: timing.cooldownState === 'eligible' };
 }
 
 export type QaStatus = { state: 'passed' | 'failed' | 'running' | 'not-run' | 'stale' | 'unknown'; url?: string; checkedAt?: string; reason?: string;
@@ -139,6 +154,7 @@ export type UpdateRequest = {
   compatibility?: { state: 'waiting' | 'review' | 'unknown'; reason: string };
   dependencyScope?: { baseSha: string; changes: { name: string; from: string; to: string }[] };
   dependencyScopeState?: 'verified' | 'unverified';
+  retestEligible?: boolean;
   platformQa?: QaStatus;
   releaseCandidate?: { baseSha: string; stagingSha: string; deploymentId: string; preparationUrl: string };
   releaseReason?: string;
@@ -178,7 +194,17 @@ function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string):
     const genericMajor = technologyMigration || Boolean(majorUpdate && !isTypeScript7Version(typescriptTarget));
     if (!ownRepository || !(npmUpdate || actionsUpdate || migration || compilerMigration || technologyMigration || runtimeMigration || actionsMigration || branch === systemUpdateBranch || /^(?:cms-release|cms-recovery)\//.test(branch))) return [];
     const state: UpdateRequest['state'] = pull.state === 'open' ? 'open' : date(pull.merged_at) ? 'merged' : 'closed';
+    const base = object(pull.base);
+    const qa = state === 'open' ? qaStatus(runs, sha, branch, { number, base, mainSha }) : undefined;
+    const exactRun = list(object(runs.state === 'ok' ? runs.data : undefined).workflow_runs).map(object).find(run => run.id === qa?.runId && run.event === 'pull_request' &&
+      run.head_branch === branch && gitCommit(run.head_sha) === sha && object(run.head_repository).full_name === systemUpdateRepository &&
+      list(run.pull_requests).map(object).some(link => link.number === number && gitCommit(object(link.head).sha) === sha &&
+        object(link.base).ref === 'main' && gitCommit(object(link.base).sha) === mainSha));
+    const retestEligible = Boolean(mainSha && base.ref === 'main' && object(base.repo).full_name === systemUpdateRepository &&
+      gitCommit(base.sha) === mainSha && pull.draft === false && !actionsUpdate && !actionsMigration && !runtimeMigration &&
+      qa?.runId && exactRun && ['failed', 'stale'].includes(qa.state));
     return [{ number, title, state, url: `${github}/pull/${number}`, sha, branch, stageEligible, updatedAt: date(pull.updated_at), reviewReason,
+      ...(retestEligible ? { retestEligible } : {}),
       ...(typescriptTarget ? { typescriptTarget } : {}),
       ...(migration ? { candidateType: 'tinacms-v4' as const, migrationEligible: false,
         migrationReason: pull.draft !== false ? 'The migration PR must be open and ready for owner review.' : undefined } : {}),
@@ -190,7 +216,7 @@ function updateRequests(result: JsonResult, runs: JsonResult, mainSha?: string):
       ...(actionsUpdate || actionsMigration ? { reviewPath: 'github-actions' as const, reviewReason: 'GitHub Actions workflow pin changes require the trusted Actions review workflow.' } : {}),
       ...(branch.startsWith('cms-release/') && (pull.draft !== false || object(pull.base).ref !== 'main' || object(object(pull.base).repo).full_name !== systemUpdateRepository || gitCommit(object(pull.base).sha) !== mainSha)
         ? { releaseReason: 'The prepared release PR must be open, ready for review, and target the exact current main branch.' } : {}),
-      qa: state === 'open' ? qaStatus(runs, sha, branch, { number, base: object(pull.base), mainSha }) : undefined }];
+      qa }];
   });
   // The fixed-page snapshot must not authorize changes when other requests may
   // be hidden. Keep the visible requests as historical evidence nonetheless.
@@ -491,7 +517,13 @@ async function stagingStatus(branch: JsonResult, build: SystemUpdateBuild, read:
 
 type BatchRequest = { number: number; sha: string; title: string; qaRunId: number; qaAttempt: number; ancestorSha: string; reapplied: boolean };
 type BatchNotice = { number: number; sha: string; title: string; reason: string };
-type BatchReport = { runId: number; runAttempt: number; mainSha: string; included: BatchRequest[]; blocked: BatchNotice[]; excluded: BatchNotice[] };
+export type PreparedDependency = { name: string; from: string; to: string; kind: 'direct' | 'transitive' | 'security' };
+type BatchReport = { runId: number; runAttempt: number; mainSha: string; included: BatchRequest[]; blocked: BatchNotice[]; excluded: BatchNotice[];
+  maintenanceMode?: 'all' | 'package' | 'security'; maintenancePackage?: string; prepared?: PreparedDependency[] };
+
+function hasBatchChanges(report: BatchReport) {
+  return report.included.length > 0 || Boolean(report.prepared?.length);
+}
 export type SystemUpdateBatchStatus = {
   state: 'not-run' | 'preparing' | 'awaiting-tests' | 'testing' | 'failed' | 'blocked' | 'stale' | 'unverified' | 'ready' | 'staged' | 'released' | 'no-updates';
   reason?: string;
@@ -545,7 +577,22 @@ function readBatchReport(message: unknown): BatchReport | undefined {
     const blocked = notices(raw.blocked);
     const excluded = notices(raw.excluded);
     if (included.length !== raw.included.length || blocked.length !== raw.blocked.length || excluded.length !== raw.excluded.length) return undefined;
-    return { runId, runAttempt, mainSha, included, blocked, excluded };
+    const report: BatchReport = { runId, runAttempt, mainSha, included, blocked, excluded };
+    if (raw.maintenanceMode === undefined && raw.maintenancePackage === undefined && raw.prepared === undefined) return report;
+    const mode = raw.maintenanceMode;
+    const namePattern = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+    if ((mode !== 'all' && mode !== 'package' && mode !== 'security') || !Array.isArray(raw.prepared) || raw.prepared.length > 100) return undefined;
+    if (mode === 'all' ? raw.maintenancePackage !== undefined : typeof raw.maintenancePackage !== 'string' || !namePattern.test(raw.maintenancePackage) || raw.maintenancePackage.length > 150) return undefined;
+    const prepared = raw.prepared.map(object).flatMap<PreparedDependency>(entry => {
+      const from = stableVersion(entry.from), to = stableVersion(entry.to);
+      const { name, kind } = entry;
+      return typeof name === 'string' && name.length <= 214 && namePattern.test(name) && from && to &&
+        compareStableVersions(to, from) > 0 && from.split('.')[0] === to.split('.')[0] &&
+        (kind === 'direct' || kind === 'transitive' || kind === 'security') &&
+        (mode === 'all' || name === raw.maintenancePackage && (mode === 'security') === (kind === 'security')) ? [{ name, from, to, kind }] : [];
+    });
+    if (prepared.length !== raw.prepared.length || new Set(prepared.map(entry => entry.name)).size !== prepared.length) return undefined;
+    return { ...report, maintenanceMode: mode, ...(mode !== 'all' ? { maintenancePackage: raw.maintenancePackage as string } : {}), prepared };
   } catch {
     return undefined;
   }
@@ -732,7 +779,7 @@ async function findAppliedStage(stagingSha: string, currentMain: string, read: R
   ]);
   const report = readBatchReport(object(candidate.commit).message);
   if (commitTree(candidate) !== stageTree) return undefined;
-  if (approval.kind === 'combined' && (!report || report.mainSha !== base || !report.included.length || report.blocked.length ||
+  if (approval.kind === 'combined' && (!report || report.mainSha !== base || !hasBatchChanges(report) || report.blocked.length ||
     !list(candidate.parents).map(object).some(parent => gitCommit(parent.sha) === base))) return undefined;
   if (compilerVersion || majorVersions) {
     // Unlike a combined batch, the compiler PR descends from a preparation
@@ -830,7 +877,9 @@ export async function loadSystemUpdateBatchStatus(currentMain: string | undefine
         duplicateReport.runAttempt === integer(run.run_attempt) && duplicateReport.blocked.length === 0 && commitTree(duplicate) === released.treeSha &&
         list(duplicate.parents).map(object).some(parent => gitCommit(parent.sha) === released.report.mainSha)) {
         alreadyApplied = identities(duplicateReport.included) === identities(released.report.included) &&
-          identities(duplicateReport.excluded) === identities(released.report.excluded);
+          identities(duplicateReport.excluded) === identities(released.report.excluded) &&
+          JSON.stringify(duplicateReport.prepared ?? []) === JSON.stringify(released.report.prepared ?? []) &&
+          duplicateReport.maintenanceMode === released.report.maintenanceMode && duplicateReport.maintenancePackage === released.report.maintenancePackage;
       }
     }
     if (alreadyApplied) return { state: 'released', sha: released.candidateSha, report: released.report,
@@ -861,7 +910,7 @@ export async function loadSystemUpdateBatchStatus(currentMain: string | undefine
   const details = { sha, report, preparationUrl };
   if (!batchSnapshotMatches(report, pulls)) return { state: 'stale', ...details, reason: 'The open update requests changed or could not be checked. Prepare a new batch.' };
   if (run.conclusion !== 'success') return { state: 'failed', ...details, reason: 'The preparation workflow did not complete successfully.' };
-  if (!report.included.length) return { state: report.blocked.length ? 'blocked' : 'no-updates', ...details };
+  if (!hasBatchChanges(report)) return { state: report.blocked.length ? 'blocked' : 'no-updates', ...details };
   const qaResult = await read(`${githubApi}/actions/workflows/${systemUpdateWorkflow}/runs?branch=${systemUpdateBatchBranch}&event=workflow_dispatch&head_sha=${sha}&per_page=100`);
   const qaRuns = workflowRuns(qaResult, 'System Updates QA', systemUpdateBatchBranch);
   const exactRuns = qaRuns?.filter(candidate => gitCommit(candidate.head_sha) === sha);
@@ -1061,6 +1110,7 @@ export type SystemUpdateStatus = {
   batch: SystemUpdateBatchStatus;
   affectedZodVersions: string[];
   currentMain?: string;
+  mainQa?: QaStatus;
   mainVersions?: Record<string, string>;
   stagingVersions?: Record<string, string>;
   platformBaseline?: { node?: QaStatus; actions?: QaStatus };
@@ -1126,6 +1176,7 @@ function updateActivity(result: JsonResult): NonNullable<SystemUpdateStatus['act
     'auto-review-technology.yml': 'Automatic full-stack update review',
     'review-node-runtime.yml': 'Node runtime compatibility review',
     'review-github-actions.yml': 'GitHub Actions pin review',
+    'retest-system-update.yml': 'Exact compatibility retest',
   };
   return list(object(result.data).workflow_runs).map(object).flatMap(run => {
     const file = typeof run.path === 'string' ? /^\.github\/workflows\/([\w-]+\.yml)(?:@.*)?$/.exec(run.path)?.[1] : undefined;
@@ -1164,7 +1215,7 @@ export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: 
     read(`${githubApi}/branches/main`),
     read(`${githubApi}/actions/runs?per_page=50`),
   ]);
-  const packages = packageResults.map(({ pkg, result }) => packageStatus(build, pkg, result));
+  const reportedPackages = packageResults.map(({ pkg, result }) => packageStatus(build, pkg, result));
   const v4 = evaluateTinaV4ReleaseStatus({
     tinacms: packageResults.find(({ pkg }) => pkg.name === 'tinacms')?.result ?? { state: 'unavailable' },
     '@tinacms/tinacms': scoped,
@@ -1186,6 +1237,11 @@ export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: 
     finally { if (timer) clearTimeout(timer); }
   };
   const stackStatus = build.technologyStack ? loadTechnologyStackStatus(build.technologyStack, currentMain, stackRead, checkedAt) : Promise.resolve(undefined);
+  const packageMaintenance = Promise.all(reportedPackages.map(pkg => packageMaintenanceStatus(pkg, Boolean(currentMain && build.commit === currentMain), stackRead, checkedAt)));
+  const mainQaStatus = currentMain ? read(`${githubApi}/actions/workflows/${systemUpdateWorkflow}/runs?branch=main&head_sha=${currentMain}&per_page=50`)
+    .then(result => loadQaSteps(qaStatus(result, currentMain, 'main'), read))
+    .then((qa): QaStatus => qa.state === 'passed' && !requiredQaSteps.every(name => qa.steps?.some(step => step.name === name && step.state === 'success'))
+      ? { ...qa, state: 'unknown', reason: 'Every required main compatibility and security step could not be confirmed.' } : qa) : Promise.resolve(undefined);
   const scopeStatus = verifyDependencyScopes(updates.requests.filter(request => request.state === 'open'), currentMain, stackRead);
   const stageCommit = branch.state === 'ok' ? gitCommit(object(object(branch.data).commit).sha) : undefined;
   const mainLockStatus = currentMain && currentMain !== build.commit ? readDependencyLock(currentMain, stackRead) : Promise.resolve(undefined);
@@ -1206,8 +1262,8 @@ export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: 
     const stable = stableVersion(version);
     return !stable || compareStableVersions(stable, '4.6.6') < 0;
   });
-  const [batch, automaticTypeScript, technologyStack, scopes, mainLock, stageLock] = await Promise.all([loadSystemUpdateBatchStatus(currentMain, pulls, staging, read),
-    loadAutomaticTypeScriptCandidate(typescriptMigration, currentMain, staging, read, fetcher), stackStatus, scopeStatus, mainLockStatus, stageLockStatus]);
+  const [batch, automaticTypeScript, technologyStack, scopes, mainLock, stageLock, packages, mainQa] = await Promise.all([loadSystemUpdateBatchStatus(currentMain, pulls, staging, read),
+    loadAutomaticTypeScriptCandidate(typescriptMigration, currentMain, staging, read, fetcher), stackStatus, scopeStatus, mainLockStatus, stageLockStatus, packageMaintenance, mainQaStatus]);
   const scopedRequests = openRequests.map(request => {
     const scope = scopes.find(entry => entry.number === request.number && entry.sha === request.sha);
     return scope ? { ...request, dependencyScopeState: scope.dependencyScopeState, dependencyScope: scope.dependencyScope } : request;
@@ -1233,7 +1289,7 @@ export async function loadSystemUpdateStatus(build: SystemUpdateBuild, fetcher: 
     const exclusion = batch.report?.excluded.find(entry => entry.number === request.number && entry.sha === request.sha);
     return exclusion ? { ...request, stageEligible: false, reviewReason: exclusion.reason } : request;
   });
-  return { checkedAt, packages, v4, typescriptMigration, automaticTypeScript, technologyStack, platformBaseline: { node: nodeBaseline, actions: actionsBaseline }, openRequests: reviewedRequests, currentMain, activity: updateActivity(activityRuns),
+  return { checkedAt, packages, v4, typescriptMigration, automaticTypeScript, technologyStack, platformBaseline: { node: nodeBaseline, actions: actionsBaseline }, openRequests: reviewedRequests, currentMain, mainQa, activity: updateActivity(activityRuns),
     ...(currentMain && currentMain === build.commit ? { mainVersions: buildVersions } : mainDirect ? { mainVersions: Object.fromEntries(mainDirect) } : {}),
     ...(staging.sha && staging.sha === build.commit ? { stagingVersions: buildVersions } : stageDirect ? { stagingVersions: Object.fromEntries(stageDirect) } : {}),
     history: [...appliedRequests, ...history.requests.filter(pr => pr.state !== 'open').map(pr =>

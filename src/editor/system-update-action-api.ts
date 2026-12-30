@@ -5,6 +5,7 @@ import type { SystemUpdateBuild } from '../lib/system-updates';
 import { getPreviewUser, previewCookie } from './cloud-preview-auth';
 import { getSystemUpdateActionAvailability, dispatchSystemUpdate, parseSystemUpdateAction, systemUpdateActionsToken, validateSystemUpdateAction } from './system-update-actions';
 import { loadSystemUpdateStatus } from './system-updates';
+import { loadSystemUpdateSecurityAudit } from './system-update-monitor';
 
 export const prerender = false;
 declare const __DALAYON_SYSTEM_UPDATE_BUILD__: SystemUpdateBuild;
@@ -38,7 +39,7 @@ export const POST: APIRoute = async ({ request, url, cookies }) => {
   const token = systemUpdateActionsToken();
   if (!token || !getSystemUpdateActionAvailability(build).configured) return respond(503, 'The Actions connection is unavailable. Use the trusted GitHub workflow.');
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json' ||
-      Number(request.headers.get('content-length')) > 256) return respond(400, 'Invalid update request.');
+      Number(request.headers.get('content-length')) > 512) return respond(400, 'Invalid update request.');
   const action = parseSystemUpdateAction(await request.text());
   if (!action) return respond(400, 'Invalid update request.');
   if (dispatching) return respond(409, 'An update request is already being submitted. Refresh the status.');
@@ -47,12 +48,16 @@ export const POST: APIRoute = async ({ request, url, cookies }) => {
     // Always obtain fresh source/QA evidence before dispatch. The workflows
     // independently recheck the exact branch, owner, immutable tree and QA.
     const status = await loadSystemUpdateStatus(build);
-    const unavailable = validateSystemUpdateAction(action, status);
+    const audit = action.action === 'prepare-maintenance' && action.mode === 'security' && status.currentMain ? await loadSystemUpdateSecurityAudit(status.currentMain) : undefined;
+    const unavailable = validateSystemUpdateAction(action, status, audit);
     if (unavailable) return respond(status.currentMain && status.githubState === 'available' ? 409 : 503, unavailable);
-    if (!await claimAction(action.action)) return respond(409, 'An update request was recently submitted. Check the workflow before retrying.');
-    const dispatched = await dispatchSystemUpdate(action, token);
+    const claim = action.action === 'prepare-maintenance' ? 'prepare' : action.action;
+    if (!await claimAction(claim)) return respond(409, 'An update request was recently submitted. Check the workflow before retrying.');
+    const dispatched = await dispatchSystemUpdate(action, token, fetch, status.currentMain);
     if (!dispatched) return respond(503, 'GitHub could not accept the request. Check the Actions connection.');
     const confirmations = { prepare: 'Update review started. Check the testing progress shortly.',
+      'prepare-maintenance': 'Maintenance preparation started. The workflow will review the requested scope and run compatibility tests for any prepared candidate.',
+      retest: 'Exact retest requested. Check the new compatibility test results before deciding on approval.',
       approve: 'Private staging approval submitted. Check the staging results shortly.',
       'stage-major': 'Major update private staging approval submitted. Check the staging results shortly.',
       'stage-compiler': 'Compiler migration private staging approval submitted. Check the staging results shortly.',
