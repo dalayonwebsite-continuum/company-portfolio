@@ -38,6 +38,7 @@ function fixture({ installed = granted.from } = {}) {
   const original = snapshot(installed);
   const grant = { id: '10-1', runId: 10, runAttempt: 1, targets: [{ ...granted, eligibleAt: time - 1 }], expiresAt: time + 86400000 };
   let active = [grant], releasePr, failProvider = false, flipPublished = false, mergeErrors = false, rejectMerge = false, sampleOutcomeWriteFailure = false;
+  let applyingCheckpoint, appliedOutcomeWriteFailure = false;
   const owner = { login: repository.split('/')[0], type: 'User', id: 123 };
   const sampleEnvironment = { SEND_NOTIFICATION_SAMPLE: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch',
     GITHUB_REPOSITORY: repository, GITHUB_REF: 'refs/heads/main', GITHUB_SHA: mainSha, GITHUB_RUN_ID: '88', GITHUB_RUN_ATTEMPT: '1',
@@ -90,10 +91,16 @@ function fixture({ installed = granted.from } = {}) {
         assert.equal(body.branch, statusBranch);
         const payload = JSON.parse(Buffer.from(body.content, 'base64').toString('utf8'));
         if (sampleOutcomeWriteFailure && payload.samples?.[0]?.status === 'sent') throw new Error('Fixture interrupted sample receipt write.');
+        if (appliedOutcomeWriteFailure && payload.notifications?.[0]?.kind === 'applied' && payload.notifications[0].status === 'sent') throw new Error('Fixture interrupted completion receipt write.');
         const old = refs.get(statusBranch), previousTree = commits.get(old).tree.sha;
         const entry = { path: filename, type: 'blob', mode: '100644', sha: blob(Buffer.from(body.content, 'base64').toString('utf8')) };
         const statusCommit = createCommit(changeTree(previousTree, [entry]), [old], body.message);
         refs.set(statusBranch, statusCommit.sha);
+        if (applyingCheckpoint && payload.entries.some(entry => entry.phase === 'applying')) {
+          const callback = applyingCheckpoint;
+          applyingCheckpoint = undefined;
+          callback();
+        }
         return { content: { sha: entry.sha }, commit: statusCommit };
       }
       const source = commits.get(url.searchParams.get('ref'));
@@ -148,8 +155,10 @@ function fixture({ installed = granted.from } = {}) {
       addRun('system-updates.yml', body.head, headSha, 'pull_request');
     },
   };
-  return { requests, refs, runs, grant, options, cancel() { active = []; }, unavailableProvider() { failProvider = true; },
+  return { requests, refs, runs, grant, options, cancel() { active = []; }, unavailableProvider() { failProvider = true; }, availableProvider() { failProvider = false; },
     changePublished() { flipPublished = true; }, unconfirmedMerge() { mergeErrors = true; }, rejectMerge() { rejectMerge = true; },
+    onApplyingCheckpoint(callback) { applyingCheckpoint = callback; },
+    failAppliedOutcomeWrite(fail = true) { appliedOutcomeWriteFailure = fail; },
     occupyStage() { refs.set('cms-updates', createCommit(tree([{ path: 'README.md', type: 'blob', mode: '100644', sha: blob('manual') }]), [mainSha], 'manual pending').sha); },
     finishRuns(conclusion = 'success') { runs.filter(run => run.status === 'queued').forEach(run => Object.assign(run, { status: 'completed', conclusion })); },
     advanceTime(ms) { tick += ms; },
@@ -181,17 +190,23 @@ test('cloud tests wait for the exact cooldown and preserve main and stage', asyn
 
 test('owner cancellation and failed compatibility stop unattended application', async () => {
   const cancelled = fixture();
+  const notices = [];
+  cancelled.options.notificationSender = async event => { notices.push(event); return 'sent'; };
   assert.equal((await cancelled.step()).status, 'testing');
   cancelled.finishRuns();
   cancelled.cancel();
   assert.equal((await cancelled.step()).status, 'cancelled');
   assert.equal(cancelled.refs.has('cms-updates'), false);
   const failed = fixture();
+  failed.options.notificationSender = cancelled.options.notificationSender;
   await failed.step();
   failed.finishRuns('failure');
   assert.equal((await failed.step()).status, 'blocked');
   assert.equal(failed.refs.get('main'), mainSha);
   assert.equal(failed.refs.has('cms-updates'), false);
+  assert.equal(notices.length, 0);
+  assert.equal(cancelled.statusData().notifications, undefined);
+  assert.equal(failed.statusData().notifications, undefined);
 });
 
 test('cloud runner requires verified private provider evidence and preserves a pending manual stage', async () => {
@@ -271,18 +286,20 @@ test('a rejected protected merge is never automatically resubmitted', async () =
   assert.equal(f.requests.filter(request => request.path.endsWith('/merge')).length, 1);
 });
 
-test('cloud lifecycle records group progress once and sends only after actual preparation and final verification', async () => {
+test('cloud lifecycle records every group status and sends one email only after final verification', async () => {
   const f = fixture();
   const notices = [];
   f.options.notificationSender = async event => { notices.push(event); return 'sent'; };
   f.grant.targets[0].eligibleAt = time + 60_000;
+  f.grant.targets.push({ name: 'react', from: '19.2.0', to: '19.3.0', kind: 'direct', eligibleAt: time + 60_000 });
+  f.options.resolve = async () => snapshot(granted.to, '4.1.2', '19.3.0');
   assert.equal((await f.step()).status, 'waiting');
   assert.equal((await f.step()).status, 'waiting');
   assert.deepEqual(f.statusData().events.map(item => item.phase), ['cooldown']);
   assert.equal(notices.length, 0);
   f.advanceTime(60_000);
   assert.equal((await f.step()).status, 'testing');
-  assert.deepEqual(notices.map(item => item.kind), ['started']);
+  assert.equal(notices.length, 0);
   assert.equal((await f.step()).status, 'testing');
   f.finishRuns();
   assert.equal((await f.step()).status, 'staging');
@@ -290,17 +307,18 @@ test('cloud lifecycle records group progress once and sends only after actual pr
   assert.equal((await f.step()).status, 'ready');
   f.finishRuns();
   assert.equal((await f.step()).status, 'testing');
-  assert.deepEqual(notices.map(item => item.kind), ['started', 'applying']);
+  assert.equal(notices.length, 0);
   assert.equal((await f.step()).status, 'testing');
   f.finishRuns();
   assert.equal((await f.step()).status, 'applied');
   assert.equal((await f.step()).status, 'waiting');
-  assert.deepEqual(notices.map(item => item.kind), ['started', 'applying', 'applied']);
-  assert.ok(notices.every(item => item.grantId === f.grant.id && item.targets[0].to === granted.to));
+  assert.deepEqual(notices.map(item => item.kind), ['applied']);
+  assert.equal(notices[0].grantId, f.grant.id);
+  assert.deepEqual(notices[0].targets, f.grant.targets.map(({ name, from, to }) => ({ name, from, to })));
   const data = f.statusData();
   assert.deepEqual(data.events.map(item => item.phase).reverse(), ['cooldown', 'preparing', 'candidate-tests', 'staging', 'release-checks', 'applying', 'post-release', 'applied']);
   assert.ok(data.events.every(item => item.grantId === f.grant.id && item.runId === f.grant.runId && Number.isFinite(Date.parse(item.updatedAt))));
-  assert.deepEqual(data.notifications.map(({ kind, status }) => [kind, status]), [['applied', 'sent'], ['applying', 'sent'], ['started', 'sent']]);
+  assert.deepEqual(data.notifications.map(({ kind, status }) => [kind, status]), [['applied', 'sent']]);
   assert.equal(data.job, null);
   assert.equal(f.requests.filter(item => item.path.endsWith('/merge')).length, 1);
 });
@@ -311,8 +329,7 @@ test('uncertain notification delivery is not retried and cannot block the verifi
   f.options.notificationSender = async event => {
     notices.push(event.kind);
     assert.equal(f.statusData().notifications[0].status, 'processing');
-    if (event.kind === 'started') throw new Error('Ambiguous send response');
-    return 'sent';
+    throw new Error('Ambiguous send response');
   };
   await f.step();
   await f.step();
@@ -321,42 +338,85 @@ test('uncertain notification delivery is not retried and cannot block the verifi
   f.finishRuns(); await f.step();
   await f.step(); f.finishRuns();
   assert.equal((await f.step()).status, 'applied');
-  assert.deepEqual(notices, ['started', 'applying', 'applied']);
-  assert.deepEqual(f.statusData().notifications.map(({ kind, status }) => [kind, status]), [['applied', 'sent'], ['applying', 'sent'], ['started', 'unknown']]);
+  assert.equal((await f.step()).status, 'waiting');
+  assert.deepEqual(notices, ['applied']);
+  assert.deepEqual(f.statusData().notifications.map(({ kind, status }) => [kind, status]), [['applied', 'unknown']]);
 });
 
-test('protected merge rechecks consent and publication lock immediately after the applying email', async () => {
+test('protected merge rechecks consent and publication lock immediately after the application checkpoint', async () => {
   for (const invalidate of [f => f.cancel(), f => f.changePublished()]) {
     const f = fixture();
     const notices = [];
-    f.options.notificationSender = async event => {
-      notices.push(event.kind);
-      if (event.kind === 'applying') invalidate(f);
-      return 'sent';
-    };
+    f.options.notificationSender = async event => { notices.push(event.kind); return 'sent'; };
+    f.onApplyingCheckpoint(() => invalidate(f));
     await f.step(); f.finishRuns();
     await f.step(); f.finishRuns();
     await f.step(); f.finishRuns();
     assert.equal((await f.step()).status, 'blocked');
-    assert.ok(notices.includes('applying'));
-    assert.ok(!notices.includes('applied'));
+    assert.equal(notices.length, 0);
     assert.equal(f.refs.get('main'), mainSha);
     assert.equal(f.requests.some(item => item.path.endsWith('/merge')), false);
   }
 });
 
-test('repeated blocked verification sends a single uncertain alert and no success email', async () => {
+test('repeated blocked verification records dashboard history without sending email', async () => {
   const f = fixture();
   const notices = [];
-  f.options.notificationSender = async event => { notices.push(event.kind); return event.kind === 'blocked' ? 'unknown' : 'sent'; };
+  f.options.notificationSender = async event => { notices.push(event.kind); return 'sent'; };
   await f.step(); f.finishRuns(); f.unavailableProvider();
   assert.equal((await f.step()).status, 'blocked');
   assert.equal((await f.step()).status, 'blocked');
-  assert.deepEqual(notices, ['started', 'blocked']);
-  assert.deepEqual(f.statusData().notifications.map(({ kind, status }) => [kind, status]), [['blocked', 'unknown'], ['started', 'sent']]);
+  assert.equal(notices.length, 0);
+  assert.equal(f.statusData().notifications, undefined);
   assert.equal(f.statusData().events.filter(event => event.phase === 'blocked').length, 1);
   assert.equal(f.statusData().entries[0].lastPhase, 'candidate-tests');
   assert.equal(f.refs.get('main'), mainSha);
+});
+
+test('a failed post-release test or unavailable final private deployment cannot send a completion email', async () => {
+  for (const failQa of [true, false]) {
+    const f = fixture();
+    const notices = [];
+    f.options.notificationSender = async event => { notices.push(event.kind); return 'sent'; };
+    await f.step(); f.finishRuns();
+    await f.step(); f.finishRuns();
+    await f.step(); f.finishRuns();
+    assert.equal((await f.step()).status, 'testing');
+    assert.notEqual(f.refs.get('main'), mainSha);
+    assert.equal((await f.step()).status, 'testing');
+    f.finishRuns(failQa ? 'failure' : 'success');
+    if (!failQa) f.unavailableProvider();
+    assert.equal((await f.step()).status, 'blocked');
+    assert.equal(notices.length, 0);
+    assert.equal(f.statusData().notifications, undefined);
+    if (!failQa) {
+      f.availableProvider();
+      assert.equal((await f.step()).status, 'applied');
+      assert.deepEqual(notices, ['applied']);
+    }
+  }
+});
+
+test('an interrupted completion receipt leaves the claimed email unretried after reconciliation', async () => {
+  const f = fixture();
+  let sent = 0;
+  f.options.notificationSender = async () => {
+    assert.equal(f.statusData().notifications[0].status, 'processing');
+    sent++;
+    return 'sent';
+  };
+  await f.step(); f.finishRuns();
+  await f.step(); f.finishRuns();
+  await f.step(); f.finishRuns();
+  await f.step(); await f.step(); f.finishRuns();
+  f.failAppliedOutcomeWrite();
+  await assert.rejects(f.step(), /interrupted completion receipt write/);
+  assert.equal(f.statusData().notifications[0].status, 'processing');
+  f.failAppliedOutcomeWrite(false);
+  assert.equal((await f.step()).status, 'applied');
+  assert.equal((await f.step()).status, 'waiting');
+  assert.equal(sent, 1);
+  assert.equal(f.statusData().notifications[0].status, 'processing');
 });
 
 test('already installed versions and absent email configuration do not claim a fresh verified release', async () => {
@@ -369,6 +429,12 @@ test('already installed versions and absent email configuration do not claim a f
   assert.equal(installed.statusData().notifications, undefined);
   const absent = fixture();
   assert.equal((await absent.step()).status, 'testing');
+  assert.equal(absent.statusData().notifications, undefined);
+  absent.finishRuns(); await absent.step();
+  absent.finishRuns(); await absent.step();
+  absent.finishRuns(); await absent.step();
+  await absent.step(); absent.finishRuns();
+  assert.equal((await absent.step()).status, 'applied');
   assert.equal(absent.statusData().notifications[0].status, 'not-configured');
 });
 

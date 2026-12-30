@@ -195,11 +195,11 @@ function updateEntries(state, grant, status, message, id, cancellable, phase, no
   }
 }
 
-/** Persist a receipt before any delivery. The caller must supply an event
- * observed in the current trusted reconciliation, never replay an event just
- * because a branch writer stored a pending notification. Gmail's send API has
- * no idempotency key, so possibly accepted sends are never automatically retried. */
-async function deliverLifecycle({ api, state, baseSha, grant, kind, phase, message, id, now, sender }) {
+/** Persist the verified application receipt before delivery. The caller must
+ * have confirmed the exact merged release, final QA and private deployment.
+ * Gmail's send API has no idempotency key, so a possibly accepted send is never
+ * automatically retried. */
+async function deliverVerifiedApplication({ api, state, baseSha, grant, message, id, now, sender }) {
   try {
     if (state.data.notifications !== undefined && (!Array.isArray(state.data.notifications) || state.data.notifications.length > notificationMaximum)) return;
     // Older approvals cannot be revived under their immutable run identity.
@@ -208,8 +208,7 @@ async function deliverLifecycle({ api, state, baseSha, grant, kind, phase, messa
     const notices = (state.data.notifications ?? []).filter(notice => notice?.grantId === grant.id ||
       !Number.isFinite(Date.parse(notice?.updatedAt)) || now() - Date.parse(notice.updatedAt) < 60 * 24 * 60 * 60_000);
     const at = new Date(now()).toISOString();
-    const event = { grantId: grant.id, targets: grant.targets.map(({ name, from, to }) => ({ name, from, to })), kind, runId: id, at,
-      ...(kind === 'blocked' ? { reason: message } : {}) };
+    const event = { grantId: grant.id, targets: grant.targets.map(({ name, from, to }) => ({ name, from, to })), kind: 'applied', runId: id, at };
     const key = cloudNotificationKey(event);
     const matching = notices.filter(notice => notice?.id === key);
     if (matching.length > 1) return;
@@ -217,9 +216,9 @@ async function deliverLifecycle({ api, state, baseSha, grant, kind, phase, messa
     // The ledger is display/dedup evidence only. Unknown, in-flight or sent
     // results stay terminal even when a subsequent workflow run is interrupted.
     if (previous && (!['pending', 'not-configured', 'rejected'].includes(previous.status) ||
-      previous.grantId !== grant.id || previous.kind !== kind || previous.runId !== grant.runId || previous.runAttempt !== grant.runAttempt)) return;
+      previous.grantId !== grant.id || previous.kind !== 'applied' || previous.runId !== grant.runId || previous.runAttempt !== grant.runAttempt)) return;
     const write = async (status, extra = {}) => {
-      previous = { id: key, grantId: grant.id, runId: grant.runId, runAttempt: grant.runAttempt, kind, phase,
+      previous = { id: key, grantId: grant.id, runId: grant.runId, runAttempt: grant.runAttempt, kind: 'applied', phase: 'applied',
         updatedAt: new Date(now()).toISOString(), status, message, ...extra };
       state.data.notifications = [previous, ...notices.filter(notice => notice?.id !== key)].slice(0, notificationMaximum);
       await saveStatus(api, state, baseSha);
@@ -409,19 +408,11 @@ export async function runCloudUpdates(api, options, {
   }
   if (job) validateJob(job);
   let grant = job && approved.active.find(value => value.id === job.grantId);
-  let postMergeVerified = false;
 
-  const status = async (stateName, message, phase, notice) => {
+  const status = async (stateName, message, phase) => {
     const display = grant ?? approved.history?.find(value => value.id === job?.grantId);
     if (display) updateEntries(state, display, stateName, message, options.runId, !job?.mergeAttemptedAt && !job?.appliedSha, phase, now());
     await saveStatus(api, state, currentMain);
-    if (notice && display && job && grantKey(display) === job.grantId && isDeepStrictEqual(targetList(display), job.targets)) {
-      let verified = postMergeVerified;
-      if (!verified && notice !== 'applied') {
-        try { await activeGrant(api, job, readApprovals, now); verified = true; } catch { /* Revoked or unverifiable approval cannot authorize a notice. */ }
-      }
-      if (verified) await deliverLifecycle({ api, state, baseSha: currentMain, grant: display, kind: notice, phase, message, id: options.runId, now, sender: notificationSender });
-    }
     return { status: stateName, message };
   };
 
@@ -442,12 +433,11 @@ export async function runCloudUpdates(api, options, {
       const [base, released] = await Promise.all([readSnapshot(api, job.baseSha), readSnapshot(api, job.releaseSha)]);
       verifyTreeScope(base, released);
       verifyCloudTargetScope(base, released, job.targets);
-      postMergeVerified = true;
       // This is a post-merge check of actual repository state, not authority
       // to perform another merge. It may finish even after consent expires.
       const qa = await readQa(api, 'main', job.appliedSha, undefined, undefined, qaWorkflow, now());
       const security = await readQa(api, 'main', job.appliedSha, undefined, undefined, securityWorkflow, now());
-      if (qa.state === 'failed' || security.state === 'failed') return status('blocked', 'Update was applied, but post-release tests failed. Review the private build before any further update.', 'blocked', 'blocked');
+      if (qa.state === 'failed' || security.state === 'failed') return status('blocked', 'Update was applied, but post-release tests failed. Review the private build before any further update.', 'blocked');
       if (qa.state !== 'passed' || security.state !== 'passed') {
         requireCondition(await readRef(api, 'main') === job.appliedSha, 'Main advanced before post-release checks.');
         if (['missing', 'stale'].includes(qa.state)) await requestQaOnce(api, job, 'main', job.appliedSha, 'main', now());
@@ -458,14 +448,20 @@ export async function runCloudUpdates(api, options, {
       requireCondition(deploy.publishedDeployId === job.publishedDeployId, 'The published deployment changed after the release. Review the deployment lock.');
       // Retain the job through status and notification checkpoint writes so a
       // restart between observing success and claiming delivery can reverify it.
-      const completed = await status('applied', 'Cloud update and exact post-release checks passed. The new private build is Ready. Verify the signed-in editor before publication.', 'applied', 'applied');
+      const completed = await status('applied', 'Cloud update and exact post-release checks passed. The new private build is Ready. Verify the signed-in editor before publication.', 'applied');
+      // Send a single completion email for this exact approval group only
+      // after the independently verified release and its final checks passed.
+      const display = grant ?? approved.history?.find(value => value.id === job.grantId);
+      if (display && grantKey(display) === job.grantId && isDeepStrictEqual(targetList(display), job.targets)) {
+        await deliverVerifiedApplication({ api, state, baseSha: currentMain, grant: display, message: completed.message, id: options.runId, now, sender: notificationSender });
+      }
       state.data.job = null;
       await saveStatus(api, state, currentMain);
       return completed;
     }
     if (job && (!grant || job.baseSha !== currentMain)) {
       if (grant) {
-        const blocked = await status('blocked', 'Main changed during the approved cloud review. Inspect the isolated candidate and approve the exact versions again.', 'blocked', 'blocked');
+        const blocked = await status('blocked', 'Main changed during the approved cloud review. Inspect the isolated candidate and approve the exact versions again.', 'blocked');
         state.data.job = null;
         await saveStatus(api, state, currentMain);
         return blocked;
@@ -494,7 +490,7 @@ export async function runCloudUpdates(api, options, {
     if (!job.candidateSha) {
       await verifyEvidence(base, job.targets);
       await assertCurrent(api, job, readApprovals, now);
-      await status('testing', 'Preparing only the owner-approved versions and their required dependency changes.', 'preparing', 'started');
+      await status('testing', 'Preparing only the owner-approved versions and their required dependency changes.', 'preparing');
       const candidate = await resolve(base, job.targets);
       verifyCloudTargetScope(base, candidate, job.targets);
       await verifyArtifacts(base.lock, candidate.lock);
@@ -519,7 +515,7 @@ export async function runCloudUpdates(api, options, {
     const candidate = await validateCandidate(api, job, base, verifyEvidence, verifyArtifacts, resolve);
     const candidateQa = await readQa(api, job.candidateBranch, job.candidateSha, undefined, undefined, qaWorkflow, now());
     if (candidateQa.state === 'failed') {
-      const blocked = await status('blocked', 'The approved versions failed compatibility or security tests. Nothing was applied.', 'blocked', 'blocked');
+      const blocked = await status('blocked', 'The approved versions failed compatibility or security tests. Nothing was applied.', 'blocked');
       state.data.job = null;
       await saveStatus(api, state, currentMain);
       return blocked;
@@ -557,7 +553,7 @@ export async function runCloudUpdates(api, options, {
     }
     await verifyStage(api, job, candidate);
     const stageQa = await readQa(api, stageBranch, job.stageSha, undefined, undefined, qaWorkflow, now());
-    if (stageQa.state === 'failed') return status('blocked', 'Private staging tests failed. Nothing was applied to main.', 'blocked', 'blocked');
+    if (stageQa.state === 'failed') return status('blocked', 'Private staging tests failed. Nothing was applied to main.', 'blocked');
     if (stageQa.state !== 'passed') {
       if (['missing', 'stale'].includes(stageQa.state)) {
         await assertCurrent(api, job, readApprovals, now);
@@ -603,7 +599,7 @@ export async function runCloudUpdates(api, options, {
     requireCondition(pr.state === 'open' && pr.merged === false && pr.draft === false && pr.base.sha === job.baseSha,
       'The exact release pull request no longer matches current main. Review it separately.');
     const releaseQa = await readQa(api, job.releaseBranch, job.releaseSha, pr, job.baseSha, qaWorkflow, now());
-    if (releaseQa.state === 'failed') return status('blocked', 'The protected release pull request failed its compatibility or security checks. Nothing was applied.', 'blocked', 'blocked');
+    if (releaseQa.state === 'failed') return status('blocked', 'The protected release pull request failed its compatibility or security checks. Nothing was applied.', 'blocked');
     if (releaseQa.state !== 'passed' || pr.mergeable !== true) return status('ready', 'Waiting for passing protected release pull-request tests and mergeability.', 'release-checks');
     requireCondition(!job.mergeAttemptedAt, 'A prior release merge could not be confirmed. Review the exact pull request before retrying.');
     // Reconfirm all independent gates immediately before the normal merge.
@@ -621,9 +617,9 @@ export async function runCloudUpdates(api, options, {
     ]);
     requireCondition(finalChecks.every(result => result.state === 'passed'), 'Fresh exact release tests are no longer passing.');
     job.mergeAttemptedAt = now();
-    await status('ready', 'Final checks passed. The protected release is being applied.', 'applying', 'applying');
-    // Delivery is best-effort and may take time. Recheck publication evidence
-    // and exact owner authorization after it, immediately before the merge.
+    await status('ready', 'Final checks passed. The protected release is being applied.', 'applying');
+    // Recheck publication evidence and exact owner authorization after the
+    // durable application checkpoint, immediately before the merge.
     await verifyPrivateBuilds();
     await assertCurrent(api, job, readApprovals, now);
     let merged;
@@ -643,7 +639,7 @@ export async function runCloudUpdates(api, options, {
     // Persist a fail-closed, retryable state without mutating candidate or main.
     // Hard test failures stay blocked; unavailable evidence can be checked by
     // the next scheduled run while the exact owner authorization remains fresh.
-    return status('blocked', message, 'blocked', 'blocked');
+    return status('blocked', message, 'blocked');
   }
 }
 

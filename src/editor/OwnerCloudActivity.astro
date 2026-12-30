@@ -10,12 +10,21 @@ interface Props {
 const { owner, cloud } = Astro.props;
 const available = owner && cloud?.state === 'available';
 const view = ownerCloudProgressView(available ? cloud : undefined);
-const visibleGroups = [...view.pending, ...view.completed.slice(0, 2)];
+const recentImplemented = view.completed.filter(group => group.phase === 'applied' && group.updatedAt)
+  .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')).slice(0, 2);
+const recentIds = new Set(recentImplemented.map(group => group.grantId));
+const activitySections = [
+  { kind: 'current', label: 'Current updates', groups: view.pending },
+  { kind: 'implemented', label: 'Recently implemented', groups: recentImplemented },
+  { kind: 'history', label: 'History', groups: view.completed.filter(group => !recentIds.has(group.grantId)) },
+].filter(section => section.kind !== 'history' || section.groups.length > 0);
+const activeProblem = view.pending.some(group => group.phase === 'blocked' || group.phase === 'unknown');
+const deliveryProblem = view.emails.some(mail => mail.status === 'rejected' || mail.status === 'unknown' || mail.status === 'not-configured');
 const dateFormat = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' });
 const formatted = (value?: string) => value ? `${dateFormat.format(new Date(value))} (PH)` : 'Time not recorded';
-function groupLabel(grantId: string) {
+function groupLabel(grantId: string, implemented = false) {
   const targets = view.targetsByGrant.get(grantId) ?? [];
-  return targets.length === 1 ? `${targets[0].name} ${targets[0].to}` : `${targets.length} approved versions`;
+  return targets.length === 1 ? `${targets[0].name} ${targets[0].to}` : `${targets.length} ${implemented ? 'versions updated' : 'approved versions'}`;
 }
 const mailKinds = { started: 'Update started', applying: 'Update being applied', applied: 'Update verified', blocked: 'Update needs attention' };
 ---
@@ -23,40 +32,49 @@ const mailKinds = { started: 'Update started', applying: 'Update being applied',
 <section class="activity-card" aria-labelledby="owner-cloud-activity-title" data-owner-cloud-activity={available ? 'available' : 'unavailable'}
   data-cloud-progress-snapshot={available ? JSON.stringify(view.summary) : undefined}>
   <div class="activity-heading">
-    <h2 id="owner-cloud-activity-title">Automatic update activity</h2>
-    <span class="activity-badge neutral">{available ? `${view.notices.length} recent notification${view.notices.length === 1 ? '' : 's'}` : 'Status unavailable'}</span>
+    <h2 id="owner-cloud-activity-title">Update status</h2>
+    <span class:list={['activity-badge', activeProblem ? 'attention' : 'neutral']}>{available ? `${view.pending.length} pending approval${view.pending.length === 1 ? '' : 's'}` : 'Status unavailable'}</span>
   </div>
   {available ? <>
-    <p class="activity-description">Cloud checks run automatically. Current progress refreshes while this editor is open, and recent activity remains visible after a reload.</p>
-    {visibleGroups.length ? <div class="cloud-groups">
-      {visibleGroups.map(group => <article class="progress-group" data-cloud-progress-group={group.grantId} data-cloud-phase={group.phase}>
+    <p class="activity-description">Progress refreshes while this editor is open.</p>
+    {activitySections.map(section => {
+      const historical = section.kind === 'history';
+      const implemented = section.kind === 'implemented';
+      const Wrapper = historical ? 'details' : 'div';
+      return <Wrapper class:list={[historical ? 'activity-history archived-groups' : 'activity-result-section']}>
+      {historical ? <summary>{section.label} <span class="activity-badge neutral">{section.groups.length}</span></summary> : <h3>{section.label}</h3>}
+      {!section.groups.length && <p class="activity-description empty-state">{implemented ? view.completed.some(group => group.phase === 'applied') ? 'Earlier implemented updates are available in History. No recent completion date is recorded.' : 'No verified cloud updates implemented yet.' : 'No scheduled or in-progress cloud updates.'}</p>}
+      <div class="cloud-groups">
+      {section.groups.map(group => <article class="progress-group" data-cloud-progress-group={group.grantId} data-cloud-phase={group.phase}>
         <div class="activity-heading">
-          <strong>{groupLabel(group.grantId)}</strong>
+          <strong>{groupLabel(group.grantId, group.phase === 'applied')}</strong>
           <span class:list={['activity-badge', cloudPhaseTone(group.phase)]}>
             {cloudPhaseRunning(group.phase) && <span class="activity-spinner" aria-hidden="true"></span>}
             {cloudPhaseLabels[group.phase]}
           </span>
         </div>
-        {group.phase === 'cooldown' && group.eligibleAt && <p class="activity-description">Checks can start after {formatted(group.eligibleAt)}.</p>}
-        {group.message && <p class="activity-description">{group.message}</p>}
+        {group.phase === 'cooldown' && group.eligibleAt && <p class="activity-description"><strong>Eligible after</strong> {formatted(group.eligibleAt)}</p>}
+        {group.phase === 'blocked' && group.message && <p class="activity-description">{group.message}</p>}
         {group.phase === 'unknown' && <p class="activity-description">The reported versions need matching status evidence. Refresh to check the latest result.</p>}
-        {group.currentSteps.length > 0 && <ol class="cloud-steps" aria-label="Cloud update verification steps">
-          {group.currentSteps.map((step, index) => <li data-cloud-step={step.state} aria-current={step.state === 'current' || step.state === 'blocked' ? 'step' : undefined}>
-            <span class="step-symbol" aria-hidden="true">{step.state === 'complete' ? '✓' : step.state === 'blocked' ? '!' : index + 1}</span>
-            <span><strong>{step.label}</strong><small>{step.state === 'complete' ? 'Complete' : step.state === 'blocked' ? 'Needs attention' : step.state === 'current' ? 'Current step' : 'Waiting'}</small></span>
-          </li>)}
-        </ol>}
+        {implemented && <ul class="approved-versions implemented-versions" aria-label="Implemented versions">
+          {group.targets.map(target => <li>{target.name}<span>{target.from} → {target.to}</span></li>)}
+        </ul>}
         <div class="activity-links">
-          <span class="activity-secondary">{group.updatedAt ? `Status updated ${formatted(group.updatedAt)}` : 'Latest recorded status'}</span>
+          <span class="activity-secondary">{group.updatedAt ? `${group.phase === 'applied' ? 'Implemented' : 'Status updated'} ${formatted(group.updatedAt)}` : 'Latest recorded status'}</span>
           {group.runUrl && <a href={group.runUrl} target="_blank" rel="noopener noreferrer">View results</a>}
-          <details class="activity-disclosure"><summary>View approved versions</summary>
-            <ul class="approved-versions">{group.targets.map(target => <li>{target.name} <span>{target.from} → {target.to}</span></li>)}</ul>
-          </details>
+          {!implemented ? <details class="activity-disclosure"><summary>View update details</summary>
+            {group.message && group.phase !== 'blocked' && <p class="activity-description">{group.message}</p>}
+            <ul class="approved-versions" aria-label="Approved versions">{group.targets.map(target => <li>{target.name} <span>{target.from} → {target.to}</span></li>)}</ul>
+          </details> : group.message && <details class="activity-disclosure"><summary>Verification details</summary>
+            <p class="activity-description">{group.message}</p>
+          </details>}
         </div>
       </article>)}
-    </div> : <p class="activity-description">No cloud update activity has been recorded yet.</p>}
-    {view.notices.length > 0 && <details class="activity-history" open>
-      <summary>Recent update notifications <span class="activity-badge neutral">{view.notices.length}</span></summary>
+      </div>
+      </Wrapper>;
+    })}
+    {view.notices.length > 0 && <details class="activity-history" open={activeProblem}>
+      <summary>Recent update notifications <span class:list={['activity-badge', activeProblem ? 'attention' : 'neutral']}>{view.notices.length}</span></summary>
       <ul class="activity-history-list" aria-label="Cloud update notifications" tabindex="0">
         {view.notices.map(notice => <li data-cloud-notice={notice.id}>
           <div><strong>{cloudPhaseLabels[notice.phase]} · {groupLabel(notice.grantId)}</strong>
@@ -67,8 +85,8 @@ const mailKinds = { started: 'Update started', applying: 'Update being applied',
         </li>)}
       </ul>
     </details>}
-    <details class="activity-history" open={view.emails.some(mail => mail.status === 'rejected' || mail.status === 'unknown' || mail.status === 'not-configured')}>
-      <summary>Email notification delivery <span class="activity-badge neutral">{view.emails.length}</span></summary>
+    <details class="activity-history" open={deliveryProblem}>
+      <summary>Email notification delivery <span class:list={['activity-badge', deliveryProblem ? 'attention' : 'neutral']}>{view.emails.length}</span></summary>
       {view.emails.length ? <ul class="activity-history-list" aria-label="Cloud update email delivery" tabindex="0">
         {view.emails.map(mail => <li data-cloud-email-status={mail.status}>
           <div><strong>{mailKinds[mail.kind]} · {groupLabel(mail.grantId)}</strong><span class="activity-secondary">{formatted(mail.updatedAt)}</span>
@@ -82,13 +100,15 @@ const mailKinds = { started: 'Update started', applying: 'Update being applied',
 </section>
 
 <style>
-  .activity-card { display: grid; gap: 11px; min-width: 0; padding: 16px; background: #fff; border: 1px solid #d6dfe9; border-radius: 10px; }
-  h2, p, ol, ul { margin: 0; }
+  .activity-card { display: grid; gap: 10px; min-width: 0; padding: 16px; background: #fff; border: 1px solid #d6dfe9; border-radius: 10px; }
+  h2, h3, p, ul { margin: 0; }
   h2 { font-size: 1.08rem; line-height: 1.35; }
+  h3 { color: #263e5c; font-size: .9rem; }
   a { color: #244f8f; text-underline-offset: 2px; }
   a:focus-visible, summary:focus-visible, ul[tabindex]:focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
   .activity-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
-  .activity-description { color: #52627a; overflow-wrap: anywhere; }
+  .activity-description { color: #52627a; line-height: 1.5; overflow-wrap: anywhere; }
+  .activity-description strong { color: #263e5c; }
   .activity-secondary { display: block; color: #52627a; font-size: .82rem; }
   .activity-badge { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 9px; border: 1px solid transparent; border-radius: 999px; font-size: .78rem; line-height: 1.4; font-weight: 650; }
   .activity-badge.neutral { color: #43516a; background: #eef2f7; border-color: #d9e0e9; }
@@ -97,33 +117,38 @@ const mailKinds = { started: 'Update started', applying: 'Update being applied',
   .activity-badge.bad { color: #a32326; background: #fce9e9; border-color: #f2caca; }
   .activity-spinner { width: 10px; height: 10px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: activity-spin 1s linear infinite; }
   @keyframes activity-spin { to { transform: rotate(360deg); } }
-  .cloud-groups { display: grid; gap: 9px; }
-  .progress-group { display: grid; gap: 8px; padding: 12px; min-width: 0; border: 1px solid #d6dfe9; border-radius: 8px; background: #f9fbfe; }
-  .cloud-steps { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; padding: 0; list-style: none; }
-  .cloud-steps li { display: grid; align-content: start; gap: 5px; color: #52627a; min-width: 0; overflow-wrap: anywhere; }
-  .cloud-steps li strong { display: block; font-size: .82rem; }
-  .cloud-steps li small { font-size: .75rem; }
-  .step-symbol { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 1px solid #a7b5c7; border-radius: 50%; box-sizing: border-box; font-size: .8rem; font-weight: 700; }
-  [data-cloud-step='complete'] .step-symbol { color: #195e45; border-color: #b2d9c6; background: #e4f6ed; }
-  [data-cloud-step='current'] .step-symbol { color: #fff; background: #244f8f; border-color: #244f8f; }
-  [data-cloud-step='blocked'] .step-symbol { color: #a32326; border-color: #e3a3a3; background: #fce9e9; }
-  .activity-links { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-start; }
-  .activity-disclosure summary, .activity-history summary { cursor: pointer; color: #244f8f; font-weight: 650; }
+  .activity-result-section { display: grid; gap: 7px; }
+  .cloud-groups { display: grid; gap: 8px; }
+  .progress-group { display: grid; gap: 7px; padding: 12px; min-width: 0; border: 1px solid #d6dfe9; border-radius: 8px; background: #f9fbfe; }
+  .progress-group .activity-heading > strong { color: #16243b; font-size: .98rem; }
+  .progress-group[data-cloud-phase='blocked'] { background: #fffbf2; border-color: #e4cb8c; }
+  .progress-group[data-cloud-phase='applied'] { border-color: #c9ead9; background: #f5fbf7; }
+  .activity-links { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: flex-start; padding-top: 7px; border-top: 1px solid #e1e7ef; font-size: .84rem; }
+  .activity-links > .activity-secondary { margin-right: auto; }
+  .activity-disclosure summary, .activity-history summary { cursor: pointer; color: #263e5c; font-weight: 650; }
+  .activity-disclosure > .activity-description { margin-top: 6px; font-size: .82rem; }
   .approved-versions { margin-top: 7px; padding-left: 18px; font-size: .85rem; overflow-wrap: anywhere; }
   .approved-versions span { display: block; color: #52627a; }
-  .activity-history { border: 1px solid #d6dfe9; border-radius: 8px; padding: 9px 12px; min-width: 0; }
-  .activity-history summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .activity-history > p { margin-top: 8px; }
-  .activity-history-list { list-style: none; padding: 0; margin-top: 8px; display: grid; max-height: 28rem; overflow-y: auto; }
-  .activity-history-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; border-top: 1px solid #e4e9f1; gap: 8px 12px; padding: 9px 0; min-width: 0; overflow-wrap: anywhere; }
+  .implemented-versions { margin-top: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 5px 18px; }
+  .activity-history { min-width: 0; border-top: 1px solid #e1e7ef; }
+  .activity-history > summary { display: flex; align-items: center; gap: 8px; min-height: 39px; padding-block: 6px; box-sizing: border-box; font-size: .9rem; list-style: none; }
+  .activity-history > summary::-webkit-details-marker { display: none; }
+  .activity-history > summary::after { content: ''; width: 7px; height: 7px; flex: 0 0 7px; margin-right: 3px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); }
+  .activity-history[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
+  .activity-history > summary .activity-badge { margin-left: auto; }
+  .activity-history > summary:hover { color: #244f8f; }
+  .activity-history > p { margin-top: 4px; }
+  .activity-history-list { list-style: none; padding: 0; margin-top: 3px; display: grid; max-height: 25rem; overflow-y: auto; }
+  .activity-history-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; border-top: 1px solid #e4e9f1; gap: 7px 12px; padding: 8px 0; min-width: 0; overflow-wrap: anywhere; }
   .activity-history-list li strong { font-size: .88rem; }
   .activity-history-list li p { font-size: .85rem; margin-top: 3px; }
-  @media (max-width: 800px) { .cloud-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .archived-groups .progress-group { background: #fff; }
+  .empty-state { padding: 3px 0; font-size: .85rem; }
   @media (max-width: 540px) {
     .activity-card { padding: 13px; }
-    .cloud-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-    .cloud-steps li { grid-template-columns: 24px minmax(0, 1fr); align-items: center; }
+    .activity-links > .activity-secondary { flex-basis: 100%; }
     .activity-history-list li { grid-template-columns: minmax(0, 1fr); }
+    .implemented-versions { grid-template-columns: minmax(0, 1fr); }
   }
   @media (prefers-reduced-motion: reduce) { .activity-spinner { animation: none; } }
 </style>

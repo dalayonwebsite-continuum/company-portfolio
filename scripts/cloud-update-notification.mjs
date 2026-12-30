@@ -13,37 +13,25 @@ const packageName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const stableVersion = /^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/;
 const validId = value => Number.isSafeInteger(value) && value > 0;
 const compare = (left, right) => left.split('.').map(Number).reduce((order, part, index) => order || part - Number(right.split('.')[index]), 0);
-const phases = {
-  started: {
-    subject: '[DALAYON System Updates] Approved updates started', title: 'Approved updates have started',
-    intro: 'The cloud workflow has started preparing and testing your exact approved updates. It can continue while your computer is off.',
-    note: 'The workflow checks compatibility, security and private staging before applying eligible changes.',
-  },
-  applying: {
-    subject: '[DALAYON System Updates] Approved updates entering application', title: 'Approved updates are ready to apply',
-    intro: 'The required compatibility, security and private staging checks passed. The cloud workflow is entering the final protected application step for your exact approved versions.',
-    note: 'The workflow will recheck owner permission and current release evidence before applying the updates. Final private build verification follows.',
-  },
+// Legacy kinds remain valid only for calculating historical deduplication keys.
+// New Gmail delivery is restricted to completed applications and owner samples.
+const knownKinds = new Set(['started', 'applying', 'applied', 'blocked', 'sample']);
+const templates = {
   applied: {
-    subject: '[DALAYON System Updates] Updates applied and verified', title: 'Approved updates were verified',
-    intro: 'The approved package versions were applied and the final compatibility checks and private deployment verification passed.',
-    note: 'Open the exact workflow results to review the new build. Website publication remains a separate owner decision.',
-  },
-  blocked: {
-    subject: '[DALAYON System Updates] Update needs review', title: 'An approved update needs attention',
-    intro: 'The cloud workflow paused because a required verification could not be completed.',
-    note: 'Open the exact workflow results to review the current state and any remaining checks before continuing.',
+    subject: '[DALAYON System Updates] Updates implemented', title: 'Updates implemented',
+    intro: 'Your approved updates were implemented successfully. The final compatibility, security and private deployment checks passed.',
+    note: 'Review the exact workflow results to see the completed update.',
   },
   sample: {
-    subject: '[TEST] DALAYON System Updates notification sample', title: 'Test notification',
-    intro: '[TEST] This is a fictional example of an owner-approved update notification. No real update was started or applied.',
-    note: 'Use the review button to test the workflow link. Publication and the real update queue are unaffected.',
+    subject: '[TEST] DALAYON System Updates implemented notification sample', title: 'Sample: Updates implemented',
+    intro: '[TEST] This is a fictional example of the completed update email. No real update was started or applied.',
+    note: 'Use the review button to test the workflow link.',
   },
 };
 
 function eventScope(event) {
   const grant = typeof event?.grantId === 'string' && /^([1-9]\d*)-([1-9]\d*)$/.exec(event.grantId);
-  if (!grant || !validId(Number(grant[1])) || !validId(Number(grant[2])) || !Object.hasOwn(phases, event.kind) ||
+  if (!grant || !validId(Number(grant[1])) || !validId(Number(grant[2])) || !knownKinds.has(event.kind) ||
       !Array.isArray(event.targets) || !event.targets.length || event.targets.length > 12 || !event.targets.every(target =>
         target && typeof target.name === 'string' && target.name.length <= 214 && packageName.test(target.name) &&
         typeof target.from === 'string' && typeof target.to === 'string' && stableVersion.test(target.from) && stableVersion.test(target.to) &&
@@ -62,19 +50,20 @@ export function renderCloudUpdateNotification(event) {
   const scope = eventScope(event);
   const at = typeof event.at === 'string' ? Date.parse(event.at) : NaN;
   if (!validId(event.runId) || !Number.isFinite(at)) throw new Error('Invalid cloud update notification evidence.');
-  const phase = phases[scope.kind];
+  const phase = templates[scope.kind];
+  if (!phase) throw new Error('Only a verified implemented update or explicit sample can create an email.');
   const sample = scope.kind === 'sample';
   const time = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', day: 'numeric', month: 'long', year: 'numeric',
     hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(at)) + ' PHT';
   return { subject: phase.subject, body: renderDalayonEmail({
     eyebrow: 'SYSTEM UPDATES', title: phase.title, intro: phase.intro,
-    sections: [{ heading: sample ? 'Fictional example version' : 'Owner-approved versions', rows: scope.targets.map(({ name, from, to }) => ({ label: name, value: from + ' → ' + to })) },
-      { heading: 'Update status', text: phase.note, rows: [{ label: 'Recorded at', value: time }] }],
+    sections: [{ heading: sample ? 'Example implemented version' : 'Implemented updates', rows: scope.targets.map(({ name, from, to }) => ({ label: name, value: from + ' → ' + to })) },
+      { heading: 'Update status', text: phase.note, rows: [{ label: sample ? 'Sample recorded at' : 'Verified at', value: time }] }],
     // The immutable workflow run is the reliable owner destination while private
     // preview authorization changes. Never accept a URL or diagnosis from a marker.
     actions: [{ label: 'Review update results', url: runRoot + event.runId }],
     footer: sample ? 'Sample only. No product, website, customer or update state was changed. Website publication remains on hold.' :
-      'Automatic notification for your approved system update. Website publication requires your separate approval.',
+      'Website publication requires your separate approval.',
   }) };
 }
 
@@ -145,6 +134,7 @@ export function createCloudUpdateNotificationSender(environment = process.env, f
   const settings = senderSettings(environment);
   if (!settings) return undefined;
   return async event => {
+    if (event?.kind !== 'applied' && event?.kind !== 'sample') return 'rejected';
     let raw, token;
     try {
       const key = cloudNotificationKey(event);

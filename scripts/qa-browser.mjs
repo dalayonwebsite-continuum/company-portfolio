@@ -279,7 +279,28 @@ async function followUpdateDashboardLink(root, link) {
 }
 
 async function verifySystemUpdatesLayout(root) {
-  const cloudActivity = root.getByRole('region', { name: 'Automatic update activity' });
+  const overview = root.getByRole('region', { name: 'Update overview' });
+  await overview.waitFor({ state: 'visible' });
+  assert.deepEqual(await overview.locator('.owner-overview > div > span').allTextContents(), [
+    'Updates you can approve', 'Owner approvals pending', 'Updates needing review',
+  ], 'The overview must surface the three actionable owner counts first.');
+  await overview.getByText('Last technology check (PH)', { exact: false }).waitFor({ state: 'visible' });
+  const ownerNavigation = overview.getByRole('navigation', { name: 'Update dashboard navigation' });
+  await ownerNavigation.waitFor({ state: 'visible' });
+  const ownerLinks = ownerNavigation.getByRole('link');
+  assert.deepEqual(await ownerLinks.evaluateAll(items => items.map(item => item.getAttribute('href'))), [
+    '#owner-technologies-title', '#owner-cloud-activity-title', '#advanced-update-controls',
+  ], 'Owner navigation must put technologies and cloud activity ahead of advanced controls.');
+  assert.ok(await overview.evaluate(element => {
+    const panel = element.getBoundingClientRect();
+    const content = [...element.querySelectorAll('.owner-overview > div, nav[aria-label="Update dashboard navigation"] a')];
+    return content.length === 6 && content.every(item => {
+      const bounds = item.getBoundingClientRect();
+      return bounds.width >= 24 && bounds.height >= 24 && bounds.left >= panel.left - 1 && bounds.right <= panel.right + 1 &&
+        bounds.left >= -1 && bounds.right <= innerWidth + 1;
+    });
+  }), 'Owner overview counts and navigation must remain visible and contained at the current viewport.');
+  const cloudActivity = root.getByRole('region', { name: 'Update status' });
   await cloudActivity.waitFor({ state: 'visible' });
   assert.equal(await cloudActivity.getAttribute('data-owner-cloud-activity'), 'unavailable', 'Credential-free local QA must not expose owner update records.');
   assert.equal(await cloudActivity.getAttribute('data-cloud-progress-snapshot'), null);
@@ -291,19 +312,44 @@ async function verifySystemUpdatesLayout(root) {
   const astro = technologies.locator('[data-owner-technology-row="astro"]');
   await astro.getByText('Current', { exact: true }).waitFor({ state: 'visible' });
   await astro.getByText('Available', { exact: true }).waitFor({ state: 'visible' });
+  assert.ok(await astro.evaluate(row => {
+    const bounds = row.getBoundingClientRect();
+    const columns = [...row.querySelectorAll(':scope > div, .technology-versions > .version')].map(item => item.getBoundingClientRect());
+    const fits = columns.length === 6 && columns.every(rect => rect.width > 0 && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 &&
+      rect.left >= -1 && rect.right <= innerWidth + 1);
+    if (!fits || innerWidth < 360 || innerWidth > 600) return fits;
+    const [current, available] = [...row.querySelectorAll('.technology-versions > .version')].map(item => item.getBoundingClientRect());
+    return Math.abs(current.top - available.top) <= 1 && available.left >= current.right - 1;
+  }), 'Version, update status and action columns must fit the actual technology row at the current viewport.');
   const advanced = root.locator('details[data-advanced-updates]');
   const navigation = root.getByRole('navigation', { name: 'System Updates sections' });
-  if (await advanced.getAttribute('open') === null) {
+  const wasCollapsed = await advanced.getAttribute('open') === null;
+  if (wasCollapsed) {
     assert.equal(await navigation.isVisible(), false, 'Technical controls must stay collapsed on first load.');
-    await advanced.getByText('Advanced update controls', { exact: true }).press('Enter');
+    const summary = advanced.locator(':scope > summary');
+    await summary.press('Enter');
+    assert.ok(await advanced.evaluate(element => element.open), 'The advanced controls must support keyboard expansion.');
+    await summary.press('Enter');
+    assert.equal(await advanced.evaluate(element => element.open), false, 'The advanced controls must support keyboard collapse.');
   }
+  const main = root.locator('main');
+  assert.ok(await main.evaluate(element => {
+    const order = ['owner-overview-title', 'owner-cloud-activity-title', 'owner-technologies-title', 'advanced-update-controls'];
+    const sections = order.map(id => element.querySelector(`#${id}`));
+    return sections.every(Boolean) && sections.slice(1).every((section, index) =>
+      Boolean(sections[index].compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING));
+  }), 'The owner overview and cloud activity must precede the technology list and advanced controls.');
+  for (const link of await ownerLinks.all()) {
+    await assertControlContrast(link, 'Owner overview section navigation');
+    await followUpdateDashboardLink(root, link);
+  }
+  assert.ok(await advanced.evaluate(element => element.open), 'The owner overview advanced link must expand its technical controls.');
   await navigation.waitFor({ state: 'visible' });
   const links = navigation.getByRole('link');
   assert.deepEqual(await links.evaluateAll(items => items.map(item => item.getAttribute('href'))), [
     '#attention-title', '#batch-title', '#updates-title', '#staging-title', '#release-title',
     '#technology-stack-title', '#typescript-migration-title', '#security-title', '#history-title',
   ], 'The section navigation must prioritize update review and approval before technical details.');
-  const main = root.locator('main');
   assert.ok(await main.evaluate(element => {
     const order = ['owner-technologies-title', 'attention-title', 'batch-title', 'updates-title', 'staging-title', 'release-title', 'technology-stack-title'];
     const headings = order.map(id => element.querySelector(`#${id}`));
@@ -1263,18 +1309,22 @@ async function editorChecks() {
       await mockSystem.locator('[data-editor-feedback="success"]').getByText('Cancellation recorded for this exact version.', { exact: false }).waitFor();
       assert.equal(dispatches, 5);
 
-      // Scheduled cloud actions are performed elsewhere. Real phase changes on
-      // the next verified dashboard snapshot announce once per exact grant.
+      // Scheduled cloud actions are performed elsewhere. Only meaningful
+      // owner-facing status changes announce once per exact verified grant.
       mockState = 'cloud-cooldown';
       await mockSystem.reload({ waitUntil: 'domcontentloaded' });
       assert.equal(await mockSystem.locator('[data-editor-feedback]').count(), 0, 'First observation should display history without replaying popups.');
-      const phases = [ ['candidate-tests', 'info', 'Compatibility and security tests'], ['staging', 'info', 'Private preview tests'],
-        ['release-checks', 'info', 'Final release checks'], ['applying', 'info', 'Applying approved update'],
-        ['post-release', 'info', 'Verifying applied update'], ['blocked', 'warning', 'Needs attention'], ['applied', 'success', 'Update verified'] ];
+      const phases = [ ['candidate-tests'], ['staging'], ['release-checks'], ['applying'], ['post-release'],
+        ['blocked', 'warning', 'Needs attention'], ['applied', 'success', 'Implemented'] ];
       for (const [phase, tone, label] of phases) {
         mockState = `cloud-${phase}`;
         await mockSystem.reload({ waitUntil: 'domcontentloaded' });
-        const notification = mockSystem.locator(`[data-editor-feedback="${tone}"]`).getByText(`${label} · 5 approved versions. See Automatic update activity.`, { exact: true });
+        await mockSystem.waitForFunction(expected => JSON.parse(sessionStorage.getItem('dalayon-owner-cloud-progress') ?? '[]').some(group => group.phase === expected), phase);
+        if (!tone) {
+          assert.equal(await mockSystem.locator('[data-editor-feedback]').count(), 0, 'Internal phases must not trigger an additional progress popup.');
+          continue;
+        }
+        const notification = mockSystem.locator(`[data-editor-feedback="${tone}"]`).getByText(`${label} · 5 approved versions. See Update status.`, { exact: true });
         await notification.waitFor({ state: 'visible' });
         assert.equal(await notification.count(), 1, 'A five-package approval must announce its current stage only once.');
         await mockSystem.reload({ waitUntil: 'domcontentloaded' });
