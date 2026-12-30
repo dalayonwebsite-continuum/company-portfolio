@@ -365,7 +365,7 @@ export async function runCloudUpdates(api, options, {
         if (['missing', 'stale'].includes(security.state)) await requestQaOnce(api, job, 'main', job.appliedSha, 'security', now(), securityWorkflow);
         return status('testing', 'Update applied to main. Exact post-release security and compatibility checks are still running.');
       }
-      const deploy = await verifyDeploy({ api, sha: job.appliedSha, branch: 'main', netlifyToken: options.netlifyToken, siteId: options.siteId });
+      const deploy = await verifyDeploy({ api, sha: job.appliedSha, branch: 'main', netlifyToken: options.netlifyToken, siteId: options.siteId, liveVisibility: options.liveVisibility });
       requireCondition(deploy.publishedDeployId === job.publishedDeployId, 'The published deployment changed after the release. Review the deployment lock.');
       state.data.job = null;
       return status('applied', 'Cloud update and exact post-release checks passed. The new private build is Ready. Verify the signed-in editor before publication.');
@@ -437,7 +437,7 @@ export async function runCloudUpdates(api, options, {
       // readiness and the publication lock. A manual stage is never replaced.
       requireCondition(typeof createPull === 'function', 'Candidate tests passed. A separately authorized cloud pull-request connection is required before staging.');
       await verifyMainRules(api);
-      const baseline = await verifyDeploy({ api, sha: job.baseSha, branch: 'main', netlifyToken: options.netlifyToken, siteId: options.siteId });
+      const baseline = await verifyDeploy({ api, sha: job.baseSha, branch: 'main', netlifyToken: options.netlifyToken, siteId: options.siteId, liveVisibility: options.liveVisibility });
       const previous = await stageAvailable(api, job, base);
       await assertCurrent(api, job, readApprovals, now);
       const stageCommit = previous && await commit(api, previous);
@@ -468,8 +468,8 @@ export async function runCloudUpdates(api, options, {
     }
     const verifyPrivateBuilds = async () => {
       const [baseline, staged] = await Promise.all([
-        verifyDeploy({ api, sha: job.baseSha, branch: 'main', netlifyToken: options.netlifyToken, siteId: options.siteId }),
-        verifyDeploy({ api, sha: job.stageSha, branch: stageBranch, netlifyToken: options.netlifyToken, siteId: options.siteId }),
+        verifyDeploy({ api, sha: job.baseSha, branch: 'main', netlifyToken: options.netlifyToken, siteId: options.siteId, liveVisibility: options.liveVisibility }),
+        verifyDeploy({ api, sha: job.stageSha, branch: stageBranch, netlifyToken: options.netlifyToken, siteId: options.siteId, liveVisibility: options.liveVisibility }),
       ]);
       requireCondition(typeof job.publishedDeployId === 'string' && baseline.publishedDeployId === job.publishedDeployId && staged.publishedDeployId === job.publishedDeployId,
         'Publication lock or published deployment changed; owner review is required.');
@@ -564,12 +564,14 @@ async function main() {
     await prApi.request('/pulls?state=open&per_page=1');
     await verifyMainRules(api);
     const deploy = await verifyCloudDeployment({ api, sha: env.GITHUB_SHA, branch: 'main',
-      netlifyToken: env.DALAYON_CLOUD_UPDATE_NETLIFY_TOKEN, siteId: env.DALAYON_CLOUD_UPDATE_NETLIFY_SITE_ID });
+      netlifyToken: env.DALAYON_CLOUD_UPDATE_NETLIFY_TOKEN, siteId: env.DALAYON_CLOUD_UPDATE_NETLIFY_SITE_ID,
+      liveVisibility: env.DALAYON_CLOUD_UPDATE_LIVE_VISIBILITY || 'private' });
     console.log(`Read-only cloud verification passed for private deploy ${deploy.deployId}. Published deploy ${deploy.publishedDeployId} remains locked.`);
     return;
   }
   const result = await runCloudUpdates(api, { workflowSha: env.GITHUB_SHA, runId: Number(env.GITHUB_RUN_ID),
-    netlifyToken: env.DALAYON_CLOUD_UPDATE_NETLIFY_TOKEN, siteId: env.DALAYON_CLOUD_UPDATE_NETLIFY_SITE_ID },
+    netlifyToken: env.DALAYON_CLOUD_UPDATE_NETLIFY_TOKEN, siteId: env.DALAYON_CLOUD_UPDATE_NETLIFY_SITE_ID,
+    liveVisibility: env.DALAYON_CLOUD_UPDATE_LIVE_VISIBILITY || 'private' },
   { createPull: prApi ? body => prApi.request('/pulls', { method: 'POST', body }) : undefined });
   console.log(`Cloud update status: ${result.status}. ${result.message}`);
 }
