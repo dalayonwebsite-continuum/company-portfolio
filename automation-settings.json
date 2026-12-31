@@ -2,14 +2,11 @@
   "version": 1,
   "settings": {
     "tina-release-monitor": {
-      "enabled": true,
-      "startAt": "2026-12-31T06:28:00.000Z",
+      "enabled": false,
+      "startAt": "2026-12-31T07:08:00.000Z",
       "frequency": "once",
-      "updatedAt": "2026-12-31T06:12:07.665Z",
-      "revision": "2ab9a4d7-3be5-4ab9-a895-13597b84d081",
-      "lastScheduledAt": "2026-12-31T06:28:00.000Z",
-      "lastDispatchId": "94dc240b-67e6-4942-863c-59e5b47f6bad",
-      "lastDispatchStatus": "dispatched"
+      "updatedAt": "2026-12-31T06:51:09.403Z",
+      "revision": "f50e1183-7bec-4369-9d5b-3855caec927a"
     }
   },
   "requests": [
@@ -18,6 +15,13 @@
       "automation": "tina-release-monitor",
       "operation": "save",
       "at": "2026-12-31T06:12:07.665Z",
+      "status": "saved"
+    },
+    {
+      "id": "f50e1183-7bec-4369-9d5b-3855caec927a",
+      "automation": "tina-release-monitor",
+      "operation": "save",
+      "at": "2026-12-31T06:51:09.403Z",
       "status": "saved"
     }
   ]
