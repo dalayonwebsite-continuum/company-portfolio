@@ -1,0 +1,226 @@
+---
+import { tinaField } from '@tinacms/astro/tina-field';
+import MulticolumnSection from './MulticolumnSection.astro';
+import RichCopy from './RichCopy.astro';
+import { buttonStyleClass } from '../lib/button-style';
+import type { PageSection } from '../lib/page-sections';
+import { copyText } from '../lib/rich-copy';
+import { getEyebrowStyles, getSectionStyles } from '../lib/section-layout';
+import { isInternalSiteLink } from '../lib/site-links';
+import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
+import { isHexColor, resolvePaletteColor } from '../lib/site-theme';
+
+interface Props {
+  section: PageSection;
+  review?: PageSection['reviewContent'];
+  anchorId?: string;
+}
+
+const { section, review, anchorId } = Astro.props;
+const { layout, colors } = section;
+const reviewHeading = Boolean(copyText(review?.heading));
+const reviewBody = Boolean(copyText(review?.body));
+const heading = reviewHeading ? review?.heading : section.heading;
+const body = reviewBody ? review?.body : section.body;
+const label = section.buttonLabel?.trim();
+const href = section.primaryHref?.trim();
+const publishedPaths = label && href && isInternalSiteLink(href) ? (await getPublishedNavigation()).publishedPaths : undefined;
+const [button] = getVisibleLinks([{ label, href }], publishedPaths);
+const styles = {
+  ...getSectionStyles(layout),
+  '--editorial-work-background': resolvePaletteColor(colors?.customBackground ||
+    (!colors?.background || colors.background === 'default' ? '#f3f2e9' : undefined), colors?.background, 'background'),
+  '--editorial-work-text': resolvePaletteColor(colors?.customText, colors?.text, 'text'),
+  '--editorial-work-emphasis': isHexColor(colors?.emphasis) ? colors.emphasis : '#19ae6a',
+  '--editorial-work-primary': isHexColor(colors?.primaryButton) ? colors.primaryButton : '#aee37b',
+};
+---
+
+<section id={anchorId} tabindex={anchorId ? -1 : undefined} class="section page-section editorial-work-section" style={styles}
+  data-tina-field={tinaField(section) || undefined} data-review={review ? '' : undefined}>
+  <div class="editorial-work-section__inner">
+    {(copyText(section.eyebrow) || copyText(heading) || copyText(body) || (!review && copyText(section.supportingText))) && (
+      <div class="editorial-work-section__intro">
+        {copyText(section.eyebrow) && <p class="section-eyebrow" style={getEyebrowStyles(section.eyebrowStyle)} data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>}
+        {copyText(heading) && <h2 class:list={{ 'visually-hidden': layout?.showColumnHeading === false }} data-tina-field={tinaField(reviewHeading ? review : section, 'heading') || undefined}><RichCopy value={heading} inline /></h2>}
+        {copyText(body) && <div class="section-copy rich-copy" data-tina-field={tinaField(reviewBody ? review : section, 'body') || undefined}><RichCopy value={body} /></div>}
+        {!review && copyText(section.supportingText) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>}
+      </div>
+    )}
+    <MulticolumnSection section={section} review={review} />
+    {button && <a class:list={['button', 'editorial-work-section__button', buttonStyleClass(section.buttonStyle)]} href={button.href}
+      data-tina-field={tinaField(section, 'buttonLabel') || undefined}>{button.label}<span aria-hidden="true"> ↗</span></a>}
+  </div>
+</section>
+
+<style>
+  .section.editorial-work-section {
+    width: 100%;
+    padding-block: var(--section-padding-top, clamp(3.25rem, 5.260417vw, 6.3125rem))
+      var(--section-padding-bottom, clamp(3.25rem, 5.208333vw, 6.25rem));
+    padding-inline: 0;
+    color: var(--site-dark-color-text, var(--editorial-work-text));
+    background: var(--site-dark-panel-background, var(--editorial-work-background));
+  }
+  .editorial-work-section__inner {
+    width: min(100% - 3rem, 82.4%, var(--section-width, 98.875rem));
+    margin-inline: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .editorial-work-section__intro { width: 100%; overflow-wrap: anywhere; }
+  .editorial-work-section__intro > * { margin-block: 0; }
+  .editorial-work-section__intro .section-eyebrow {
+    margin-block-end: 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    color: inherit;
+    text-transform: uppercase;
+  }
+  .editorial-work-section__intro h2 {
+    font-size: var(--section-heading-size, clamp(2rem, 2.447917vw, 2.9375rem));
+    font-weight: 700;
+    line-height: 1.212766;
+    letter-spacing: -0.03em;
+  }
+  .editorial-work-section__intro h2 :global(em) {
+    color: var(--site-dark-primary-background, var(--editorial-work-emphasis));
+    font-weight: 500;
+  }
+  .editorial-work-section__intro .section-copy {
+    max-width: min(100%, 33.75rem);
+    margin-block-start: 0.875rem;
+    font-size: var(--section-text-size, 0.9375rem);
+    line-height: 1.53333;
+  }
+  .editorial-work-section__intro + :global(.multicolumn-list[data-column-style="editorialWork"]) {
+    margin-block-start: var(--section-gap, clamp(2rem, 2.96875vw, 3.5625rem));
+  }
+  .editorial-work-section :global(.multicolumn-list[data-column-style="editorialWork"]) {
+    width: 100%;
+    column-gap: var(--multicolumn-gap, var(--section-gap, clamp(1.5rem, 2.291667vw, 2.75rem)));
+    row-gap: var(--multicolumn-row-gap, var(--section-gap, 3rem));
+  }
+  .editorial-work-section[data-review] :global(.multicolumn-card) {
+    min-block-size: clamp(19rem, 22.083333vw, 26.5rem);
+  }
+  .editorial-work-section :global(.multicolumn-card) {
+    gap: var(--column-content-gap, 0);
+    padding: var(--multicolumn-card-padding, 0);
+    background: var(--multicolumn-card-background, transparent);
+    border-radius: var(--multicolumn-card-radius, 0);
+    box-shadow: inset 0 0 0 1px var(--multicolumn-card-border, transparent);
+  }
+  .editorial-work-section :global(.multicolumn-card__work-media) {
+    position: relative;
+    width: 100%;
+    min-inline-size: 0;
+  }
+  .editorial-work-section :global(.multicolumn-card__work-media .section-photo) { margin: 0; }
+  .editorial-work-section :global(.multicolumn-card__work-media .section-photo img),
+  .editorial-work-section :global(.multicolumn-card__work-placeholder) {
+    width: 100%;
+    aspect-ratio: var(--column-image-ratio, 498 / 217);
+    object-fit: cover;
+    border-radius: 0.4375rem;
+  }
+  .editorial-work-section :global(.multicolumn-card__work-placeholder) {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+  }
+  .editorial-work-section :global(.multicolumn-card__work-arrow) {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    inset-inline-end: 0.875rem;
+    inset-block-end: 0.875rem;
+    inline-size: 2.125rem;
+    block-size: 2.125rem;
+    background: #fff;
+    color: #12332a;
+    border-radius: 50%;
+    text-decoration: none;
+    font-size: 1.125rem;
+    line-height: 1;
+  }
+  .editorial-work-section :global(.multicolumn-card__work-arrow:is(:hover, :focus-visible)) { background: #aee37b; }
+  .editorial-work-section :global(.multicolumn-card__work-arrow:focus-visible) { outline: 2px solid #12332a; outline-offset: 2px; }
+  .editorial-work-section :global(.multicolumn-card .multicolumn-card__eyebrow) {
+    margin-block-start: 1.25rem;
+    padding: 0.1875rem 0.3125rem;
+    border-radius: 0.1875rem;
+    background: #778984;
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.333333;
+    letter-spacing: 0;
+    text-transform: none;
+    color: #fff;
+  }
+  .editorial-work-section :global(.multicolumn-card > h3) {
+    font-size: var(--section-heading-size, 1.5625rem);
+    line-height: 1.2;
+    letter-spacing: -0.03em;
+  }
+  .editorial-work-section :global(.multicolumn-card__eyebrow + h3) { margin-block-start: 0.625rem; }
+  .editorial-work-section :global(h3 + .multicolumn-card__text) { margin-block-start: 0.625rem; }
+  .editorial-work-section :global(.multicolumn-card__text) {
+    font-size: var(--section-text-size, 0.9375rem);
+    line-height: 1.533333;
+  }
+  .editorial-work-section :global(.multicolumn-card .button),
+  .editorial-work-section :global(.multicolumn-card__work-unavailable) {
+    margin-block-start: auto;
+    font-size: var(--section-button-text-size, 0.75rem);
+    font-weight: 700;
+    line-height: 1.333333;
+  }
+  .editorial-work-section :global(.multicolumn-card .button-link),
+  .editorial-work-section :global(.multicolumn-card__work-unavailable) {
+    padding-block-start: 1.5rem;
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+  }
+  .editorial-work-section .editorial-work-section__button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.25em;
+    align-self: center;
+    margin-block-start: var(--section-gap, clamp(2.5rem, 4.947917vw, 5.9375rem));
+    max-inline-size: 100%;
+    font-size: var(--section-button-text-size, 0.875rem);
+    font-weight: 500;
+    line-height: 1.2;
+  }
+  .editorial-work-section:not([data-review]) .editorial-work-section__button { margin-block-start: var(--section-gap, 2.5rem); }
+  .editorial-work-section__button:not(.button-link) {
+    min-inline-size: min(100%, 11rem);
+    min-block-size: 2.375rem;
+    padding: 0.5rem 0.875rem;
+    border-radius: 0.3125rem;
+  }
+  .editorial-work-section__button:not(.button-secondary, .button-link) {
+    --button-background: var(--editorial-work-primary);
+    --button-text: #12332a;
+    --button-border-width: 0;
+  }
+  .editorial-work-section__button:focus-visible { outline-color: currentColor; }
+
+  @media (max-width: 63.999rem) {
+    .editorial-work-section__inner { width: min(100% - 3rem, var(--section-width, 98.875rem)); }
+    .editorial-work-section[data-review] :global(.multicolumn-card) { min-block-size: 0; }
+  }
+  @media (max-width: 39.999rem) {
+    .section.editorial-work-section {
+      padding-block: var(--section-padding-top-mobile, var(--section-padding-top, 3rem))
+        var(--section-padding-bottom-mobile, var(--section-padding-bottom, 3rem));
+    }
+    .editorial-work-section__inner { width: min(100% - 2rem, var(--section-width, 98.875rem)); }
+    .editorial-work-section :global(.multicolumn-list[data-column-style="editorialWork"]) { row-gap: var(--multicolumn-row-gap, 2.25rem); }
+    .editorial-work-section :global(.multicolumn-card .multicolumn-card__eyebrow) { margin-block-start: 0.875rem; }
+  }
+</style>

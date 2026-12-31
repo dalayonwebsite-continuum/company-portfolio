@@ -1,0 +1,390 @@
+---
+import { tinaField } from '@tinacms/astro/tina-field';
+import ProcessIcon from './ProcessIcon.astro';
+import RichCopy from './RichCopy.astro';
+import { buttonStyleClass } from '../lib/button-style';
+import { processIconOptions, type PageSection } from '../lib/page-sections';
+import { copyText } from '../lib/rich-copy';
+import { getEyebrowStyles, getSectionStyles } from '../lib/section-layout';
+import { sectionImagePath } from '../lib/section-media';
+import { isInternalSiteLink } from '../lib/site-links';
+import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
+import { isHexColor, resolvePaletteColor, sitePalette } from '../lib/site-theme';
+
+interface Props {
+  section: PageSection;
+  anchorId?: string;
+}
+
+const { section, anchorId } = Astro.props;
+const { layout, colors, cardAppearance } = section;
+const editorPreview = Boolean(tinaField(section));
+const desktopColumns = columnCount(layout?.desktopColumns, 6);
+const laptopColumns = columnCount(layout?.laptopColumns, 3);
+const tabletColumns = columnCount(layout?.tabletColumns, 2);
+const mobileColumns = columnCount(layout?.mobileColumns, 1, 2);
+const cards = (section.columns ?? []).flatMap((card, index) => {
+  if (!card || card.hidden) return [];
+  const heading = copyText(card.heading);
+  const body = copyText(card.body);
+  const icon = sectionImagePath(card.iconImage);
+  const hasContent = Boolean(heading || body || icon);
+  return hasContent || editorPreview ? [{ card, index, icon, heading, body }] : [];
+});
+const entries = editorPreview && !cards.length ? Array.from({ length: desktopColumns }, () => null) : cards;
+const diagram = entries.length === 6 && entries.every((entry) => entry && entry.heading.length <= 24 &&
+  entry.body.length <= 105 && !entry.card.layout?.headingSize && !entry.card.layout?.textSize) &&
+  !cardAppearance?.padding;
+const label = section.buttonLabel?.trim();
+const href = section.primaryHref?.trim();
+const publishedPaths = label && href && isInternalSiteLink(href) ? (await getPublishedNavigation()).publishedPaths : undefined;
+const [button] = getVisibleLinks([{ label, href }], publishedPaths);
+const positions = [
+  { node: [101, 373], copy: [42, 408], labelOffset: 25, width: 200 },
+  { node: [248, 254], copy: [125, 139], labelOffset: 18, width: 230 },
+  { node: [384, 308], copy: [313, 338], labelOffset: 17, width: 215 },
+  { node: [525, 191], copy: [458, 95], labelOffset: 19, width: 215 },
+  { node: [686, 383], copy: [589, 413], labelOffset: 21, width: 220 },
+  { node: [898, 130], copy: [806, 19], labelOffset: 19, width: 220 },
+];
+const path = positions.map(({ node }, index) => (index ? 'L' : 'M') + node.join(',')).join(' ');
+const styles = {
+  ...getSectionStyles(layout),
+  '--process-background': resolvePaletteColor(colors?.customBackground ||
+    (!colors?.background || colors.background === 'default' ? '#fff' : undefined), colors?.background, 'background'),
+  '--process-gradient': isHexColor(colors?.customGradientColor) ? colors.customGradientColor : '#f3f2e9',
+  '--process-text': resolvePaletteColor(colors?.customText ||
+    (!colors?.text || colors.text === 'default' ? '#1d352f' : undefined), colors?.text, 'text'),
+  '--process-accent': isHexColor(colors?.primaryButton) ? colors.primaryButton : '#aee37b',
+  '--process-step-text': isHexColor(cardAppearance?.customText) ? cardAppearance.customText : '#000',
+  '--process-step-background': cardColor(cardAppearance?.customBackground, cardAppearance?.background),
+  '--process-step-border': cardColor(cardAppearance?.customBorder, cardAppearance?.border),
+  '--process-step-radius': pixels(cardAppearance?.cornerRadius),
+  '--process-step-padding': pixels(cardAppearance?.padding),
+  '--process-column-gap': pixels(layout?.columnGap),
+  '--process-row-gap': pixels(layout?.columnRowGap),
+  '--process-columns-desktop': desktopColumns,
+  '--process-columns-laptop': laptopColumns,
+  '--process-columns-tablet': tabletColumns,
+  '--process-columns-mobile': mobileColumns,
+};
+
+function columnCount(value: string | null | undefined, fallback: number, maximum = 6) {
+  const count = Number(value);
+  return Number.isInteger(count) && count >= 1 && count <= maximum ? count : fallback;
+}
+function pixels(value?: number | null) {
+  return typeof value === 'number' && value >= 0 && value <= 100 ? value + 'px' : undefined;
+}
+function cardColor(custom?: string | null, color?: string | null) {
+  if (isHexColor(custom) || color === 'transparent' || (color && Object.hasOwn(sitePalette, color))) {
+    return resolvePaletteColor(custom, color, 'transparent', true);
+  }
+}
+---
+
+<section id={anchorId} tabindex={anchorId ? -1 : undefined} class="section page-section editorial-process-section" style={styles}
+  data-tina-field={tinaField(section) || undefined}>
+  <div class="editorial-process-section__inner">
+    {(copyText(section.eyebrow) || copyText(section.heading) || copyText(section.body) || copyText(section.supportingText)) && (
+      <header class="editorial-process-section__intro">
+        {copyText(section.eyebrow) && <p class="section-eyebrow" style={getEyebrowStyles(section.eyebrowStyle)} data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>}
+        {copyText(section.heading) && <h2 class:list={{ 'visually-hidden': layout?.showColumnHeading === false }} data-tina-field={tinaField(section, 'heading') || undefined}><RichCopy value={section.heading} inline /></h2>}
+        {copyText(section.body) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
+        {copyText(section.supportingText) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>}
+      </header>
+    )}
+    {entries.length > 0 && (
+      <editorial-process-diagram class="editorial-process-section__timeline" data-diagram={diagram ? '' : undefined} data-desktop-columns={desktopColumns}>
+        {diagram && <svg class="editorial-process-section__connector" viewBox="0 0 1080 562" fill="none" aria-hidden="true" focusable="false">
+          <path d={path} pathLength="100" stroke="var(--process-accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>}
+        <ol class="editorial-process-section__steps" role="list">
+          {entries.map((entry, position) => {
+            const card = entry?.card;
+            const point = positions[position];
+            const icon = card?.processIcon && Object.hasOwn(processIconOptions, card.processIcon) ? card.processIcon : undefined;
+            const typography = getSectionStyles(card?.layout);
+            const cardStyles = {
+              '--process-step-heading-size': typography['--section-heading-size-desktop'],
+              '--process-step-text-size': typography['--section-text-size-desktop'],
+              '--process-step-mobile-heading-size': typography['--section-heading-size-mobile'],
+              '--process-step-mobile-text-size': typography['--section-text-size-mobile'],
+              '--process-node-x': point && point.node[0] + 'px',
+              '--process-node-y': point && point.node[1] + 'px',
+              '--process-copy-x': point && point.copy[0] + 'px',
+              '--process-copy-y': point && point.copy[1] + 'px',
+              '--process-label-offset': point && point.labelOffset + 'px',
+              '--process-copy-width': point && point.width + 'px',
+              '--process-step-gap': pixels(card?.layout?.columnContentGap),
+            };
+            return (
+              <li class="editorial-process-step" style={cardStyles} data-tina-field={entry ? tinaField(section, 'columns', entry.index) || undefined : undefined}>
+                <span class="editorial-process-step__node" aria-hidden="true">{position + 1}</span>
+                <div class="editorial-process-step__copy">
+                  {copyText(card?.heading) ? <h3 data-tina-field={tinaField(card, 'heading') || undefined}><span class="editorial-process-step__number" aria-hidden="true">{position + 1}. </span><RichCopy value={card?.heading} inline /></h3> : editorPreview && <h3>Step heading</h3>}
+                  <div class="editorial-process-step__details">
+                    {entry?.icon && card ? <img class="editorial-process-step__icon" src={entry.icon} alt={card.iconDecorative === false ? card.iconAlt ?? '' : ''} loading="lazy" decoding="async" width="32" height="32"
+                      data-tina-field={tinaField(card, 'iconImage') || undefined} /> : icon && icon !== 'none' && card &&
+                      <span class="editorial-process-step__icon" role={card.iconDecorative === false ? 'img' : undefined}
+                        aria-label={card.iconDecorative === false ? card.iconAlt ?? '' : undefined}
+                        data-tina-field={tinaField(card, 'processIcon') || undefined}><ProcessIcon icon={icon} /></span>}
+                    {copyText(card?.body) ? <div class="rich-copy editorial-process-step__description" data-tina-field={tinaField(card, 'body') || undefined}><RichCopy value={card?.body} /></div> :
+                      editorPreview && <p class="editorial-process-step__description">Add a description</p>}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </editorial-process-diagram>
+    )}
+    {button && <a class:list={['button', 'editorial-process-section__button', buttonStyleClass(section.buttonStyle)]} href={button.href}
+      data-tina-field={tinaField(section, 'buttonLabel') || undefined}>{button.label}<span aria-hidden="true"> ↗</span></a>}
+  </div>
+</section>
+
+<script>
+  class EditorialProcessDiagram extends HTMLElement {
+    #observer?: IntersectionObserver;
+
+    connectedCallback() {
+      if (!this.hasAttribute('data-diagram') || this.dataset.desktopColumns !== '6' ||
+        !('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      this.dataset.motion = 'pending';
+      this.#observer = new IntersectionObserver(([entry]) => {
+        if (!entry?.isIntersecting) return;
+        this.dataset.motion = 'started';
+        this.#observer?.disconnect();
+      }, { rootMargin: '0px 0px -15% 0px' });
+      this.#observer.observe(this);
+    }
+
+    disconnectedCallback() { this.#observer?.disconnect(); }
+  }
+
+  if (!customElements.get('editorial-process-diagram')) customElements.define('editorial-process-diagram', EditorialProcessDiagram);
+</script>
+
+<style>
+  .section.editorial-process-section {
+    width: 100%;
+    padding-inline: 0;
+    padding-block: var(--section-padding-top, clamp(3rem, 5.208333vw, 6.25rem))
+      var(--section-padding-bottom, clamp(3rem, 5.208333vw, 6.25rem));
+    background: linear-gradient(180deg, var(--site-dark-color-background, var(--process-background)),
+      var(--site-dark-panel-background, var(--process-gradient)));
+    color: var(--site-dark-color-text, var(--process-text));
+  }
+  .editorial-process-section__inner {
+    width: min(100% - 3rem, var(--section-width, 67.5rem));
+    margin-inline: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    container-type: inline-size;
+  }
+  .editorial-process-section__intro { text-align: center; width: 100%; overflow-wrap: anywhere; }
+  .editorial-process-section__intro > * { margin-block: 0; }
+  .editorial-process-section__intro .section-eyebrow {
+    margin-block-end: 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    color: inherit;
+    text-transform: uppercase;
+  }
+  .editorial-process-section__intro h2 {
+    font-size: var(--section-heading-size, clamp(2rem, 2.447917vw, 2.9375rem));
+    font-weight: 700;
+    line-height: 1.212766;
+    letter-spacing: -0.03em;
+  }
+  .editorial-process-section__intro .section-copy {
+    margin: 0.625rem auto 0;
+    font-size: var(--section-text-size, 0.9375rem);
+    line-height: 1.533333;
+  }
+  .editorial-process-section__timeline {
+    display: block;
+    width: 100%;
+    position: relative;
+    margin-block-start: var(--section-gap, clamp(1rem, 1.145833vw, 1.375rem));
+  }
+  .editorial-process-section__connector { display: none; }
+  .editorial-process-section__steps {
+    --process-columns: var(--process-columns-desktop);
+    --process-gap: var(--process-column-gap, 1.5rem);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: var(--process-gap);
+    row-gap: var(--process-row-gap, 1.5rem);
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .editorial-process-step {
+    flex: 0 0 calc((100% - (var(--process-columns) - 1) * var(--process-gap)) / var(--process-columns));
+    min-inline-size: 0;
+    position: relative;
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+    padding: var(--process-step-padding, 0);
+    background: var(--process-step-background, transparent);
+    border: 1px solid var(--process-step-border, transparent);
+    border-radius: var(--process-step-radius, 0);
+    color: var(--site-dark-color-text, var(--process-step-text));
+  }
+  .editorial-process-step__node {
+    display: grid;
+    place-items: center;
+    width: 2.125rem;
+    height: 2.125rem;
+    flex: 0 0 2.125rem;
+    background: var(--process-accent);
+    color: #000;
+    font-size: 0.75rem;
+    font-weight: 700;
+    border-radius: 50%;
+  }
+  .editorial-process-step__copy { min-inline-size: 0; overflow-wrap: anywhere; }
+  .editorial-process-step h3 {
+    width: fit-content;
+    max-width: 100%;
+    padding: 0.25rem 0.5rem;
+    background: var(--process-accent);
+    color: #000;
+    font-size: var(--process-step-heading-size, 0.875rem);
+    font-weight: 700;
+    line-height: 1.25;
+    margin: 0 0 var(--process-step-gap, 0.4375rem);
+  }
+  .editorial-process-step__number { display: none; }
+  .editorial-process-step__details {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.375rem;
+  }
+  .editorial-process-step__icon {
+    display: block;
+    object-fit: contain;
+    width: 2rem;
+    height: 2rem;
+    flex: 0 0 2rem;
+    color: inherit;
+  }
+  .editorial-process-step__icon :global(svg) { display: block; width: 100%; height: 100%; }
+  .editorial-process-step__description {
+    min-inline-size: 0;
+    margin: 0;
+    font-size: var(--process-step-text-size, 0.875rem);
+    line-height: 1.25;
+    font-weight: 700;
+  }
+  .editorial-process-step__description :global(p) { margin: 0; }
+  .editorial-process-section .editorial-process-section__button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.25rem;
+    margin-block-start: var(--section-gap, clamp(2rem, 2.760417vw, 3.3125rem));
+    padding: 0.5625rem 1rem;
+    font-size: var(--section-button-text-size, 0.875rem);
+    font-weight: 500;
+    line-height: 1.25;
+    min-height: 2.375rem;
+    min-width: min(100%, 11.6875rem);
+    border-radius: 0.3125rem;
+  }
+  .editorial-process-section .editorial-process-section__button:not(.button-secondary):not(.button-link) {
+    background: var(--process-accent);
+    color: #12332a;
+    border-color: var(--process-accent);
+  }
+  .editorial-process-section .editorial-process-section__button:not(.button-secondary):not(.button-link):hover {
+    background: #12332a;
+    color: #fff;
+    border-color: #12332a;
+  }
+  @media (max-width: 95.999rem) {
+    .editorial-process-section__steps { --process-columns: var(--process-columns-laptop); }
+    .editorial-process-step__description { font-weight: 600; line-height: 1.4; }
+  }
+  @media (max-width: 63.999rem) {
+    .editorial-process-section__steps { --process-columns: var(--process-columns-tablet); }
+  }
+  @media (max-width: 39.999rem) {
+    .section.editorial-process-section {
+      padding-block: var(--section-padding-top-mobile, var(--section-padding-top, 3rem))
+        var(--section-padding-bottom-mobile, var(--section-padding-bottom, 3rem));
+    }
+    .editorial-process-section__inner { width: min(100% - 2rem, var(--section-width, 67.5rem)); }
+    .editorial-process-section__steps { --process-columns: var(--process-columns-mobile); }
+    .editorial-process-step h3 { font-size: var(--process-step-mobile-heading-size, var(--process-step-heading-size, 0.875rem)); }
+    .editorial-process-step__description { font-size: var(--process-step-mobile-text-size, var(--process-step-text-size, 0.875rem)); }
+  }
+  @media (min-width: 96rem) {
+    @container (min-width: 67.5rem) {
+    .editorial-process-section__inner:has(.editorial-process-section__timeline[data-diagram][data-desktop-columns="6"]) > :is(.editorial-process-section__intro, .editorial-process-section__button) {
+      transform: translateX(1.875rem);
+    }
+    .editorial-process-section__timeline[data-diagram][data-desktop-columns="6"] {
+      width: min(100%, 67.5rem);
+      height: 35.125rem;
+      transform: translateX(1.875rem);
+    }
+    .editorial-process-section__timeline[data-diagram][data-desktop-columns="6"] .editorial-process-section__connector {
+      display: block;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+    .editorial-process-section__timeline[data-diagram][data-desktop-columns="6"] .editorial-process-section__steps { display: block; position: relative; height: 100%; }
+    .editorial-process-section__timeline[data-diagram][data-desktop-columns="6"] .editorial-process-step { position: static; padding: 0; border: 0; background: transparent; }
+    .editorial-process-section__timeline[data-diagram][data-desktop-columns="6"] .editorial-process-step__node {
+      position: absolute;
+      top: var(--process-node-y);
+      left: var(--process-node-x);
+      transform: translate(-50%, -50%);
+      font-size: 0;
+      z-index: 1;
+    }
+    .editorial-process-section__timeline[data-diagram][data-desktop-columns="6"] .editorial-process-step__copy {
+      position: absolute;
+      top: var(--process-copy-y);
+      left: var(--process-copy-x);
+      width: var(--process-copy-width);
+      padding: var(--process-step-padding, 0);
+      border-radius: var(--process-step-radius, 0);
+      background: var(--process-step-background, transparent);
+      border: 1px solid var(--process-step-border, transparent);
+      z-index: 2;
+    }
+    .editorial-process-section__timeline[data-diagram][data-desktop-columns="6"] .editorial-process-step h3 {
+      margin-inline-start: var(--process-label-offset);
+      padding-block: 0.125rem;
+    }
+    .editorial-process-section__timeline[data-diagram][data-desktop-columns="6"] .editorial-process-step__number { display: inline; }
+    .editorial-process-section__timeline[data-diagram][data-desktop-columns="6"] .editorial-process-step__description { font-size: 0.75rem; }
+    .editorial-process-section__timeline[data-diagram][data-desktop-columns="6"] .editorial-process-step__details { gap: 0.5rem; }
+    .editorial-process-section__timeline[data-diagram][data-desktop-columns="6"] .editorial-process-step__icon {
+      width: 2.25rem;
+      height: 2.25rem;
+      flex-basis: 2.25rem;
+    }
+    }
+  }
+  .editorial-process-section__connector path { stroke-dasharray: 100; stroke-dashoffset: 0; }
+  .editorial-process-section__timeline[data-motion="pending"] .editorial-process-section__connector path { stroke-dashoffset: 100; }
+  .editorial-process-section__timeline[data-motion="started"] .editorial-process-section__connector path {
+    animation: process-reveal 2s ease-out both;
+  }
+  @keyframes process-reveal { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .editorial-process-section__timeline[data-motion] .editorial-process-section__connector path { animation: none; stroke-dashoffset: 0; }
+  }
+</style>

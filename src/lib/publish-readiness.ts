@@ -6,7 +6,7 @@ import { parseCopy } from './markdown-copy';
 import { copyText, type RichCopy } from './rich-copy';
 import { sectionAnchors } from './section-anchors';
 import { sectionImagePath } from './section-media';
-import { defaultStorySections, getSectionType, type PageTemplate, type SectionType } from './page-sections';
+import { defaultStorySections, getSectionType, isImpactMetricValueReady, type PageTemplate, type SectionType } from './page-sections';
 import { serviceFinderOptions } from './service-finder';
 import { internalLinkPath, isSiteLink } from './site-links';
 import { getSocialProfileLabel, getSocialProfileUrl, isSocialProfileList, isSocialProfilePlaceholder } from './social-profiles';
@@ -74,11 +74,14 @@ export function getIncompleteSectionMessage(value: unknown, page?: unknown): str
     case 'gallery': return visibleItems(section.photos).some((item) => image(item.image) || image(item.mobileImage))
       ? undefined : 'Add an image to the gallery.';
     case 'multicolumn': return visibleItems(section.columns).some((item) => hasCardContent(item) ||
-      (record(section.layout).columnAppearance === 'editorialService' && visibleItems(item.highlights).some((highlight) => hasCopy(highlight, ['text']))))
+      (['editorialService', 'editorialGoals'].some((style) => style === record(section.layout).columnAppearance) &&
+        visibleItems(item.highlights).some((highlight) => hasCopy(highlight, ['text']))))
       ? undefined : 'Add content to a visible column.';
     case 'multirow': return visibleItems(section.rows).some(hasCardContent) ? undefined : 'Add content to a visible row.';
     case 'principles': return visibleItems(section.principles).some((item) => hasCopy(item, ['heading', 'body']))
       ? undefined : 'Add text to a visible principle.';
+    case 'impact': return hasCardContent(section) || visibleItems(section.metrics).some((item) => hasCopy(item, ['value', 'label']))
+      ? undefined : 'Add an impact introduction, map or metric.';
     case 'slideshow': return visibleItems(section.slides).some((item) =>
       image(item.image) || image(item.mobileImage) || hasCopy(item, ['heading', 'text']) || hasLinkedAction(item, 'buttonLabel', 'href'))
       ? undefined : 'Add content or an image to a visible slide.';
@@ -234,10 +237,30 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
   }
 
   function inspect(node: Content, path: string, socialProfile = false, decorativeImage = false) {
-    const editorial = getSectionType(node as SectionType) === 'hero' && record(node.layout).imagePosition === 'editorial';
+    const type = getSectionType(node as SectionType);
+    const editorial = type === 'hero' && record(node.layout).imagePosition === 'editorial';
     const reviewPreviewOnly = editorial && node.reviewPreviewOnly !== false;
     if (reviewPreviewOnly && copyText(node.supportingText)) {
       issues.push({ priority: 'review', path: [path, 'supportingText'].filter(Boolean).join('.'), message: 'Verify the editorial review claim before disabling its preview-only setting.' });
+    }
+    if (getSectionType(node as SectionType) === 'multicolumn' && record(node.layout).columnAppearance === 'editorialWork' &&
+      record(node.reviewContent).enabled === true && visibleItems(record(node.reviewContent).columns).length) {
+      issues.push({ priority: 'review', path: [path, 'reviewContent'].filter(Boolean).join('.'), message: 'Confirm permission to publish the selected work preview cards before moving approved client content into the public columns.' });
+    }
+    if (type === 'impact') {
+      if ([node.image, node.mobileImage].some(image) && node.mapPreviewOnly !== false) {
+        issues.push({ priority: 'review', path: path + '.mapPreviewOnly', message: 'Verify the map content and publication approval before disabling its preview-only setting.' });
+      }
+      if (Array.isArray(node.metrics)) node.metrics.forEach((item, index) => {
+        if (!item || typeof item !== 'object' || item.hidden) return;
+        const metricPath = path + '.metrics.' + index;
+        if (!copyText(item.label)) issues.push({ priority: 'review', path: metricPath + '.label', message: 'Add a label for this impact metric.' });
+        if (!isImpactMetricValueReady(item.value)) {
+          issues.push({ priority: 'review', path: metricPath + '.value', message: 'Replace the impact placeholder with a verified figure and approve it before publication.' });
+        } else if (item.previewOnly !== false) {
+          issues.push({ priority: 'review', path: metricPath + '.previewOnly', message: 'Approve the verified impact metric before disabling its preview-only setting.' });
+        }
+      });
     }
     for (const field of copyFields) {
       if (field === 'supportingText' && reviewPreviewOnly) continue;
@@ -246,14 +269,13 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
       for (const href of richLinks(node[field])) checkDestination(href, fieldPath, true);
     }
     const asset = [node.image, node.mobileImage].find(image);
-    if (asset && !decorativeImage && !copyText(node.alt)) {
+    if (asset && !decorativeImage && !(type === 'impact' && node.mapDecorative !== false) && !copyText(node.alt)) {
       issues.push({ priority: 'review', path: path + '.alt', asset, message: 'Check image alt text. Describe any information the image conveys.' });
     }
     if (copyText(node.cover) && !copyText(node.coverAlt)) {
       issues.push({ priority: 'review', path: 'coverAlt', asset: copyText(node.cover), message: 'Check cover image alt text. Describe any information the image conveys.' });
     }
     const slide = /\.slides\.\d+$/.test(path);
-    const type = getSectionType(node as SectionType);
     if (type === 'hero' && copyText(node.buttonLabel) && !copyText(node.primaryHref)) {
       checkLink({ ...node, primaryHref: '/work/' }, path, 'buttonLabel', 'primaryHref');
     } else if (!slide && type !== 'newsletter') {
@@ -282,6 +304,23 @@ export function getPublishIssues(value: unknown, pages?: readonly EditorPage[], 
       list.forEach((value, index) => {
         if (!value || typeof value !== 'object' || value.hidden || value.previewOnly) return;
         const itemPath = [path, field, index].filter((part) => part !== '').join('.');
+        if (field === 'columns' && type === 'multicolumn' && ['editorialTechnical', 'editorialProcess'].includes(String(record(node.layout).columnAppearance))) {
+          if (record(node.layout).columnAppearance === 'editorialTechnical' && !image(value.image) && !image(value.mobileImage)) {
+            issues.push({ priority: 'review', path: itemPath + '.image', message: 'Add the approved technical support capability photo.' });
+          }
+          if ((image(value.iconImage) || typeof value.processIcon === 'string' && value.processIcon !== 'none') &&
+            value.iconDecorative === false && !copyText(value.iconAlt)) {
+            issues.push({ priority: 'review', path: itemPath + '.iconAlt', asset: value.iconImage, message: 'Describe the meaningful icon or mark it decorative.' });
+          }
+        }
+        if (field === 'columns' && type === 'multicolumn' && record(node.layout).columnAppearance === 'editorialTeam') {
+          if (!copyText(value.heading)) {
+            issues.push({ priority: 'review', path: itemPath + '.heading', message: 'Add a role caption for this team portrait.' });
+          }
+          if (!image(value.image) && !image(value.mobileImage)) {
+            issues.push({ priority: 'review', path: itemPath + '.image', message: 'Add the team portrait.' });
+          }
+        }
         if (field === 'sections') {
           const empty = getIncompleteSectionMessage(value, document);
           if (empty) issues.push({ priority: 'review', path: itemPath, message: empty });

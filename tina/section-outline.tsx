@@ -59,19 +59,21 @@ function blockKind(field: string) {
   if (field === 'columns') return 'Column';
   if (field === 'rows') return 'Row';
   if (field === 'principles') return 'Principle';
+  if (field === 'metrics') return 'Metric';
   if (field === 'highlights') return 'Highlight';
   return 'Link';
 }
 
-function isEditorialServices(section: Item) {
+function isMulticolumnStyle(section: Item, style: string) {
   const layout = section.layout;
   return section._template === 'multicolumn' && Boolean(layout && typeof layout === 'object' &&
-    'columnAppearance' in layout && layout.columnAppearance === 'editorialService');
+    'columnAppearance' in layout && layout.columnAppearance === style);
 }
 
 function nestedBlockFields(field: AnyField, parent: Item, block: Item): AnyField[] {
   return field.templates?.[block._template ?? '']?.fields ??
-    (field.name === 'columns' && isEditorialServices(parent) ? field.fields?.filter((child) => child.name === 'highlights') : undefined) ?? [];
+    (field.name === 'columns' && (isMulticolumnStyle(parent, 'editorialService') || isMulticolumnStyle(parent, 'editorialGoals'))
+      ? field.fields?.filter((child) => child.name === 'highlights') : undefined) ?? [];
 }
 
 function blockLabel(field: AnyField, index: number, block: Item, parent: Item) {
@@ -143,8 +145,11 @@ export function toggleSelectedOutlineActions(source: HTMLButtonElement) {
 
 export function showSectionField(section: Item, name: string) {
   if (section._template === 'marquee' && name === 'marqueeItems') return false;
-  if (section._template === 'multicolumn' && ['media', 'buttonLabel', 'primaryHref', 'buttonStyle'].includes(name)) {
-    return isEditorialServices(section);
+  if (section._template === 'multicolumn') {
+    if (name === 'media') return isMulticolumnStyle(section, 'editorialService');
+    if (['buttonLabel', 'primaryHref', 'buttonStyle'].includes(name)) {
+      return ['editorialService', 'editorialWork', 'editorialGoals', 'editorialProcess', 'editorialTeam'].some((style) => isMulticolumnStyle(section, style));
+    }
   }
   if (section._template !== 'footer' || !['text', 'links', 'socialLinks'].includes(name)) return true;
   const value = section[name];
@@ -390,7 +395,7 @@ function NestedList({ parent, parentPath, field, form, select, drag, publishedPa
   const id = useId();
   const path = parentPath + '.' + field.name;
   const templates: Record<string, SectionTemplate> | undefined = field.templates;
-  const [open, setOpen] = useDisclosureState(disclosures, form.id + ':' + path, Boolean(templates) || ['slides', 'questions', 'columns', 'rows', 'principles', 'highlights'].includes(field.name));
+  const [open, setOpen] = useDisclosureState(disclosures, form.id + ':' + path, Boolean(templates) || ['slides', 'questions', 'columns', 'rows', 'principles', 'highlights', 'metrics'].includes(field.name));
   useEffect(() => {
     if (showHeading && selectedPath?.startsWith(path + '.')) setOpen(true);
   }, [path, selectedPath, setOpen, showHeading]);

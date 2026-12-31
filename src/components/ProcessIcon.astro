@@ -1,0 +1,37 @@
+---
+export interface Props {
+  icon: string;
+}
+
+const { icon } = Astro.props;
+---
+
+<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {icon === 'discover' && <>
+    <path d="M11 21v-2c0-1.5-4-3.5-4-8a9 9 0 1 1 18 0c0 4.5-4 6.5-4 8v2H11Zm0 4h10m-8 4h6m-5-16 2 2 2-2" />
+    <path d="M16 2V0M4 6l-2-2m26 2 2-2M4 14H1m27 0h3" />
+  </>}
+  {icon === 'plan' && <>
+    <rect x="7" y="6" width="18" height="23" rx="2" />
+    <rect x="11" y="3" width="10" height="6" rx="2" />
+    <path d="m10 15 1.5 1.5 3-3M17 15h5m-12 7 1.5 1.5 3-3M17 22h5" />
+  </>}
+  {icon === 'design' && <>
+    <rect x="3" y="5" width="26" height="21" rx="2" />
+    <path d="M3 11h26M12 16l-4 3 4 3m8-6 4 3-4 3m-3-7-2 8" />
+    <path d="M6 8h.1M9 8h.1M12 8h.1" />
+  </>}
+  {icon === 'test' && <>
+    <path d="m16 3 11 5v7c0 7-5 11.5-11 14-6-2.5-11-7-11-14V8l11-5Z" />
+    <path d="m11 16 3.5 3.5 7-7" />
+  </>}
+  {icon === 'launch' && <>
+    <path d="M15 8c4-4 9-5 14-5 0 5-1 10-5 14l-8 8-9-9 8-8Z" />
+    <circle cx="22" cy="10" r="2.5" />
+    <path d="m11 12-5 1-3 7 7-1m10 2-1 6-7 3 1-8M7 25l-4 4" />
+  </>}
+  {icon === 'continue' && <>
+    <path d="M26 13a10 10 0 0 0-17-6l-4 4m0 0V4m0 7h7m-6 8a10 10 0 0 0 17 6l4-4m0 0v7m0-7h-7" />
+    <path d="M11 21v-3m5 3v-6m5 6V10m-11 4 4-3 3 1 4-5" />
+  </>}
+</svg>

@@ -57,9 +57,26 @@ export type ContentCard = SectionPhotoData & {
   buttonStyle?: string | null;
 };
 
+export const processIconOptions = {
+  none: 'None', discover: 'Discover (lightbulb)', plan: 'Plan (checklist)', design: 'Design (browser)',
+  test: 'Test (checkmark)', launch: 'Launch (rocket)', continue: 'Continue (growth)',
+} as const;
+export type ProcessIcon = keyof typeof processIconOptions;
+
 export type MulticolumnCard = ContentCard & {
   eyebrow?: RichCopy;
-  highlights?: ReadonlyArray<{ text?: string | null; hidden?: boolean | null } | null> | null;
+  showIconPlaceholder?: boolean | null;
+  iconImage?: string | null;
+  iconAlt?: string | null;
+  iconDecorative?: boolean | null;
+  processIcon?: string | null;
+  highlights?: ReadonlyArray<{ text?: string | null; icon?: string | null; hidden?: boolean | null } | null> | null;
+  appearance?: (MulticolumnCardAppearance & {
+    buttonBackground?: string | null;
+    buttonText?: string | null;
+    buttonBorder?: string | null;
+    accentColor?: string | null;
+  }) | null;
   layout?: (SectionLayout & {
     alignment?: string | null;
     mobileAlignment?: string | null;
@@ -75,6 +92,7 @@ export type MulticolumnCardAppearance = {
   cornerRadius?: number | null;
   background?: string | null;
   customBackground?: string | null;
+  customText?: string | null;
   border?: string | null;
   customBorder?: string | null;
 };
@@ -97,6 +115,18 @@ export type Principle = {
   body?: RichCopy;
   hidden?: boolean | null;
 };
+
+export type ImpactMetric = {
+  value?: string | null;
+  label?: string | null;
+  previewOnly?: boolean | null;
+  hidden?: boolean | null;
+};
+
+export function isImpactMetricValueReady(value: unknown) {
+  const text = copyText(value);
+  return /\d/.test(text) && !/\b(?:xx+|tbd|tbc|placeholder|pending)\b/i.test(text);
+}
 
 export type MarqueeBlock = SectionType & SectionPhotoData & {
   text?: RichCopy;
@@ -126,6 +156,9 @@ export type PageSection = SectionType & SectionPhotoData & {
   cardAppearance?: MulticolumnCardAppearance | null;
   rows?: ReadonlyArray<MultirowCard | null> | null;
   principles?: ReadonlyArray<Principle | null> | null;
+  metrics?: ReadonlyArray<ImpactMetric | null> | null;
+  mapPreviewOnly?: boolean | null;
+  mapDecorative?: boolean | null;
   video?: SectionVideo | null;
   videoCaption?: { text?: RichCopy; buttonLabel?: string | null; primaryHref?: string | null; buttonStyle?: string | null } | null;
   signup?: {
@@ -176,6 +209,8 @@ export type PageSection = SectionType & SectionPhotoData & {
     contentPosition?: string | null;
     projectLayout?: string | null;
     desktopColumns?: string | null;
+    laptopColumns?: string | null;
+    tabletColumns?: string | null;
     mobileColumns?: string | null;
     projectLimit?: number | null;
     galleryLayout?: string | null;
@@ -219,6 +254,8 @@ export type PageSection = SectionType & SectionPhotoData & {
     columnVerticalAlignment?: string | null;
     columnGap?: number | null;
     columnRowGap?: number | null;
+    metricValueSize?: number | null;
+    mobileMetricValueSize?: number | null;
   }) | null;
   buttonLabel?: string | null;
   primaryHref?: string | null;
@@ -233,6 +270,7 @@ export type PageSection = SectionType & SectionPhotoData & {
     customBackground?: string | null;
     customText?: string | null;
     emphasis?: string | null;
+    metricValueColor?: string | null;
     customGradientColor?: string | null;
     primaryButton?: string | null;
     pillBackground?: string | null;

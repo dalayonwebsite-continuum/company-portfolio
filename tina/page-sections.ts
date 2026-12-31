@@ -1,7 +1,7 @@
 import type { Collection, Template, TinaField } from 'tinacms';
 import { buttonStyles, type ButtonStyle } from '../src/lib/button-style';
 import { galleryImageRatios, galleryLayouts } from '../src/lib/gallery-layout';
-import { getHeroImagePosition, isFeaturedProjectLimit, multicolumnCardAppearanceMax } from '../src/lib/page-sections';
+import { getHeroImagePosition, isFeaturedProjectLimit, multicolumnCardAppearanceMax, processIconOptions } from '../src/lib/page-sections';
 import { copyText } from '../src/lib/rich-copy';
 import { eyebrowFontSizeRange, sectionLayoutControls, sectionMarginControls, sectionMarginMax, sectionMarginNames, sectionPaddingControls,
   sectionPaddingNames, sectionPaddingPresets, sectionTypographyNames } from '../src/lib/section-layout';
@@ -718,6 +718,13 @@ const appearance = {
 } satisfies TinaField;
 
 const responsiveColumns = featuredWorkLayoutFields.filter(({ name }) => name === 'desktopColumns' || name === 'mobileColumns');
+const intermediateColumnFields: TinaField[] = [
+  { type: 'string', name: 'laptopColumns', label: 'Laptop columns', options: featuredColumnOptions,
+    description: 'Applies at 1024–1535 px. Automatic uses the existing responsive layout.', ui: { format: (value) => value || 'auto' } },
+  { type: 'string', name: 'tabletColumns', label: 'Tablet columns', options: featuredColumnOptions,
+    description: 'Applies at 640–1023 px. Automatic uses the existing responsive layout.', ui: { format: (value) => value || 'auto' } },
+];
+const technicalColumnOptions = [...featuredColumnOptions, ...[5, 6].map((columns) => ({ value: String(columns), label: String(columns) }))];
 const columnAlignments = { left: 'Left', center: 'Center', right: 'Right' };
 const projectCategoryFilter = articleCategoryField('project', true);
 const clearableVideoMedia = { component: 'image', clearable: true };
@@ -750,11 +757,45 @@ function numberInRange(name: string, label: string, min: number, max: number, de
   };
 }
 
+const cardColorOptions = [
+  { value: 'default', label: 'Use column style' },
+  ...paletteOptions,
+  { value: 'transparent', label: 'Transparent' },
+];
+
+const commonCardAppearanceFields: TinaField[] = [
+  numberInRange('padding', 'Padding (px)', 0, multicolumnCardAppearanceMax, 'Leave blank to use the column style.', true),
+  numberInRange('cornerRadius', 'Corner radius (px)', 0, multicolumnCardAppearanceMax, 'Leave blank to use the column style.', true),
+  { type: 'string', name: 'background', label: 'Background color', options: cardColorOptions, ui: { format: (value) => value || 'default' } },
+  colorField('customBackground', 'Custom background color'),
+  { type: 'string', name: 'border', label: 'Border color', options: cardColorOptions, ui: { format: (value) => value || 'default' } },
+  colorField('customBorder', 'Custom border color'),
+];
+
 const columnLayout = layoutField((name) => sectionTypographyNames.includes(name));
 const columnFields: TinaField[] = [...cardFields, eyebrowField, {
+  type: 'boolean', name: 'showIconPlaceholder', label: 'Show empty icon area', description: 'Display a small placeholder until an icon image is added.',
+}, {
+  type: 'image', name: 'iconImage', label: 'Icon image',
+}, {
+  type: 'boolean', name: 'iconDecorative', label: 'Decorative icon', description: 'Decorative icons are ignored by screen readers.',
+  ui: { format: (value) => value !== false },
+}, displayChoice('processIcon', 'Step icon', processIconOptions, 'none'), {
+  type: 'string', name: 'iconAlt', label: 'Icon alt text', description: 'Describe meaningful icons if Decorative icon is turned off.',
+}, {
   type: 'object', name: 'highlights', label: 'Highlights', list: true,
   ui: { itemProps: (item) => ({ label: item?.text?.trim() || 'Highlight' }) },
-  fields: [{ type: 'string', name: 'text', label: 'Text' }, hiddenField],
+  fields: [{ type: 'string', name: 'text', label: 'Text' },
+    { type: 'string', name: 'icon', label: 'Icon prefix', description: 'Optional emoji or short text prefix. Leave blank for the column style.' }, hiddenField],
+}, {
+  type: 'object', name: 'appearance', label: 'Individual card appearance', fields: [
+    ...commonCardAppearanceFields,
+    colorField('customText', 'Text color'),
+    colorField('buttonBackground', 'Button background color'),
+    colorField('buttonText', 'Button text color'),
+    colorField('buttonBorder', 'Button border color'),
+    colorField('accentColor', 'Highlight icon color'),
+  ],
 }, {
   ...columnLayout,
   fields: [
@@ -780,22 +821,9 @@ const reviewContent: TinaField = {
   ],
 };
 
-const cardColorOptions = [
-  { value: 'default', label: 'Use column style' },
-  ...paletteOptions,
-  { value: 'transparent', label: 'Transparent' },
-];
-
 const cardAppearance: TinaField = {
   type: 'object', name: 'cardAppearance', label: 'Card appearance',
-  fields: [
-    numberInRange('padding', 'Padding (px)', 0, multicolumnCardAppearanceMax, 'Leave blank to use the column style.', true),
-    numberInRange('cornerRadius', 'Corner radius (px)', 0, multicolumnCardAppearanceMax, 'Leave blank to use the column style.', true),
-    { type: 'string', name: 'background', label: 'Background color', options: cardColorOptions, ui: { format: (value) => value || 'default' } },
-    colorField('customBackground', 'Custom background color'),
-    { type: 'string', name: 'border', label: 'Border color', options: cardColorOptions, ui: { format: (value) => value || 'default' } },
-    colorField('customBorder', 'Custom border color'),
-  ],
+  fields: [...commonCardAppearanceFields, colorField('customText', 'Text tile color')],
 };
 
 const rowMobileOrders = { imageFirst: 'Image first', textFirst: 'Text first' };
@@ -1008,7 +1036,7 @@ const additionalSections: Template[] = [
         { type: 'image', name: 'mobileImage', label: 'Mobile image', description: 'Optional. Uses the desktop background when left blank.' },
       ],
     },
-    { type: 'string', name: 'buttonLabel', label: 'Section button label', description: 'Optional button shown beneath the Editorial services cards.' },
+    { type: 'string', name: 'buttonLabel', label: 'Section button label', description: 'Optional button shown beneath editorial cards.' },
     buttonDestination('primaryHref', 'Section button link', 'Choose a published page or enter a site path or HTTPS address.'),
     buttonStyleField('buttonStyle', 'Section button style'),
     eyebrowStyle,
@@ -1016,18 +1044,21 @@ const additionalSections: Template[] = [
     cardAppearance,
   ], [
     panelFrame,
-    ...responsiveColumns,
+    ...responsiveColumns.filter(({ name }) => name === 'desktopColumns').map((field) => ({ ...field, options: technicalColumnOptions })),
+    ...intermediateColumnFields.map((field) => ({ ...field, options: technicalColumnOptions })),
+    ...responsiveColumns.filter(({ name }) => name === 'mobileColumns'),
     { type: 'boolean', name: 'showColumnHeading', label: 'Show section heading', ui: { format: (value) => value !== false } },
     displayChoice('columnAlignment', 'Desktop column content alignment', { default: 'Default (center)', ...columnAlignments }, 'default'),
     displayChoice('mobileColumnAlignment', 'Mobile column content alignment', { default: 'Same as desktop', ...columnAlignments }, 'default'),
     displayChoice('columnVerticalAlignment', 'Vertical column alignment', { top: 'Top', center: 'Center', bottom: 'Bottom', stretch: 'Stretch' }, 'top'),
     numberInRange('columnGap', 'Horizontal gap (px)', 0, 100),
     numberInRange('columnRowGap', 'Vertical gap (px)', 0, 100),
-    displayChoice('columnAppearance', 'Column style', { plain: 'Plain', bordered: 'Bordered', service: 'Service cards', editorialService: 'Editorial services' }, 'plain'),
+    displayChoice('columnAppearance', 'Column style', { plain: 'Plain', bordered: 'Bordered', service: 'Service cards', editorialService: 'Editorial services', editorialWork: 'Editorial selected work', editorialGoals: 'Editorial partnership options', editorialTechnical: 'Editorial technical support', editorialProcess: 'Editorial process diagram', editorialTeam: 'Editorial team portraits' }, 'plain'),
   ], { buttons: true, initial: { columns: [{}, {}, {}], layout: { desktopColumns: '3', mobileColumns: '1', showColumnHeading: false,
     topSpacing: 'custom', topSpacingPixels: 48, bottomSpacing: 'custom', bottomSpacingPixels: 48 } }, appearanceFields: [
-      colorField('emphasis', 'Editorial service heading color'),
+      colorField('emphasis', 'Editorial heading emphasis color'),
       colorField('primaryButton', 'Editorial section button color'),
+      colorField('customGradientColor', 'Partnership section gradient end color'),
     ] }),
   extraSection('multirow', 'Multirow', [
     { type: 'object', name: 'rows', label: 'Rows', list: true, fields: rowFields },
@@ -1051,6 +1082,51 @@ const additionalSections: Template[] = [
     rowGap: 32, rowMediaGap: 32, topSpacing: 'custom', topSpacingPixels: 40, bottomSpacing: 'custom', bottomSpacingPixels: 40,
   } } }),
 ];
+
+const impactLayout = layoutField((name) => name !== 'mediaWidth' && name !== 'buttonTextSize');
+const impact: Template = {
+  name: 'impact',
+  label: 'Impact and evidence',
+  ui: { defaultItem: { heading: copyDefault('Our impact'), mapDecorative: true, mapPreviewOnly: true,
+    metrics: [{ previewOnly: true }], layout: { desktopColumns: '4', laptopColumns: '4', tabletColumns: '2', mobileColumns: '1' } } },
+  fields: [
+    eyebrowField, eyebrowStyle, sectionHeading, richCopyField('body', 'Introduction'), supportingTextField,
+    { type: 'image', name: 'image', label: 'Map image' },
+    { type: 'image', name: 'mobileImage', label: 'Mobile map image', description: 'Optional. Uses the desktop map if left blank.' },
+    { type: 'boolean', name: 'mapDecorative', label: 'Decorative map', description: 'Ignore artwork with no information to convey for screen readers.', ui: { format: (value) => value !== false } },
+    { type: 'string', name: 'alt', label: 'Map alt text', description: 'Describe a meaningful map when Decorative map is off.' },
+    { type: 'boolean', name: 'mapPreviewOnly', label: 'Preview map only', description: 'Keep evidence maps private until their contents and publication are approved.', ui: { format: (value) => value !== false } },
+    {
+      type: 'object', name: 'metrics', label: 'Metrics', list: true,
+      ui: { itemProps: (item) => ({ label: item?.label?.trim() || 'Metric' }), defaultItem: { previewOnly: true } },
+      fields: [
+        { type: 'string', name: 'value', label: 'Metric value', description: 'Enter the verified figure when available. Placeholder values are kept out of the published site.' },
+        { type: 'string', name: 'label', label: 'Metric label' },
+        { type: 'boolean', name: 'previewOnly', label: 'Preview only (unverified)',
+          description: 'Keep the metric in preview until its value and publication are approved.', ui: { format: (value) => value !== false } },
+        hiddenField,
+      ],
+    },
+    {
+      ...impactLayout,
+      fields: [
+        displayChoice('desktopColumns', 'Desktop metric columns', { '1': '1', '2': '2', '3': '3', '4': '4' }, '4'),
+        displayChoice('laptopColumns', 'Laptop metric columns', { '1': '1', '2': '2', '3': '3', '4': '4' }, '4'),
+        displayChoice('tabletColumns', 'Tablet metric columns', { '1': '1', '2': '2', '3': '3', '4': '4' }, '2'),
+        displayChoice('mobileColumns', 'Mobile metric columns', { '1': '1', '2': '2' }, '1'),
+        numberInRange('columnGap', 'Metric horizontal gap (px)', 0, 100),
+        numberInRange('columnRowGap', 'Metric vertical gap (px)', 0, 100),
+        numberInRange('metricValueSize', 'Desktop metric value size (px)', 16, 100, undefined, true),
+        numberInRange('mobileMetricValueSize', 'Mobile metric value size (px)', 16, 100, undefined, true),
+        ...impactLayout.fields,
+      ],
+    },
+    { ...appearance, fields: [
+      ...appearance.fields, colorField('emphasis', 'Heading emphasis color'), colorField('metricValueColor', 'Metric value color'),
+    ] },
+    hiddenField,
+  ],
+};
 
 const jumpLinksLayout = layoutField((name) =>
   ['contentGap', 'buttonTextSize', 'topSpacing', 'bottomSpacing'].includes(name));
@@ -1098,7 +1174,7 @@ export const sectionsField = {
   name: 'sections',
   label: 'Sections',
   list: true,
-  templates: [hero, slideshow, jumpLinks, richText, imageWithText, principles, ...additionalSections, ...([
+  templates: [hero, slideshow, jumpLinks, richText, imageWithText, principles, impact, ...additionalSections, ...([
     {
       name: 'work',
       label: 'Featured work',
