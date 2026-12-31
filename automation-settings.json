@@ -6,7 +6,10 @@
       "startAt": "2026-12-31T06:28:00.000Z",
       "frequency": "once",
       "updatedAt": "2026-12-31T06:12:07.665Z",
-      "revision": "2ab9a4d7-3be5-4ab9-a895-13597b84d081"
+      "revision": "2ab9a4d7-3be5-4ab9-a895-13597b84d081",
+      "lastScheduledAt": "2026-12-31T06:28:00.000Z",
+      "lastDispatchId": "94dc240b-67e6-4942-863c-59e5b47f6bad",
+      "lastDispatchStatus": "dispatching"
     }
   },
   "requests": [
