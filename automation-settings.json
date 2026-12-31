@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "settings": {
+    "tina-release-monitor": {
+      "enabled": true,
+      "startAt": "2026-12-31T06:28:00.000Z",
+      "frequency": "once",
+      "updatedAt": "2026-12-31T06:12:07.665Z",
+      "revision": "2ab9a4d7-3be5-4ab9-a895-13597b84d081"
+    }
+  },
+  "requests": [
+    {
+      "id": "2ab9a4d7-3be5-4ab9-a895-13597b84d081",
+      "automation": "tina-release-monitor",
+      "operation": "save",
+      "at": "2026-12-31T06:12:07.665Z",
+      "status": "saved"
+    }
+  ]
+}
