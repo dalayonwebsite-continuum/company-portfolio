@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { runRuntimeEvent } from './automation-runtime.mjs';
 import { bookingsEditorRoute } from '../../src/lib/editor-pages.ts';
 import { ownerNotificationReference, philippineTimeLabel, publishedProduction, renderOwnerNotificationEmail, sendOwnerNotification } from './owner-notification.mjs';
 
@@ -86,10 +87,10 @@ export async function handleCalBookingNotification(request, context) {
 
   const key = notificationKey(event.triggerEvent, eventTypeId, booking.uid);
   const subject = `DALAYON Booking ${events[event.triggerEvent].status} [${ownerNotificationReference(key)}]`;
-  const result = await sendOwnerNotification({
+  const result = await runRuntimeEvent('booking-notifications', context, () => sendOwnerNotification({
     storeName: 'dalayon-branded-booking-notifications', key, kind: 'booking', subject,
     body: renderBookingNotification(key, event.triggerEvent, event.createdAt),
-  });
+  })).catch(() => 'rejected');
   if (result === 'rejected' || result === 'unknown') console.warn('DALAYON booking notification result:', result);
   else console.info('DALAYON booking notification result:', result);
   return response(result === 'rejected' ? 503 : 204);

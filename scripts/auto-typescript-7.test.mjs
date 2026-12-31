@@ -47,7 +47,7 @@ function fixture(options = {}) {
     if (path === '/git/ref/heads/main') return ref('main', options.drift ? '9'.repeat(40) : main);
     if (path === '/git/ref/heads/' + branch) return tip ? ref(branch, tip) : null;
     if (path === '/actions/workflows/monitor-typescript-7.yml') return monitor;
-    if (path === `/actions/runs/${source.id}/attempts/${source.run_attempt}`) return options.badSource ? { ...source, conclusion: 'failure' } : source;
+    if (path === `/actions/runs/${source.id}/attempts/${source.run_attempt}`) return options.badSource ? { ...source, conclusion: 'failure' } : options.managedSource ?? source;
     if (path === '/git/commits/' + main) return commit(main, baseTree, []);
     if (path === '/git/blobs') return { sha: (++blobNumber).toString().repeat(40) };
     if (path === '/git/trees') return { sha: newTree };
@@ -99,6 +99,12 @@ test('compatible evidence is revision scoped, preserving existing candidate bran
   assert.deepEqual(await inspect(fixture({ existing: true }).api, input, read, release), existing);
   assert.notEqual(candidateBranch(version, main, 'c'.repeat(64)), branch);
   assert.throws(() => candidateBranch('7.1.2-beta.0', main, revision));
+});
+
+test('a managed monitor dispatch can provide exact candidate evidence with a dynamic run name', async () => {
+  const title = 'Automation run 02fee4da-8d49-43bb-b624-264dea80d38f';
+  const managedSource = { ...source, event: 'workflow_dispatch', name: title, display_title: title };
+  assert.deepEqual(await inspect(fixture({ managedSource }).api, { ...input, source: managedSource }, async () => observation, async () => official), generate);
 });
 
 test('candidate branch is only created after exact validated objects and receipt exist; current-main drift blocks ref creation', async () => {

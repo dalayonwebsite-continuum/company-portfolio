@@ -102,17 +102,18 @@ const kinds = [
           </section>
           <section class="card" aria-labelledby="automation-title">
             <div class="section-heading">
-              <div><h2 id="automation-title">Automatic retention checks</h2><p>Daily checks flag records for review and notify the DALAYON mailbox when new review signals appear.</p></div>
+              <div><h2 id="automation-title">Automatic retention checks</h2><p>Scheduled checks flag records for review and notify the DALAYON mailbox when new review signals appear.</p></div>
               <span id="automation-badge" class="badge neutral">Loading</span>
             </div>
             <dl class="automation-details">
-              <div><dt>Daily schedule</dt><dd>8:00 AM Philippine time</dd></div>
+              <div><dt>Next scheduled check</dt><dd id="automation-next-check">Default daily schedule at 8:00 AM PH</dd></div>
               <div><dt>Notification recipient</dt><dd><a href="mailto:dalayonwebsite@gmail.com">dalayonwebsite@gmail.com</a></dd></div>
               <div><dt>Last automatic check</dt><dd id="automation-last-check">—</dd></div>
               <div><dt>Last notification sent</dt><dd id="automation-last-notification">—</dd></div>
             </dl>
             <p id="automation-notification-status" class="muted" hidden></p>
             <p class="status-line" id="automation-status" role="status">Loading automatic check status…</p>
+            <p class="muted">The default schedule is daily at 8:00 AM Philippine time. Manage schedules and pause controls in <a href="/admin/index.html#/~/_cms/system-updates" target="_top">System Updates → Automation Settings</a>.</p>
             <div id="automation-summary" hidden>
               <h3>Latest automatic review</h3>
               <p id="automation-summary-date" class="muted"></p>
@@ -294,7 +295,7 @@ const kinds = [
   type CaseFilter = 'all' | 'open' | 'due' | 'hold';
   type RecordResponse = { records: PrivacyCase[]; mode: Mode; notice?: string };
   type MutationResponse = { record: PrivacyCase; mode: Mode };
-  type AutomationResponse = RetentionAutomationStatus & { mode: Mode };
+  type AutomationResponse = RetentionAutomationStatus & { mode: Mode; schedule?: { enabled: boolean; effective: 'on' | 'off' | 'unavailable'; nextRun: string | null; complete: boolean; available: boolean } };
   const kindLabels = new Map(Array.from(select('case-kind')?.options ?? [], option => [option.value, option.text]));
   const sourceLinks = { inquiries: websiteActivityEditorRoute, bookings: bookingsEditorRoute, newsletter: klaviyoEditorRoute };
   let records: PrivacyCase[] = [];
@@ -641,6 +642,7 @@ const kinds = [
     notification.hidden = true;
     if (status.mode !== 'hosted') {
       automationBadge('Isolated test mode', 'neutral');
+      get('automation-next-check').textContent = 'Isolated';
       get('automation-last-check').textContent = 'Isolated';
       get('automation-last-notification').textContent = 'Isolated';
       message('automation-status', 'The production notification schedule and ledger are isolated from this test workspace. Refresh data to review synthetic records.');
@@ -649,7 +651,15 @@ const kinds = [
 
     get('automation-last-check').textContent = timeLabel(status.lastCheckedAt);
     get('automation-last-notification').textContent = timeLabel(status.lastNotificationAt);
-    if (!status.enabled) {
+    get('automation-next-check').textContent = status.schedule?.available ? !status.schedule.enabled ? 'Paused' : status.schedule.complete ? 'One-time schedule finished' :
+      status.schedule.nextRun ? timeLabel(status.schedule.nextRun) : 'Unavailable' : 'See Automation Settings';
+    if (status.schedule?.available && !status.schedule.enabled) {
+      automationBadge('Paused', 'neutral');
+      message('automation-status', 'Automatic checks are paused in Automation Settings. The manual review queue remains available.');
+    } else if (status.schedule?.available && status.schedule.complete) {
+      automationBadge('Scheduled check finished', 'neutral');
+      message('automation-status', 'Review the recorded result or select a new schedule in Automation Settings.');
+    } else if (!status.enabled) {
       automationBadge('Awaiting activation', 'neutral');
       message('automation-status', 'Automatic checks are prepared. Enable the production schedule when launch is approved.');
     } else if (!status.senderConfigured) {
@@ -719,6 +729,7 @@ const kinds = [
       automationBadge('Status unavailable', 'attention');
       get('automation-last-check').textContent = 'Unavailable';
       get('automation-last-notification').textContent = 'Unavailable';
+      get('automation-next-check').textContent = 'Unavailable';
       get('automation-summary').hidden = true;
       get('automation-notification-status').hidden = true;
       message('automation-status', 'Automatic check status could not load. The manual review queue remains available.', true);

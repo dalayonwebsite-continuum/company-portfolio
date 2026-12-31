@@ -256,6 +256,7 @@ function hostedStore() {
 }
 
 async function bounded<T>(work: () => Promise<T>, timeout: number): Promise<T> {
+  if (timeout <= 0) throw new Error('Monitor operation deadline exceeded.');
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([work(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Monitor operation timed out.')), timeout); })]);
@@ -289,19 +290,21 @@ function snapshot(status: SystemUpdateStatus | undefined, security: SecurityAudi
   };
 }
 
-export async function runSystemUpdateMonitorWithDependencies(approved: boolean, deps: SystemUpdateMonitorDependencies): Promise<MonitorNotification | 'disabled' | 'busy'> {
+export async function runSystemUpdateMonitorWithDependencies(approved: boolean, deps: SystemUpdateMonitorDependencies, budgetMs = 27_000): Promise<MonitorNotification | 'disabled' | 'busy'> {
   if (!approved) return 'disabled';
+  const deadline = performance.now() + budgetMs;
+  const allowance = (limit: number, reserve = 0) => Math.min(limit, Math.max(0, Math.floor(deadline - performance.now() - reserve)));
   const now = deps.clock();
-  const entry = await bounded(deps.read, 2_000).catch(() => null);
+  const entry = await bounded(deps.read, allowance(2_000)).catch(() => null);
   if (entry === null) return 'failed';
   let ledger = entry?.ledger ?? initial();
   if (ledger.lease && Date.parse(ledger.lease.until) > now.valueOf()) return 'busy';
   const lease = { id: randomUUID(), until: new Date(now.valueOf() + 120_000).toISOString() };
-  let claimed = await bounded(() => deps.write({ ...ledger, lease }, entry?.etag), 2_000).catch(() => undefined);
+  let claimed = await bounded(() => deps.write({ ...ledger, lease }, entry?.etag), allowance(2_000)).catch(() => undefined);
   if (!claimed?.modified || !claimed.etag) return 'busy';
   ledger = { ...ledger, lease };
   const checkpoint = async (next: Ledger) => {
-    const result = await bounded(() => deps.write(next, claimed?.etag), 2_000).catch(() => undefined);
+    const result = await bounded(() => deps.write(next, claimed?.etag), allowance(2_000)).catch(() => undefined);
     if (!result?.modified || !result.etag) return false;
     claimed = result;
     ledger = next;
@@ -309,8 +312,8 @@ export async function runSystemUpdateMonitorWithDependencies(approved: boolean, 
   };
   try {
     const [state, security, providers] = await Promise.all([
-      bounded(deps.scan, 13_000).catch(() => undefined), bounded(deps.audit, 13_000).catch(() => ({ state: 'unverified' } as const)),
-      deps.providers ? bounded(deps.providers, 10_000).catch(() => undefined) : undefined,
+      bounded(deps.scan, allowance(13_000, 4_000)).catch(() => undefined), bounded(deps.audit, allowance(13_000, 4_000)).catch(() => ({ state: 'unverified' } as const)),
+      deps.providers ? bounded(deps.providers, allowance(10_000, 4_000)).catch(() => undefined) : undefined,
     ]);
     const queue = getSystemUpdateAttention(state, security);
     const providerItems = providerReviewSignals(providers);
@@ -335,9 +338,12 @@ export async function runSystemUpdateMonitorWithDependencies(approved: boolean, 
     if (reserved.length > 2000) return await complete('failed', retained) ? 'failed' : 'unknown';
     // Persist every newly attempted signal before Gmail, so ambiguous delivery cannot
     // resend those signals even when a later scan finds a different group of items.
+    if (!allowance(7_000, 4_000)) return await complete('failed', retained) ? 'failed' : 'unknown';
     if (!await checkpoint({ ...ledger, keys: reserved, checkedAt: report.checkedAt, security, notification: 'unknown' })) return 'unknown';
     const body = renderSystemUpdateEmail(newKeys.map(key => present.get(key)!), report);
-    const outcome = await bounded(() => deps.send(digest(newKeys.sort().join(':')), body), 7_000).catch(() => 'unknown' as const);
+    const sendAllowance = allowance(7_000, 2_000);
+    if (!sendAllowance) return await complete('failed', retained) ? 'failed' : 'unknown';
+    const outcome = await bounded(() => deps.send(digest(newKeys.sort().join(':')), body), sendAllowance).catch(() => 'unknown' as const);
     const result = outcome === 'rejected' ? 'failed' : outcome;
     const keys = outcome === 'rejected' ? retained : reserved;
     return await complete(result, keys, outcome === 'sent') ? result : 'unknown';
@@ -347,14 +353,14 @@ export async function runSystemUpdateMonitorWithDependencies(approved: boolean, 
   }
 }
 
-export async function runSystemUpdateMonitor(context: unknown, scan: SystemUpdateMonitorDependencies['scan']) {
+export async function runSystemUpdateMonitor(context: unknown, scan: SystemUpdateMonitorDependencies['scan'], budgetMs = 27_000) {
   if (!systemUpdateMonitorProduction(context)) return 'disabled';
   const store = hostedStore();
   return runSystemUpdateMonitorWithDependencies(true, {
     ...store, scan, audit: () => loadSystemUpdateSecurityAudit(), providers: () => readPublicProviderCompatibility(), clock: () => new Date(),
     send: (key, body) => sendOwnerNotification({ storeName: 'dalayon-branded-systemupdates-notifications',
       kind: 'systemupdates', key, subject: 'DALAYON System Updates need review', body }),
-  });
+  }, budgetMs);
 }
 
 export async function getSystemUpdateMonitorStatus(): Promise<SystemUpdateMonitorStatus> {

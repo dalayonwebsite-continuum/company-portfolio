@@ -41,17 +41,17 @@ async function currentGmailHistory(token: string, signal: AbortSignal) {
   return z.object({ historyId: gmailHistoryId }).parse(await response.json()).historyId;
 }
 
-export async function syncContactGmail(notificationHistoryId?: string) {
+export async function syncContactGmail(notificationHistoryId?: string, budgetMs = 20_000) {
   const settings = contactReplySettings(gmailReadScope);
-  if (!settings) return;
+  if (!settings) return { outcome: 'unavailable' as const };
 
-  const signal = AbortSignal.timeout(20_000);
+  const signal = AbortSignal.timeout(Math.min(20_000, budgetMs));
   const saved = await getGmailSyncCursor();
   if (saved && !saved.etag) throw new Error('Gmail sync cursor version is unavailable.');
   const cursor = gmailHistoryId.safeParse(saved?.data).data;
-  if (notificationHistoryId && cursor && BigInt(cursor) >= BigInt(notificationHistoryId)) return;
+  if (notificationHistoryId && cursor && BigInt(cursor) >= BigInt(notificationHistoryId)) return { outcome: 'no-changes' as const, count: 0 };
   const [linked, cached] = await Promise.all([getLinkedContactThreadIds(), getGmailSnapshotThreadIds()]);
-  if (!linked.size) return;
+  if (!linked.size) return { outcome: 'no-changes' as const, count: 0 };
   const token = await gmailAccessToken(settings, signal);
   const update = cursor ? await gmailChanges(token, cursor, signal) : undefined;
   // Record the baseline before rebuilding so mail that arrives during the rebuild is picked up next time.
@@ -69,4 +69,5 @@ export async function syncContactGmail(notificationHistoryId?: string) {
     if (results.some(({ status }) => status === 'rejected')) throw new Error('Some Gmail inquiry previews could not be synchronized.');
   }
   if (saved?.data !== historyId) await saveGmailSyncCursor(historyId, saved?.etag);
+  return { outcome: threads.length ? 'synced' as const : 'no-changes' as const, count: threads.length };
 }

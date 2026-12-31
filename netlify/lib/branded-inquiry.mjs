@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { websiteActivityEditorRoute } from '../../src/lib/editor-pages.ts';
 import { isContactFormName } from '../../src/lib/site-forms.ts';
 import { ownerNotificationReference, philippineTimeLabel, publishedProduction, renderOwnerNotificationEmail, sendOwnerNotification } from './owner-notification.mjs';
+import { runRuntimeEvent } from './automation-runtime.mjs';
 
 const submissionIdPattern = /^[a-z\d_-]{1,128}$/i;
 const contactNamePattern = /^contact(?:-[a-z0-9]+)*$/;
@@ -42,6 +43,6 @@ export function renderInquiryNotification(key, submittedAt, sampleOrigin) {
 export async function notifyVerifiedContact(payload, context) {
   if (!brandedInquiryEnabled(context) || !isVerifiedContactEvent(payload)) return 'ignored';
   const key = submissionKey(payload.id);
-  return sendOwnerNotification({ storeName: 'dalayon-branded-inquiry-notifications', key, kind: 'inquiry',
-    subject: `New DALAYON Contact Inquiry [${ownerNotificationReference(key)}]`, body: renderInquiryNotification(key, payload.created_at) });
+  return runRuntimeEvent('inquiry-notifications', context, () => sendOwnerNotification({ storeName: 'dalayon-branded-inquiry-notifications', key, kind: 'inquiry',
+    subject: `New DALAYON Contact Inquiry [${ownerNotificationReference(key)}]`, body: renderInquiryNotification(key, payload.created_at) })).catch(() => 'rejected');
 }

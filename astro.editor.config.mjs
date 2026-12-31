@@ -50,6 +50,7 @@ export default defineConfig({
           injectRoute({ pattern: systemUpdatesEditorRoute, entrypoint: './src/editor/SystemUpdatesApp.astro' });
           injectRoute({ pattern: `${systemUpdatesEditorRoute}/attention`, entrypoint: './src/editor/system-update-attention-api.ts' });
           injectRoute({ pattern: `${systemUpdatesEditorRoute}/action`, entrypoint: './src/editor/system-update-action-api.ts' });
+          injectRoute({ pattern: `${systemUpdatesEditorRoute}/automations`, entrypoint: './src/editor/automation-settings-api.ts' });
           injectRoute({ pattern: legacySystemUpdatesEditorRoute, entrypoint: './src/editor/SystemUpdatesApp.astro' });
           injectRoute({ pattern: websiteActivityEditorRoute, entrypoint: './src/editor/WebsiteActivity.astro' });
           injectRoute({ pattern: `${websiteActivityEditorRoute}/reply`, entrypoint: './src/editor/contact-reply.ts' });

@@ -1,7 +1,13 @@
 name: TypeScript 7 compatibility monitor
+run-name: ${{ inputs.automation_run && format('Automation run {0}', inputs.automation_run) || 'TypeScript 7 compatibility monitor' }}
 
 on:
   workflow_dispatch:
+    inputs:
+      automation_run:
+        description: Internal claimed custom schedule occurrence
+        type: string
+        required: false
   schedule:
     - cron: '45 0 * * *'
 
@@ -28,7 +34,16 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+      - name: Check automation schedule
+        id: automation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMATION_MODE: gate
+          AUTOMATION_ID: typescript-monitor
+          AUTOMATION_RUN: ${{ inputs.automation_run }}
+        run: node scripts/github-automation-control.mjs
       - name: Inspect official toolchain releases and tracked issues
+        if: steps.automation.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/monitor-typescript-7.mjs

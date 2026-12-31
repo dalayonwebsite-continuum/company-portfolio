@@ -13,6 +13,7 @@ import { loadOwnerCloudUpdates } from './owner-cloud-updates';
 import { isActiveOwnerApproval, ownerTechnologyGroups } from './owner-technology-list';
 import { cloudPhaseLabels, cloudPhaseTone } from './owner-cloud-progress';
 import OwnerCloudActivity from './OwnerCloudActivity.astro';
+import AutomationSettings from './AutomationSettings.astro';
 import { iconPaths } from '../../tina/admin-menu-icon-paths';
 
 export const prerender = false;
@@ -75,6 +76,7 @@ const ownerNavigation = [
   { label: 'Update status', href: '#owner-cloud-activity-title', icon: 'eventLog' },
   { label: 'Needs review', href: '#owner-review-title', icon: 'policies' },
   { label: 'Update All', href: '#batch-title', icon: 'cloud' },
+  { label: 'Automation Settings', href: '#automation-settings-title', icon: 'eventLog' },
   { label: 'Advanced tools', href: '#advanced-update-controls', icon: 'settings' },
 ] as const;
 const ownerRowLabels = { current: 'Up to date', available: 'Ready to approve', cooldown: 'Can schedule', review: 'Needs review', blocked: 'On hold', unknown: 'Check needed', approved: 'Scheduled' };
@@ -420,6 +422,7 @@ const qaGuidance = {
           </ul> : <p class="secondary">{status?.githubState === 'available' ? 'No version updates need review right now.' : 'Check for updates to refresh the review list.'}</p>}
           <div class="owner-review-footer"><div><strong>Security checks and connected services</strong><p class="secondary">View safety checks, temporary security exceptions and service details.</p></div><a class="button" href="#attention-title">Detailed checks</a></div>
         </section>
+        <AutomationSettings />
         <details class="update-details advanced-dashboard" id="advanced-update-controls" data-owner-panel="advanced" data-advanced-updates>
           <summary>Advanced tools <span class="secondary">Detailed checks, Update All and release history</span></summary>
           <div class="advanced-dashboard-body">
@@ -465,8 +468,8 @@ const qaGuidance = {
               {direct && <div class="attention-actions"><button class="button" type="button" data-update-action={direct.action.action} data-maintenance-mode={direct.action.action === 'prepare-maintenance' ? direct.action.mode : undefined} data-maintenance-name={direct.action.action === 'prepare-maintenance' ? direct.action.name : undefined} data-retest-target={direct.action.action === 'retest' ? direct.action.target : undefined} data-candidate-sha={direct.action.action === 'retest' ? direct.action.sha : undefined} data-candidate-number={direct.action.action === 'retest' ? direct.action.number : undefined}>{direct.label}</button></div>}
             </li>;
           })}</ul> : <p class="description">{attention.incomplete ? 'Refresh to check unavailable results.' : 'No new items require review.'}</p>}
-          <p class="secondary">Next scheduled discovery: {formatted(nextDiscovery)} (PH) · Next stack review: {formatted(nextStackReview)} (PH). Actual start time depends on GitHub scheduling.</p>
-          {monitor ? <><p class="secondary">Automatic owner email checks: {monitor.enabled ? 'Enabled for the live website' : 'Pending activation'} · {monitor.senderConfigured ? 'Sender configured' : 'Sender unverified or unavailable'} · {monitor.checkedAt ? `Last scan ${formatted(monitor.checkedAt)} (PH)` : 'No scheduled scan recorded'}{monitor.lastNotificationAt && ` · Last notification ${formatted(monitor.lastNotificationAt)} (PH)`} · Last delivery status: {monitor.notification.replaceAll('-', ' ')}.</p>
+          <p class="secondary">Default discovery target: {formatted(nextDiscovery)} (PH) · Default stack review target: {formatted(nextStackReview)} (PH). Automation Settings shows saved schedules and execution history.</p>
+          {monitor ? <><p class="secondary">Owner email activation flag: {monitor.enabled ? 'Enabled for the published website' : 'Pending activation'} · {monitor.senderConfigured ? 'Sender configured' : 'Sender unverified or unavailable'} · {monitor.checkedAt ? `Last scan ${formatted(monitor.checkedAt)} (PH)` : 'No scheduled scan recorded'}{monitor.lastNotificationAt && ` · Last notification ${formatted(monitor.lastNotificationAt)} (PH)`} · Last delivery status: {monitor.notification.replaceAll('-', ' ')}.</p>
             {['failed', 'unknown'].includes(monitor.notification) && <p class="request-notice">Notification delivery needs review. Check the owner inbox and automatic scan history before retrying.</p>}</> : <p class="secondary">Automatic email monitor status unavailable.</p>}
         </section>
 
@@ -958,7 +961,7 @@ const qaGuidance = {
       section.hidden = section.dataset.ownerPanel !== panel && !(panel === 'overview' && section.dataset.ownerPanel === 'status');
     }
     document.querySelector('[data-advanced-updates]')?.toggleAttribute('data-owner-batch-view', hash === '#batch-title');
-    const fallback = panel === 'technologies' ? '#owner-technologies-title' : panel === 'status' ? '#owner-cloud-activity-title' : panel === 'review' ? '#owner-review-title' : panel === 'advanced' ? '#advanced-update-controls' : '#owner-overview-title';
+    const fallback = panel === 'technologies' ? '#owner-technologies-title' : panel === 'status' ? '#owner-cloud-activity-title' : panel === 'review' ? '#owner-review-title' : panel === 'automations' ? '#automation-settings-title' : panel === 'advanced' ? '#advanced-update-controls' : '#owner-overview-title';
     const link = ownerLinks.find(item => item.hash === hash) ?? ownerLinks.find(item => item.hash === fallback);
     for (const item of ownerLinks) {
       if (item === link) item.setAttribute('aria-current', 'location');
@@ -1060,7 +1063,7 @@ const qaGuidance = {
   function scheduleRefresh() {
     if (refreshTimer !== undefined) return;
     refreshTimer = window.setInterval(() => {
-      if (document.hidden || submitting || refreshing || document.activeElement instanceof HTMLInputElement || !pendingAction && document.activeElement instanceof HTMLButtonElement && document.activeElement.dataset.updateAction) return;
+      if (document.hidden || submitting || refreshing || document.querySelector('[data-owner-panel="automations"]:not([hidden])') || document.activeElement instanceof HTMLInputElement || !pendingAction && document.activeElement instanceof HTMLButtonElement && document.activeElement.dataset.updateAction) return;
       const url = new URL(location.href);
       url.searchParams.set('refresh', '1');
       if (url.href === location.href) location.reload();
