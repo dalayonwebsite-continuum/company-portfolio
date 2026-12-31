@@ -25,12 +25,19 @@ const reviewColumns = review?.columns;
 const columns = reviewColumns ?? section.columns;
 const serviceCards = layout?.columnAppearance === 'service';
 const editorialServices = layout?.columnAppearance === 'editorialService';
+const editorialWork = layout?.columnAppearance === 'editorialWork';
+const editorialGoals = layout?.columnAppearance === 'editorialGoals';
 const editorPreview = Boolean(tinaField(section));
-const desktopColumns = ['1', '2', '3', '4'].find((value) => value === layout?.desktopColumns) ?? (editorialServices ? '4' : '3');
+const columnCounts = ['1', '2', '3', '4'];
+const desktopColumns = columnCounts.find((value) => value === layout?.desktopColumns) ?? (editorialServices ? '4' : editorialGoals ? '2' : '3');
+const laptopColumns = columnCounts.find((value) => value === layout?.laptopColumns);
+const tabletColumns = columnCounts.find((value) => value === layout?.tabletColumns);
 const mobileColumns = layout?.mobileColumns === '2' ? '2' : '1';
-const desktopAlignment = alignment(layout?.columnAlignment) ?? (editorialServices ? 'start' : 'center');
+const desktopAlignment = alignment(layout?.columnAlignment) ?? (editorialServices || editorialWork || editorialGoals ? 'start' : 'center');
 const listStyles = {
   '--additional-columns-desktop': desktopColumns,
+  '--additional-columns-laptop': laptopColumns,
+  '--additional-columns-tablet': tabletColumns,
   '--additional-columns-mobile': mobileColumns,
   '--multicolumn-gap': pixels(layout?.columnGap),
   '--multicolumn-row-gap': pixels(layout?.columnRowGap),
@@ -62,14 +69,14 @@ const entries = candidates.flatMap(({ card, index, heading, label }) => {
   const [publicLink] = getVisibleLinks([{ href, label }], navigation?.publishedPaths);
   const previewHref = draftLinks.get(internalLinkPath(href) ?? '');
   const link = publicLink ?? (label && previewHref ? { label, href: previewHref } : undefined);
-  const highlights = editorialServices ? (card.highlights ?? []).flatMap((highlight, highlightIndex) =>
-    highlight && !highlight.hidden && highlight.text?.trim() ? [{ text: highlight.text.trim(), index: highlightIndex }] : []) : [];
+  const highlights = editorialServices || editorialGoals ? (card.highlights ?? []).flatMap((highlight, highlightIndex) =>
+    highlight && !highlight.hidden && highlight.text?.trim() ? [{ text: highlight.text.trim(), icon: highlight.icon?.trim() || (editorialServices ? '👉' : '✓'), index: highlightIndex }] : []) : [];
   const hasContent = Boolean(copyText(card.heading) || copyText(card.eyebrow) || copyText(card.body) ||
     sectionImagePath(card.image) || sectionImagePath(card.mobileImage) || link || highlights.length);
-  return hasContent || editorPreview ? [{ card, index, heading, link, highlights, hasContent }] : [];
+  return hasContent || editorPreview ? [{ card, index, heading, label, link, highlights, hasContent }] : [];
 });
 const displayColumns = editorPreview && entries.length === 0
-  ? Array.from({ length: Math.max(Number(desktopColumns), Number(mobileColumns)) }, () => null) : entries;
+  ? Array.from({ length: Math.max(Number(desktopColumns), Number(laptopColumns ?? 0), Number(tabletColumns ?? 0), Number(mobileColumns)) }, () => null) : entries;
 
 function alignment(value?: string | null) {
   if (value === 'left') return 'start';
@@ -90,17 +97,33 @@ function cardColor(custom?: string | null, color?: string | null) {
 
 {displayColumns.length > 0 && (
   <ul class="multicolumn-list" role="list" data-column-style={layout?.columnAppearance}
-    data-column-position={layout?.columnVerticalAlignment} style={listStyles}>
+    data-column-position={layout?.columnVerticalAlignment} data-laptop-columns={laptopColumns} data-tablet-columns={tabletColumns} style={listStyles}>
     {displayColumns.map((entry, position) => {
       const card = entry?.card;
       const columnLayout = card?.layout;
+      const appearance = editorialGoals ? card?.appearance : undefined;
       const heading = entry?.heading;
+      const hasWorkPhoto = editorialWork && Boolean(sectionImagePath(card?.image) || sectionImagePath(card?.mobileImage));
+      const workPreviewLinkPending = editorialWork && Boolean(reviewColumns && entry?.label && !entry.link);
+      const hasGoalIcon = editorialGoals && Boolean(sectionImagePath(card?.image) || sectionImagePath(card?.mobileImage));
       const desktop = alignment(columnLayout?.alignment);
       const styles = {
         ...getSectionStyles(columnLayout),
         '--column-alignment-desktop': desktop,
         '--column-alignment-mobile': alignment(columnLayout?.mobileAlignment) ?? desktop,
         '--column-content-gap': pixels(columnLayout?.columnContentGap),
+        ...(editorialGoals && {
+          '--goal-card-padding': pixels(appearance?.padding),
+          '--goal-card-radius': pixels(appearance?.cornerRadius),
+          '--goal-card-background': cardColor(appearance?.customBackground, appearance?.background),
+          '--goal-card-border': cardColor(appearance?.customBorder, appearance?.border),
+          '--goal-card-text': isHexColor(appearance?.customText) ? appearance.customText : undefined,
+          '--goal-button-background': isHexColor(appearance?.buttonBackground) ? appearance.buttonBackground : undefined,
+          '--goal-button-text': isHexColor(appearance?.buttonText) ? appearance.buttonText : undefined,
+          '--goal-button-border': isHexColor(appearance?.buttonBorder) ? appearance.buttonBorder : undefined,
+          '--goal-button-border-width': isHexColor(appearance?.buttonBorder) ? '1px' : undefined,
+          '--goal-accent-color': isHexColor(appearance?.accentColor) ? appearance.accentColor : undefined,
+        }),
       };
       return (
         <li class:list={['multicolumn-card', { 'section-placeholder-card': !entry?.hasContent }]}
@@ -109,7 +132,22 @@ function cardColor(custom?: string | null, color?: string | null) {
           {card && entry?.hasContent ? (
             <>
               {editorialServices && <span class="multicolumn-card__number" aria-hidden="true">{String(position + 1).padStart(2, '0')}</span>}
-              <SectionPhoto photo={card} loading="lazy" />
+              {editorialWork ? ((hasWorkPhoto || reviewColumns) && (
+                <div class="multicolumn-card__work-media">
+                  {hasWorkPhoto ? <SectionPhoto photo={card} loading="lazy" /> : (
+                    <div class="multicolumn-card__work-placeholder" data-tina-field={tinaField(card, 'image') || undefined} aria-hidden="true"></div>
+                  )}
+                  {entry.link ? <a class="multicolumn-card__work-arrow" href={entry.link.href} aria-label={`${entry.link.label}: ${heading || 'Selected work'}`}>
+                    <span aria-hidden="true">→</span>
+                  </a> : workPreviewLinkPending && <span class="multicolumn-card__work-arrow" aria-hidden="true">→</span>}
+                </div>
+              )) : editorialGoals ? ((hasGoalIcon || card.showIconPlaceholder === true) && (
+                <div class="multicolumn-card__goal-icon">
+                  {hasGoalIcon ? <SectionPhoto photo={card} loading="lazy" /> : (
+                    <div class="multicolumn-card__goal-icon-placeholder" data-tina-field={tinaField(card, 'image') || undefined} aria-hidden="true"></div>
+                  )}
+                </div>
+              )) : <SectionPhoto photo={card} loading="lazy" />}
               {copyText(card.eyebrow) && (
                 <p class="multicolumn-card__eyebrow" data-tina-field={tinaField(card, 'eyebrow') || undefined}>
                   <RichCopy value={card.eyebrow} inline />
@@ -121,17 +159,19 @@ function cardColor(custom?: string | null, color?: string | null) {
                 </a>
               ) : <RichCopy value={card.heading} inline />}</h3>}
               {copyText(card.body) && <div class="rich-copy multicolumn-card__text"><RichCopy value={card.body} /></div>}
-              {editorialServices && entry.highlights.length > 0 && (
-                <ul class="multicolumn-card__highlights" role="list">
+              {(editorialServices || editorialGoals) && entry.highlights.length > 0 && (
+                <ul class={editorialGoals ? 'multicolumn-card__goal-highlights' : 'multicolumn-card__highlights'} role="list">
                   {entry.highlights.map((highlight) => <li data-tina-field={tinaField(card, 'highlights', highlight.index) || undefined}>
-                    <span aria-hidden="true">👉</span><span>{highlight.text}</span>
+                    <span aria-hidden="true">{highlight.icon}</span><span>{highlight.text}</span>
                   </li>)}
                 </ul>
               )}
               {entry.link && (!editorialServices || !heading) && <a class:list={['button', buttonStyleClass(card.buttonStyle)]}
-                href={entry.link.href} aria-label={serviceCards && heading ? `${entry.link.label} for ${heading}` : undefined}>
-                {entry.link.label}{serviceCards && <span aria-hidden="true"> ↗</span>}
+                href={entry.link.href} aria-label={(serviceCards || editorialWork || editorialGoals) && heading ? `${entry.link.label} for ${heading}` : undefined}>
+                {entry.link.label}{(serviceCards || editorialGoals) && <span aria-hidden="true"> ↗</span>}
               </a>}
+              {workPreviewLinkPending && <span class="multicolumn-card__work-unavailable" aria-disabled="true"
+                title="Case study unavailable until a matching draft or published case study exists.">{entry.label}</span>}
             </>
           ) : (
             <>

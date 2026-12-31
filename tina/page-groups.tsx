@@ -718,7 +718,7 @@ function organizeEditorFields(fields: AnyField[], panelPath: string, template?: 
   fields = fields.map((field) => field.name === panelPath + '.layout' && isSettingsGroup(field)
     ? { ...field, fields: orderSettings(field.fields,
       ['galleryLayout', 'galleryDesktopColumns', 'galleryMobileColumns', 'galleryColumnGap', 'galleryImageRatio', 'galleryIcon', 'galleryIconShape',
-        'projectLayout', 'blogLayout', 'blogMobileCarousel', 'desktopColumns', 'mobileColumns', 'projectLimit',
+        'projectLayout', 'blogLayout', 'blogMobileCarousel', 'desktopColumns', 'laptopColumns', 'tabletColumns', 'mobileColumns', 'projectLimit',
         'showColumnHeading', 'columnAlignment', 'mobileColumnAlignment', 'columnVerticalAlignment', 'columnGap', 'columnRowGap', 'columnAppearance',
         'blogMobileCardSize', 'blogColumnGap', 'blogRowGap', 'blogCarouselIcon', 'blogCarouselIconShape',
         'showRowHeading', 'rowOrder', 'rowMobileOrder', 'rowImageWidth', 'rowImageRatio', 'rowAlignment',
@@ -728,9 +728,11 @@ function organizeEditorFields(fields: AnyField[], panelPath: string, template?: 
         'imagePosition', 'mobileImagePosition', 'direction', 'fullWidthButtonsMobile', 'alignment', 'mobileAlignment', 'imageRatio', 'columnContentGap', 'horizontalPosition',
         'verticalPosition', 'mediaWidth', 'contentGap', 'sectionWidth', 'minimumHeight']) } : field);
 
-  const priorityLists = ['slides', 'messages', 'photos', 'blocks', 'marqueeBlocks', 'questions', 'columns', 'rows', 'principles', 'highlights'];
+  const priorityLists = ['slides', 'messages', 'photos', 'blocks', 'marqueeBlocks', 'questions', 'columns', 'rows', 'principles', 'highlights', 'metrics'];
   const groups = [
-    { name: 'image', label: 'Image', fields: ['image', 'mobileImage', 'imageRatio', 'alt', 'caption'] },
+    { name: 'image', label: 'Image', fields: ['image', 'mobileImage', 'imageRatio', 'mapDecorative', 'alt', 'caption', 'mapPreviewOnly', 'showIconPlaceholder'] },
+    { name: 'icon', label: 'Icon', fields: ['processIcon', 'iconImage', 'iconDecorative', 'iconAlt'] },
+    ...(panelPath.includes('.metrics.') ? [{ name: 'content', label: 'Metric', fields: ['value', 'label', 'previewOnly'] }] : []),
     { name: 'content', label: 'Content', fields: ['heading', 'eyebrow', 'body', 'text', 'supportingText', 'reviewPreviewOnly', 'question', 'answer', 'hideLogo'] },
     { name: 'button', label: 'Button', fields: ['buttonLabel', 'label', 'primaryHref', 'href', 'buttonStyle', 'linkSlide'] },
     { name: 'links', label: 'Links', fields: ['label', 'href', 'email', 'links', 'socialLinks'] },
@@ -857,10 +859,40 @@ export function withPageControls(form: Form) {
     const fieldRoot = activePath?.split('.')[0];
     if ((fieldRoot === 'sections' || fieldRoot === 'seo') && group !== form) {
       let fields: AnyField[] = bodyField && section?._template === 'story' && activePath === sectionRoot ? [bodyField, ...group.fields] : group.fields;
-      if (section?._template === 'multicolumn' && section.layout?.columnAppearance !== 'editorialService') {
-        fields = fields.filter((field) => !field.name.endsWith('.highlights')).map((field) =>
-          field.name === sectionRoot + '.colors' && isSettingsGroup(field)
-            ? { ...field, fields: field.fields.filter((child) => !['emphasis', 'primaryButton'].includes(child.name)) } : field);
+      if (section?._template === 'multicolumn') {
+        const style = section.layout?.columnAppearance;
+        const hasHighlights = style === 'editorialService' || style === 'editorialGoals';
+        const hasIndividualAppearance = style === 'editorialGoals';
+        const technical = style === 'editorialTechnical';
+        const process = style === 'editorialProcess';
+        const team = style === 'editorialTeam';
+        const hasEditorialColors = ['editorialService', 'editorialWork', 'editorialGoals', 'editorialTeam'].includes(style);
+        fields = fields.filter((field) => (hasHighlights || !field.name.endsWith('.highlights')) &&
+          (hasIndividualAppearance || !field.name.endsWith('.appearance')) &&
+          (hasIndividualAppearance || technical || !field.name.endsWith('.showIconPlaceholder')) &&
+          (technical || process || !['.iconImage', '.iconAlt', '.iconDecorative'].some((suffix) => field.name.endsWith(suffix))) &&
+          (process || !field.name.endsWith('.processIcon')) &&
+          (!(technical || process || team) || !field.name.includes('.columns.') || !['.buttonLabel', '.primaryHref', '.buttonStyle', '.eyebrow'].some((suffix) => field.name.endsWith(suffix))) &&
+          (!process || !field.name.includes('.columns.') || !['.image', '.mobileImage', '.alt', '.caption'].some((suffix) => field.name.endsWith(suffix))) &&
+          (!team || !field.name.includes('.columns.') || !['.body', '.caption'].some((suffix) => field.name.endsWith(suffix))) &&
+          (!(process || team) || field.name !== sectionRoot + '.reviewContent'))
+          .map((field) => {
+            if (!isSettingsGroup(field)) return field;
+            if (field.name === sectionRoot + '.colors') return { ...field, fields: field.fields.filter((child) =>
+                (hasEditorialColors || process && child.name === 'primaryButton' || !['emphasis', 'primaryButton'].includes(child.name)) &&
+                (hasIndividualAppearance || process || child.name !== 'customGradientColor')) };
+            if (field.name === sectionRoot + '.cardAppearance') return { ...field, fields: field.fields.filter((child) => technical || process || team || child.name !== 'customText') };
+            if (field.name === sectionRoot + '.layout') return { ...field, fields: field.fields.map((child) => {
+              if (technical || process || team || !['desktopColumns', 'laptopColumns', 'tabletColumns'].includes(child.name) || !Array.isArray(child.options)) return child;
+              return { ...child, options: child.options.filter((option) => !['5', '6'].includes(typeof option === 'string' ? option : option.value)) };
+            }).filter((child) => (!process || !['frame', 'columnAlignment', 'mobileColumnAlignment', 'columnVerticalAlignment'].includes(child.name)) &&
+              (!team || child.name !== 'frame')) };
+            if (process && field.name.endsWith('.layout') && field.name.includes('.columns.')) return { ...field,
+              fields: field.fields.filter((child) => !['alignment', 'mobileAlignment', 'imageRatio'].includes(child.name)) };
+            if (team && field.name.endsWith('.layout') && field.name.includes('.columns.')) return { ...field,
+              fields: field.fields.filter((child) => !['textSize', 'mobileTextSize', 'buttonTextSize', 'mobileButtonTextSize', 'columnContentGap'].includes(child.name)) };
+            return field;
+          });
       }
       if (headerPath && panelPath === headerPath) {
         const linksPath = headerPath + '.links';

@@ -1,0 +1,302 @@
+---
+import { tinaField } from '@tinacms/astro/tina-field';
+import RichCopy from './RichCopy.astro';
+import SectionPhoto from './SectionPhoto.astro';
+import { buttonStyleClass } from '../lib/button-style';
+import type { PageSection } from '../lib/page-sections';
+import { copyText } from '../lib/rich-copy';
+import { getEyebrowStyles, getSectionStyles } from '../lib/section-layout';
+import { sectionImagePath } from '../lib/section-media';
+import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
+import { isInternalSiteLink } from '../lib/site-links';
+import { isHexColor, resolvePaletteColor, sitePalette } from '../lib/site-theme';
+
+interface Props {
+  section: PageSection;
+  anchorId?: string;
+}
+
+const { section, anchorId } = Astro.props;
+const { layout, colors, cardAppearance } = section;
+const editorPreview = Boolean(tinaField(section));
+const desktopColumns = columnCount(layout?.desktopColumns, 5);
+const laptopColumns = columnCount(layout?.laptopColumns, 3);
+const tabletColumns = columnCount(layout?.tabletColumns, 2);
+const mobileColumns = columnCount(layout?.mobileColumns, 1, 2);
+const desktopAlignment = textAlignment(layout?.columnAlignment) ?? 'center';
+const mobileAlignment = textAlignment(layout?.mobileColumnAlignment) ?? desktopAlignment;
+const cards = (section.columns ?? []).flatMap((card, index) => {
+  if (!card || card.hidden) return [];
+  const photo = sectionImagePath(card.image) ?? sectionImagePath(card.mobileImage);
+  return copyText(card.heading) || photo || editorPreview ? [{ card, index, photo }] : [];
+});
+const entries = editorPreview && !cards.length ? Array.from({ length: desktopColumns }, () => null) : cards;
+const label = section.buttonLabel?.trim();
+const href = section.primaryHref?.trim();
+const publishedPaths = label && href && isInternalSiteLink(href) ? (await getPublishedNavigation()).publishedPaths : undefined;
+const [button] = getVisibleLinks([{ label, href }], publishedPaths);
+const styles = {
+  ...getSectionStyles(layout),
+  '--team-background': resolvePaletteColor(colors?.customBackground ||
+    (!colors?.background || colors.background === 'default' ? '#f3f2e9' : undefined), colors?.background, 'background'),
+  '--team-text': resolvePaletteColor(colors?.customText ||
+    (!colors?.text || colors.text === 'default' ? '#1d352f' : undefined), colors?.text, 'text'),
+  '--team-emphasis': isHexColor(colors?.emphasis) ? colors.emphasis : '#19ae6a',
+  '--team-primary': isHexColor(colors?.primaryButton) ? colors.primaryButton : '#aee37b',
+  '--team-caption-background': cardColor(cardAppearance?.customBackground, cardAppearance?.background) ?? '#fff',
+  '--team-caption-text': isHexColor(cardAppearance?.customText) ? cardAppearance.customText : '#000',
+  '--team-card-border': cardColor(cardAppearance?.customBorder, cardAppearance?.border) ?? '#000',
+  '--team-card-radius': pixels(cardAppearance?.cornerRadius),
+  '--team-caption-padding': pixels(cardAppearance?.padding),
+  '--team-column-gap': pixels(layout?.columnGap),
+  '--team-row-gap': pixels(layout?.columnRowGap),
+  '--team-columns-desktop': desktopColumns,
+  '--team-columns-laptop': laptopColumns,
+  '--team-columns-tablet': tabletColumns,
+  '--team-columns-mobile': mobileColumns,
+};
+
+function columnCount(value: string | null | undefined, fallback: number, maximum = 6) {
+  const count = Number(value);
+  return Number.isInteger(count) && count >= 1 && count <= maximum ? count : fallback;
+}
+function pixels(value?: number | null) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? value + 'px' : undefined;
+}
+function cardColor(custom?: string | null, color?: string | null) {
+  if (isHexColor(custom) || color === 'transparent' || (color && Object.hasOwn(sitePalette, color))) {
+    return resolvePaletteColor(custom, color, 'transparent', true);
+  }
+}
+function textAlignment(value?: string | null) {
+  return value === 'left' || value === 'center' || value === 'right' ? value : undefined;
+}
+---
+
+<section id={anchorId} tabindex={anchorId ? -1 : undefined} class="section page-section editorial-team-section" style={styles}
+  data-tina-field={tinaField(section) || undefined}>
+  <div class="editorial-team-section__inner">
+    {(copyText(section.eyebrow) || copyText(section.heading) || copyText(section.body) || copyText(section.supportingText)) && (
+      <header class="editorial-team-section__intro">
+        {copyText(section.eyebrow) && <p class="section-eyebrow" style={getEyebrowStyles(section.eyebrowStyle)} data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>}
+        {copyText(section.heading) && <h2 class:list={{ 'visually-hidden': layout?.showColumnHeading === false }} data-tina-field={tinaField(section, 'heading') || undefined}><RichCopy value={section.heading} inline /></h2>}
+        {copyText(section.body) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
+        {copyText(section.supportingText) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>}
+      </header>
+    )}
+    {entries.length > 0 && (
+      <ul class="editorial-team-section__list" role="list" data-column-position={layout?.columnVerticalAlignment}>
+        {entries.map((entry) => {
+          const card = entry?.card;
+          const cardLayout = card?.layout;
+          const desktop = textAlignment(cardLayout?.alignment) ?? desktopAlignment;
+          const mobile = textAlignment(cardLayout?.mobileAlignment) ?? textAlignment(cardLayout?.alignment) ?? mobileAlignment;
+          const typography = getSectionStyles(cardLayout);
+          const cardStyles = {
+            '--team-role-heading-size': typography['--section-heading-size-desktop'],
+            '--team-role-mobile-heading-size': typography['--section-heading-size-mobile'],
+            '--team-role-alignment': desktop,
+            '--team-role-mobile-alignment': mobile,
+          };
+          return (
+            <li class="editorial-team-card" style={cardStyles} data-ratio={cardLayout?.imageRatio}
+              data-tina-field={entry ? tinaField(section, 'columns', entry.index) || undefined : undefined}>
+              {(entry?.photo || editorPreview) && (
+                <div class="editorial-team-card__media" data-tina-field={!entry?.photo && card ? tinaField(card, 'image') || undefined : undefined}>
+                  {entry?.photo && card ? <SectionPhoto photo={card} loading="lazy" /> : <div class="editorial-team-card__placeholder" aria-hidden="true"></div>}
+                </div>
+              )}
+              {(copyText(card?.heading) || editorPreview) && (
+                <div class="editorial-team-card__caption">
+                  <h3 class="editorial-team-card__role" data-tina-field={card ? tinaField(card, 'heading') || undefined : undefined}>
+                    {copyText(card?.heading) ? <RichCopy value={card?.heading} inline /> : 'Team role'}
+                  </h3>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    )}
+    {button && <a class:list={['button', 'editorial-team-section__button', buttonStyleClass(section.buttonStyle)]} href={button.href}
+      data-tina-field={tinaField(section, 'buttonLabel') || undefined}>{button.label}<span aria-hidden="true"> ↗</span></a>}
+  </div>
+</section>
+
+<style>
+  @font-face {
+    font-family: "DALAYON Team Hand";
+    src: url("/fonts/caveat-bold-latin-ext.woff2") format("woff2");
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    unicode-range: U+0100-02FF, U+1D00-1DBF, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F, U+A720-A7FF;
+  }
+  @font-face {
+    font-family: "DALAYON Team Hand";
+    src: url("/fonts/caveat-bold-latin.woff2") format("woff2");
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  }
+  .section.editorial-team-section {
+    width: 100%;
+    padding-inline: 0;
+    padding-block: var(--section-padding-top, clamp(3rem, 5.208333vw, 6.25rem))
+      var(--section-padding-bottom, clamp(3rem, 4.427083vw, 5.3125rem));
+    color: var(--site-dark-color-text, var(--team-text));
+    background: var(--site-dark-panel-background, var(--team-background));
+  }
+  .editorial-team-section__inner {
+    width: min(100% - 3rem, var(--section-width, 90.8125rem));
+    margin-inline: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .editorial-team-section__intro {
+    width: 100%;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .editorial-team-section__intro > * { margin-block: 0; }
+  .editorial-team-section__intro .section-eyebrow {
+    margin-block-end: 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    color: inherit;
+    text-transform: uppercase;
+  }
+  .editorial-team-section__intro h2 {
+    font-size: var(--section-heading-size, clamp(2rem, 2.447917vw, 2.9375rem));
+    font-weight: 700;
+    line-height: 1.212766;
+    letter-spacing: -0.03em;
+  }
+  .editorial-team-section__intro h2 :global(em) {
+    color: var(--site-dark-primary-background, var(--team-emphasis));
+    font-weight: 500;
+  }
+  .editorial-team-section__intro .section-copy {
+    max-width: min(100%, 60rem);
+    margin: 0.625rem auto 0;
+    font-size: var(--section-text-size, 0.9375rem);
+    line-height: 1.533333;
+  }
+  .editorial-team-section__list {
+    --team-columns: var(--team-columns-mobile);
+    --team-gap: var(--team-column-gap, 1.375rem);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: stretch;
+    column-gap: var(--team-gap);
+    row-gap: var(--team-row-gap, 1.375rem);
+    width: 100%;
+    max-inline-size: calc(var(--team-columns) * 17.0625rem + (var(--team-columns) - 1) * var(--team-gap));
+    margin: var(--section-gap, clamp(2rem, 2.8125vw, 3.375rem)) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .editorial-team-section__list[data-column-position="top"] { align-items: start; }
+  .editorial-team-section__list[data-column-position="center"] { align-items: center; }
+  .editorial-team-section__list[data-column-position="bottom"] { align-items: end; }
+  .editorial-team-card {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    flex: 0 0 min(17.0625rem, max(0px, calc((100% - (var(--team-columns) - 1) * var(--team-gap)) / var(--team-columns))));
+    border: 1px solid var(--team-card-border);
+    border-radius: var(--team-card-radius, 0);
+    overflow: hidden;
+    background: var(--team-caption-background);
+    color: var(--team-caption-text);
+  }
+  .editorial-team-card__media {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 271 / 311;
+    background: #e6e6e2;
+    overflow: hidden;
+  }
+  .editorial-team-card[data-ratio="square"] .editorial-team-card__media { aspect-ratio: 1; }
+  .editorial-team-card[data-ratio="landscape"] .editorial-team-card__media { aspect-ratio: 4 / 3; }
+  .editorial-team-card[data-ratio="portrait"] .editorial-team-card__media { aspect-ratio: 3 / 4; }
+  .editorial-team-card__media :global(.section-photo),
+  .editorial-team-card__media :global(.section-photo picture),
+  .editorial-team-card__media :global(.section-photo img),
+  .editorial-team-card__placeholder {
+    display: block;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    object-fit: cover;
+    border-radius: 0;
+  }
+  .editorial-team-card[data-ratio="adapt"] .editorial-team-card__media:has(img) { aspect-ratio: auto; }
+  .editorial-team-card[data-ratio="adapt"] .editorial-team-card__media :global(.section-photo),
+  .editorial-team-card[data-ratio="adapt"] .editorial-team-card__media :global(.section-photo picture),
+  .editorial-team-card[data-ratio="adapt"] .editorial-team-card__media :global(.section-photo img) { height: auto; }
+  .editorial-team-card__media :global(.section-photo figcaption) { display: none; }
+  .editorial-team-card__caption {
+    display: flex;
+    flex: 1 0 auto;
+    align-items: center;
+    min-height: 3.125rem;
+    padding: var(--team-caption-padding, 0.5rem);
+    background: var(--team-caption-background);
+  }
+  .editorial-team-card__media + .editorial-team-card__caption { border-top: 1px solid var(--team-card-border); }
+  .editorial-team-card h3.editorial-team-card__role {
+    width: 100%;
+    margin: 0;
+    color: inherit;
+    text-align: var(--team-role-mobile-alignment);
+    font-family: "DALAYON Team Hand", "Segoe Print", cursive;
+    font-size: var(--team-role-mobile-heading-size, var(--team-role-heading-size, 1.25rem));
+    font-weight: 700;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+  }
+  .editorial-team-section .editorial-team-section__button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 100%;
+    margin-block-start: var(--section-gap, clamp(1.5rem, 1.510417vw, 1.8125rem));
+    font-size: var(--section-button-text-size, 0.875rem);
+    font-weight: 500;
+    line-height: 1.25;
+  }
+  .editorial-team-section__button:not(.button-link) {
+    min-inline-size: min(100%, 9.1875rem);
+    min-block-size: 2.375rem;
+    padding: 0.5625rem 0.875rem;
+    border-radius: 0.3125rem;
+  }
+  .editorial-team-section__button:not(.button-secondary, .button-link) {
+    --button-background: var(--team-primary);
+    --button-text: #12332a;
+    --button-border-width: 0;
+  }
+  .editorial-team-section__button:focus-visible { outline-color: currentColor; }
+  @media (min-width: 40rem) {
+    .editorial-team-section__list { --team-columns: var(--team-columns-tablet); }
+    .editorial-team-card h3.editorial-team-card__role {
+      text-align: var(--team-role-alignment);
+      font-size: var(--team-role-heading-size, 1.25rem);
+    }
+  }
+  @media (min-width: 64rem) { .editorial-team-section__list { --team-columns: var(--team-columns-laptop); } }
+  @media (min-width: 96rem) { .editorial-team-section__list { --team-columns: var(--team-columns-desktop); } }
+  @media (max-width: 39.999rem) {
+    .section.editorial-team-section {
+      padding-block: var(--section-padding-top-mobile, var(--section-padding-top, 3rem))
+        var(--section-padding-bottom-mobile, var(--section-padding-bottom, 3rem));
+    }
+    .editorial-team-section__inner { width: min(100% - 2rem, var(--section-width, 90.8125rem)); }
+  }
+</style>

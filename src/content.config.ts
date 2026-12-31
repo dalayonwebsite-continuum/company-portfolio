@@ -3,7 +3,7 @@ import { glob } from 'astro/loaders';
 import { z } from 'astro/zod';
 import { buttonStyles } from './lib/button-style';
 import { galleryImageRatios, galleryLayouts } from './lib/gallery-layout';
-import { multicolumnCardAppearanceMax } from './lib/page-sections';
+import { multicolumnCardAppearanceMax, processIconOptions, type ProcessIcon } from './lib/page-sections';
 import { eyebrowFontSizeRange } from './lib/section-layout';
 import { isSitePageSlug } from './lib/site-page-slug';
 
@@ -84,7 +84,9 @@ const sectionLayout = sectionTypography.extend({
   blogRowGap: z.number().min(0).max(100).nullish(),
   blogCarouselIcon: z.enum(['arrows', 'chevrons', 'none']).nullish(),
   blogCarouselIconShape: z.enum(['none', 'circle', 'square']).nullish(),
-  desktopColumns: z.enum(['auto', '1', '2', '3', '4']).nullish(),
+  desktopColumns: z.enum(['auto', '1', '2', '3', '4', '5', '6']).nullish(),
+  laptopColumns: z.enum(['auto', '1', '2', '3', '4', '5', '6']).nullish(),
+  tabletColumns: z.enum(['auto', '1', '2', '3', '4', '5', '6']).nullish(),
   mobileColumns: z.enum(['auto', '1', '2']).nullish(),
   projectLimit: z.number().int().positive().nullish(),
   rowOrder: z.enum(['alternate', 'alternateRight', 'imageFirst', 'textFirst']).nullish(),
@@ -108,7 +110,7 @@ const sectionLayout = sectionTypography.extend({
   openFirstQuestion: z.boolean().nullish(),
   showQuestionBorders: z.boolean().nullish(),
   showColumnHeading: z.boolean().nullish(),
-  columnAppearance: z.enum(['plain', 'bordered', 'service', 'editorialService']).nullish(),
+  columnAppearance: z.enum(['plain', 'bordered', 'service', 'editorialService', 'editorialWork', 'editorialGoals', 'editorialTechnical', 'editorialProcess', 'editorialTeam']).nullish(),
   columnAlignment: horizontalAlignment,
   mobileColumnAlignment: horizontalAlignment,
   columnVerticalAlignment: z.enum(['top', 'center', 'bottom', 'stretch']).nullish(),
@@ -125,9 +127,31 @@ const contentCard = photo.extend({
   buttonStyle,
 });
 
+const cardAppearancePixels = z.number().int().min(0).max(multicolumnCardAppearanceMax).nullish();
+const cardAppearance = z.object({
+  padding: cardAppearancePixels,
+  cornerRadius: cardAppearancePixels,
+  background: z.string().nullish(),
+  customBackground: z.string().nullish(),
+  customText: z.string().nullish(),
+  border: z.string().nullish(),
+  customBorder: z.string().nullish(),
+});
+
 const multicolumnCard = contentCard.extend({
   eyebrow: z.string().nullish(),
-  highlights: z.array(z.object({ text: z.string().nullish(), hidden: z.boolean().nullish() }).nullable()).nullish(),
+  showIconPlaceholder: z.boolean().nullish(),
+  iconImage: z.string().nullish(),
+  iconAlt: z.string().nullish(),
+  iconDecorative: z.boolean().nullish(),
+  processIcon: z.enum(Object.keys(processIconOptions) as [ProcessIcon, ...ProcessIcon[]]).nullish(),
+  highlights: z.array(z.object({ text: z.string().nullish(), icon: z.string().nullish(), hidden: z.boolean().nullish() }).nullable()).nullish(),
+  appearance: cardAppearance.extend({
+    buttonBackground: z.string().nullish(),
+    buttonText: z.string().nullish(),
+    buttonBorder: z.string().nullish(),
+    accentColor: z.string().nullish(),
+  }).nullish(),
   layout: sectionTypography.extend({
     alignment: horizontalAlignment,
     mobileAlignment: horizontalAlignment,
@@ -251,7 +275,6 @@ const pageSection = z.object({
   }).nullish(),
 });
 
-const cardAppearancePixels = z.number().int().min(0).max(multicolumnCardAppearanceMax).nullish();
 const multicolumnSection = pageSection.extend({
   _template: z.literal('multicolumn'),
   eyebrowStyle,
@@ -261,14 +284,7 @@ const multicolumnSection = pageSection.extend({
     body: z.string().nullish(),
     columns: z.array(multicolumnCard.nullable()).nullish(),
   }).nullish(),
-  cardAppearance: z.object({
-    padding: cardAppearancePixels,
-    cornerRadius: cardAppearancePixels,
-    background: z.string().nullish(),
-    customBackground: z.string().nullish(),
-    border: z.string().nullish(),
-    customBorder: z.string().nullish(),
-  }).nullish(),
+  cardAppearance: cardAppearance.nullish(),
 });
 
 const imageWithTextSection = pageSection.extend({
@@ -289,6 +305,25 @@ const principlesSection = pageSection.extend({
     body: z.string().nullish(),
     hidden: z.boolean().nullish(),
   }).nullable()).nullish(),
+});
+
+const impactSection = pageSection.extend({
+  _template: z.literal('impact'),
+  mobileImage: z.string().nullish(),
+  eyebrowStyle,
+  mapPreviewOnly: z.boolean().nullish(),
+  mapDecorative: z.boolean().nullish(),
+  metrics: z.array(z.object({
+    value: z.string().nullish(),
+    label: z.string().nullish(),
+    previewOnly: z.boolean().nullish(),
+    hidden: z.boolean().nullish(),
+  }).nullable()).nullish(),
+  layout: sectionLayout.extend({
+    metricValueSize: z.number().int().min(16).max(100).nullish(),
+    mobileMetricValueSize: z.number().int().min(16).max(100).nullish(),
+  }).nullish(),
+  colors: sectionColors.extend({ metricValueColor: z.string().nullish() }).nullish(),
 });
 
 const contactSection = pageSection.extend({
@@ -396,12 +431,12 @@ const jumpLinksSection = z.object({
 });
 
 const sitePageSection = z.union([
-  pageSection, multicolumnSection, imageWithTextSection, principlesSection, contactSection, bookingSection, featuredWorkSection, richTextSection, slideshowSection, jumpLinksSection,
+  pageSection, multicolumnSection, imageWithTextSection, principlesSection, impactSection, contactSection, bookingSection, featuredWorkSection, richTextSection, slideshowSection, jumpLinksSection,
   pageSection.extend({ _template: z.literal('listing') }),
 ]);
 
 const storySection = z.union([
-  pageSection, multicolumnSection, imageWithTextSection, principlesSection, contactSection, featuredWorkSection, richTextSection, slideshowSection, jumpLinksSection,
+  pageSection, multicolumnSection, imageWithTextSection, principlesSection, impactSection, contactSection, featuredWorkSection, richTextSection, slideshowSection, jumpLinksSection,
   z.object({
     _template: z.literal('story'),
     layout: sectionLayout.extend({

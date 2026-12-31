@@ -1,0 +1,240 @@
+---
+import { tinaField } from '@tinacms/astro/tina-field';
+import MulticolumnSection from './MulticolumnSection.astro';
+import RichCopy from './RichCopy.astro';
+import { buttonStyleClass } from '../lib/button-style';
+import type { PageSection } from '../lib/page-sections';
+import { copyText } from '../lib/rich-copy';
+import { getEyebrowStyles, getSectionStyles } from '../lib/section-layout';
+import { isInternalSiteLink } from '../lib/site-links';
+import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
+import { isHexColor, resolvePaletteColor } from '../lib/site-theme';
+
+interface Props {
+  section: PageSection;
+  review?: PageSection['reviewContent'];
+  anchorId?: string;
+}
+
+const { section, review, anchorId } = Astro.props;
+const { layout, colors } = section;
+const reviewHeading = Boolean(copyText(review?.heading));
+const reviewBody = Boolean(copyText(review?.body));
+const heading = reviewHeading ? review?.heading : section.heading;
+const body = reviewBody ? review?.body : section.body;
+const label = section.buttonLabel?.trim();
+const href = section.primaryHref?.trim();
+const publishedPaths = label && href && isInternalSiteLink(href) ? (await getPublishedNavigation()).publishedPaths : undefined;
+const [button] = getVisibleLinks([{ label, href }], publishedPaths);
+const styles = {
+  ...getSectionStyles(layout),
+  '--editorial-goals-background': resolvePaletteColor(colors?.customBackground ||
+    (!colors?.background || colors.background === 'default' ? '#f3f2e9' : undefined), colors?.background, 'background'),
+  '--editorial-goals-gradient': isHexColor(colors?.customGradientColor) ? colors.customGradientColor : '#fff',
+  '--editorial-goals-text': resolvePaletteColor(colors?.customText, colors?.text, 'text'),
+  '--editorial-goals-emphasis': isHexColor(colors?.emphasis) ? colors.emphasis : '#19ae6a',
+  '--editorial-goals-primary': isHexColor(colors?.primaryButton) ? colors.primaryButton : '#aee37b',
+};
+---
+
+<section id={anchorId} tabindex={anchorId ? -1 : undefined} class="section page-section editorial-goals-section" style={styles}
+  data-tina-field={tinaField(section) || undefined}>
+  <div class="editorial-goals-section__inner">
+    {(copyText(section.eyebrow) || copyText(heading) || copyText(body) || (!review && copyText(section.supportingText))) && (
+      <div class="editorial-goals-section__intro">
+        {copyText(section.eyebrow) && <p class="section-eyebrow" style={getEyebrowStyles(section.eyebrowStyle)} data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>}
+        {copyText(heading) && <h2 class:list={{ 'visually-hidden': layout?.showColumnHeading === false }} data-tina-field={tinaField(reviewHeading ? review : section, 'heading') || undefined}><RichCopy value={heading} inline /></h2>}
+        {copyText(body) && <div class="section-copy rich-copy" data-tina-field={tinaField(reviewBody ? review : section, 'body') || undefined}><RichCopy value={body} /></div>}
+        {!review && copyText(section.supportingText) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>}
+      </div>
+    )}
+    <MulticolumnSection section={section} review={review} />
+    {button && <a class:list={['button', 'editorial-goals-section__button', buttonStyleClass(section.buttonStyle)]} href={button.href}
+      data-tina-field={tinaField(section, 'buttonLabel') || undefined}>{button.label}<span aria-hidden="true"> ↗</span></a>}
+  </div>
+</section>
+
+<style>
+  .section.editorial-goals-section {
+    width: 100%;
+    padding-block: var(--section-padding-top, clamp(3.25rem, 5.208333vw, 6.25rem))
+      var(--section-padding-bottom, clamp(3.25rem, 5vw, 6rem));
+    padding-inline: 0;
+    color: var(--site-dark-color-text, var(--editorial-goals-text));
+    background: linear-gradient(180deg, var(--site-dark-panel-background, var(--editorial-goals-background)),
+      var(--site-dark-color-background, var(--editorial-goals-gradient)));
+  }
+  .editorial-goals-section__inner {
+    width: min(100% - 3rem, var(--section-width, 56.1875rem));
+    margin-inline: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .editorial-goals-section__intro {
+    width: 100%;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .editorial-goals-section__intro > * { margin-block: 0; }
+  .editorial-goals-section__intro .section-eyebrow {
+    margin-block-end: 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    color: inherit;
+    text-transform: uppercase;
+  }
+  .editorial-goals-section__intro h2 {
+    font-size: var(--section-heading-size, clamp(2rem, 2.447917vw, 2.9375rem));
+    font-weight: 700;
+    line-height: 1.212766;
+    letter-spacing: -0.03em;
+  }
+  .editorial-goals-section__intro h2 :global(em) {
+    color: var(--site-dark-primary-background, var(--editorial-goals-emphasis));
+    font-weight: 500;
+  }
+  .editorial-goals-section__intro .section-copy {
+    max-width: min(100%, 31.25rem);
+    margin-inline: auto;
+    margin-block-start: 0.625rem;
+    font-size: var(--section-text-size, 0.9375rem);
+    line-height: 1.533333;
+  }
+  .editorial-goals-section__intro + :global(.multicolumn-list[data-column-style="editorialGoals"]) {
+    margin-block-start: var(--section-gap, clamp(2rem, 2.604167vw, 3.125rem));
+  }
+  .editorial-goals-section :global(.multicolumn-list[data-column-style="editorialGoals"]) {
+    --goal-column-gap: var(--multicolumn-gap, var(--section-gap, 2.4375rem));
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: var(--goal-column-gap);
+    row-gap: var(--multicolumn-row-gap, var(--section-gap, 1.875rem));
+  }
+  .editorial-goals-section :global(.multicolumn-list[data-column-style="editorialGoals"]:not([data-column-position])) { align-items: stretch; }
+  .editorial-goals-section :global(.multicolumn-card) {
+    --goal-default-background: #def1e4;
+    --goal-default-text: #12332a;
+    --goal-default-button-background: #19ae6a;
+    --goal-default-button-text: #fff;
+    flex: 0 0 calc((100% - (var(--additional-columns) - 1) * var(--goal-column-gap)) / var(--additional-columns));
+    min-block-size: 27.8125rem;
+    min-inline-size: 0;
+    justify-content: center;
+    gap: var(--column-content-gap, 0);
+    padding: var(--goal-card-padding, var(--multicolumn-card-padding, 1.5625rem));
+    border-radius: var(--goal-card-radius, var(--multicolumn-card-radius, 1.0625rem));
+    background: var(--goal-card-background, var(--multicolumn-card-background, var(--goal-default-background)));
+    color: var(--goal-card-text, var(--goal-default-text));
+    box-shadow: inset 0 0 0 1px var(--goal-card-border, var(--multicolumn-card-border, transparent));
+    overflow-wrap: anywhere;
+  }
+  .editorial-goals-section :global(.multicolumn-card:nth-child(even)) {
+    --goal-default-background: #12332a;
+    --goal-default-text: #fff;
+    --goal-default-button-background: #fff;
+    --goal-default-button-text: #12332a;
+  }
+  .editorial-goals-section :global(.multicolumn-card__goal-icon) {
+    width: 2.25rem;
+    height: 2.25rem;
+    flex-shrink: 0;
+  }
+  .editorial-goals-section :global(.multicolumn-card__goal-icon .section-photo) { margin: 0; }
+  .editorial-goals-section :global(.multicolumn-card__goal-icon .section-photo img) {
+    width: 100%;
+    height: 2.25rem;
+    object-fit: contain;
+  }
+  .editorial-goals-section :global(.multicolumn-card__goal-icon-placeholder) {
+    width: 100%;
+    height: 100%;
+    background: var(--goal-accent-color, #d9d9d9);
+  }
+  .editorial-goals-section :global(.multicolumn-card__goal-icon + *) { margin-block-start: 0.875rem; }
+  .editorial-goals-section :global(.multicolumn-card > h3) {
+    font-size: var(--section-heading-size, 1.5625rem);
+    color: inherit;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.03em;
+  }
+  .editorial-goals-section :global(.multicolumn-card__eyebrow + h3),
+  .editorial-goals-section :global(h3 + .multicolumn-card__text) { margin-block-start: 0.625rem; }
+  .editorial-goals-section :global(.multicolumn-card__text),
+  .editorial-goals-section :global(.multicolumn-card__goal-highlights) {
+    font-size: var(--section-text-size, 0.9375rem);
+    line-height: 1.533333;
+  }
+  .editorial-goals-section :global(.multicolumn-card__goal-highlights) {
+    display: grid;
+    align-self: stretch;
+    list-style: none;
+    gap: 0.625rem;
+    margin-block: 1.375rem 0;
+    padding: 0;
+  }
+  .editorial-goals-section :global(.multicolumn-card__goal-highlights > li) {
+    display: flex;
+    align-items: baseline;
+    gap: 0.375rem;
+  }
+  .editorial-goals-section :global(.multicolumn-card__goal-highlights > li > :first-child) {
+    flex-shrink: 0;
+    color: var(--goal-accent-color, currentColor);
+  }
+  .editorial-goals-section :global(.multicolumn-card .button),
+  .editorial-goals-section .editorial-goals-section__button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.25em;
+    max-inline-size: 100%;
+    font-size: var(--section-button-text-size, 0.875rem);
+    font-weight: 500;
+    line-height: 1.2;
+    text-align: center;
+  }
+  .editorial-goals-section :global(.multicolumn-card .button) { margin-block-start: 0.875rem; }
+  .editorial-goals-section :global(.multicolumn-card .button:not(.button-link)),
+  .editorial-goals-section .editorial-goals-section__button:not(.button-link) {
+    min-block-size: 2.375rem;
+    padding: 0.5rem 0.875rem;
+    border-radius: 0.3125rem;
+  }
+  .editorial-goals-section :global(.multicolumn-card .button:not(.button-link)) { min-inline-size: min(100%, 11.375rem); }
+  .editorial-goals-section :global(.multicolumn-card .button:not(.button-secondary, .button-link)) {
+    --button-background: var(--goal-button-background, var(--goal-default-button-background));
+    --button-text: var(--goal-button-text, var(--goal-default-button-text));
+    --button-border: var(--goal-button-border, transparent);
+    --button-border-width: var(--goal-button-border-width, 0);
+  }
+  .editorial-goals-section :global(.multicolumn-card .button-secondary) {
+    --button-background: var(--goal-button-background, transparent);
+    --button-text: var(--goal-button-text, var(--goal-default-text));
+    --button-border: var(--goal-button-border, var(--goal-default-text));
+    --button-border-width: var(--goal-button-border-width, 1px);
+  }
+  .editorial-goals-section :global(.multicolumn-card .button-link) { --button-link-text: var(--goal-button-text, inherit); }
+  .editorial-goals-section :global(.multicolumn-card .button:focus-visible) { outline-color: currentColor; }
+  .editorial-goals-section .editorial-goals-section__button { margin-block-start: var(--section-gap, clamp(2rem, 2.552083vw, 3.0625rem)); }
+  .editorial-goals-section .editorial-goals-section__button:not(.button-link) { min-inline-size: min(100%, 15.625rem); }
+  .editorial-goals-section .editorial-goals-section__button:not(.button-secondary, .button-link) {
+    --button-background: var(--editorial-goals-primary);
+    --button-text: #12332a;
+    --button-border-width: 0;
+  }
+
+  @media (max-width: 39.999rem) {
+    .section.editorial-goals-section {
+      padding-block: var(--section-padding-top-mobile, var(--section-padding-top, 3rem))
+        var(--section-padding-bottom-mobile, var(--section-padding-bottom, 3rem));
+    }
+    .editorial-goals-section__inner { width: min(100% - 2rem, var(--section-width, 56.1875rem)); }
+    .editorial-goals-section :global(.multicolumn-card) { min-block-size: 0; }
+    .editorial-goals-section :global(.multicolumn-list[data-column-style="editorialGoals"]) { --goal-column-gap: min(var(--multicolumn-gap, 1rem), 1rem); }
+  }
+</style>
