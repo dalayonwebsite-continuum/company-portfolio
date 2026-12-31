@@ -5,6 +5,7 @@ import { readTypeScriptMigrationObservation } from './typescript-migration-obser
 import { readOfficialTypeScriptLatest } from './prepare-typescript-7.mjs';
 import { assertFreshQaRun, verifyQaJobs } from './stage-system-update.mjs';
 import { readPublicationArtifact } from './auto-typescript-7-artifact.mjs';
+import { managedAutomationRunTitle } from './github-automation-control.mjs';
 
 export const repository = 'dalayonwebsite-continuum/company-portfolio';
 const owner = 'dalayonwebsite-continuum';
@@ -83,7 +84,7 @@ async function workflowIdentity(api, file, name) {
 }
 
 function runMatches(run, workflow, branch, head, events) {
-  return run?.name === workflow.name && run.workflow_id === workflow.id && run.head_branch === branch &&
+  return (run?.name === workflow.name || workflow.name === monitorName && managedAutomationRunTitle(run)) && run.workflow_id === workflow.id && run.head_branch === branch &&
     run.head_sha === head && run.head_repository?.full_name === repository && events.includes(run.event) && isId(run.id) && isId(run.run_attempt);
 }
 

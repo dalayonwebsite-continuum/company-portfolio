@@ -363,7 +363,7 @@ export async function runRetentionAutomationWithDependencies(enabled: boolean, d
 }
 
 /** The production scheduler alone invokes the read-only automation and count-only mailbox notification. */
-export async function runRetentionAutomation(): Promise<{ outcome: RetentionAutomationOutcome }> {
+export async function runRetentionAutomation(budgetMs = 27_000): Promise<{ outcome: RetentionAutomationOutcome }> {
   if (!enabledForHostedRun()) return { outcome: 'disabled' };
   try {
     return await runRetentionAutomationWithDependencies(true, {
@@ -373,7 +373,7 @@ export async function runRetentionAutomation(): Promise<{ outcome: RetentionAuto
       send: sendDigest,
       reconcile: reconcileDigest,
       clock: () => new Date(),
-    });
+    }, budgetMs);
   } catch {
     return { outcome: 'failed' };
   }

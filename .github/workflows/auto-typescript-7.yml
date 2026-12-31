@@ -38,7 +38,17 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Check automation schedule
+        id: automation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMATION_MODE: gate
+          AUTOMATION_ID: typescript-monitor
+          AUTOMATION_SOURCE_RUN: ${{ github.event.workflow_run.id }}
+          AUTOMATION_SOURCE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: node scripts/github-automation-control.mjs
       - name: Verify monitor identity and current compatibility evidence
+        if: steps.automation.outputs.run == 'true'
         id: inspect
         env:
           GH_TOKEN: ${{ github.token }}

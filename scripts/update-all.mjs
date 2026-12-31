@@ -3,6 +3,7 @@ import { appendFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { readOfficialRegistryRelease, retryEvidenceRead, verifyRoutineRegistryArtifacts } from './registry-release-evidence.mjs';
 import { discoverPreparedUpdates, maintenanceSelection, resolvePreparedUpdates, verifyMaintenanceScope, verifyPreparedEvidence, verifyPreparedReport } from './dependency-maintenance.mjs';
+import { authorizedManagedDispatch, loadAutomationState, managedAutomationRunTitle } from './github-automation-control.mjs';
 
 const repository = 'dalayonwebsite-continuum/company-portfolio';
 export const batchBranch = 'cms-update-all';
@@ -209,7 +210,7 @@ async function verifyAutomaticPreparation(api, inputs) {
   const source = inputs.automatic;
   const run = await api.request('/actions/runs/' + source.runId + '/attempts/' + source.runAttempt);
   requireCondition(run?.id === source.runId && run.run_attempt === source.runAttempt && run.workflow_id === workflowId &&
-    run.name === automaticWorkflowName && ['schedule', 'workflow_dispatch', 'push', 'workflow_run'].includes(run.event) &&
+    (run.name === automaticWorkflowName || managedAutomationRunTitle(run)) && ['schedule', 'workflow_dispatch', 'push', 'workflow_run'].includes(run.event) &&
     run.head_branch === 'main' && run.head_sha === inputs.workflowSha && run.head_repository?.full_name === repository &&
     (run.status === 'in_progress' || run.status === 'completed' && run.conclusion === 'success'),
     'The exact current technology review run could not be verified.');
@@ -992,8 +993,13 @@ export async function runAutomaticTechnologyReview(policy, env = process.env) {
   const inputs = { workflowSha: env.GITHUB_SHA, runId, runAttempt, actors: [...new Set([env.GITHUB_ACTOR, env.GITHUB_TRIGGERING_ACTOR])] };
   const api = repositoryApi(env.GH_TOKEN);
   if (env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
-    requireCondition(inputs.actors.every(actor => typeof actor === 'string' && /^[\w.-]+$/.test(actor)), 'Only the owner may manually trigger technology review.');
-    await verifyAdmins(api, inputs);
+    if (env.AUTOMATION_RUN) {
+      const { data } = await loadAutomationState(api);
+      requireCondition(authorizedManagedDispatch(data, 'technology-review', env.AUTOMATION_RUN, env), 'Technology review requires a trusted claimed automation dispatch.');
+    } else {
+      requireCondition(inputs.actors.every(actor => typeof actor === 'string' && /^[\w.-]+$/.test(actor)), 'Only the owner may manually trigger technology review.');
+      await verifyAdmins(api, inputs);
+    }
   }
   const platforms = await reviewAutomaticPlatforms(api, inputs, env.STACK_NODE_UPDATE_AVAILABLE === 'true' ? env.STACK_NODE_TARGET : undefined,
     env.GITHUB_EVENT_NAME === 'push');

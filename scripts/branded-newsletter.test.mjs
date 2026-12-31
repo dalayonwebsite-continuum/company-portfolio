@@ -36,7 +36,7 @@ async function withProviders(run) {
   const environment = { ...process.env };
   const originalFetch = globalThis.fetch;
   const marketing = { consent: 'SUBSCRIBED', can_receive_email_marketing: true, suppression: [], list_suppressions: [] };
-  const fixture = { calls: [], blobs: new Map(), sends: [], marketing, joinedAt: initialJoined,
+  const fixture = { calls: [], blobs: new Map(), automation: new Map(), sends: [], marketing, joinedAt: initialJoined,
     includeMember: true, resultProfileId: profileId, status: 200, providerStatus: 200, sendLost: false, email: subscriber };
   Object.assign(process.env, {
     DALAYON_BRANDED_NEWSLETTER_NOTIFICATIONS_ENABLED: '1', DALAYON_KLAVIYO_WEBHOOK_SECRET: secret,
@@ -70,8 +70,10 @@ async function withProviders(run) {
       }
       if (url.hostname === 'fixture-blobs.invalid') {
         const path = decodeURIComponent(url.pathname);
-        assert.match(path, /dalayon-branded-newsletter-notifications\/[a-f0-9]{64}$/);
-        const previous = fixture.blobs.get(path);
+        const automation = path.includes('dalayon-automation-runtime/');
+        assert.match(path, /dalayon-(?:branded-newsletter-notifications\/[a-f0-9]{64}$|automation-runtime\/)/);
+        const blobs = automation ? fixture.automation : fixture.blobs;
+        const previous = blobs.get(path);
         if ((init.method ?? 'GET').toUpperCase() === 'GET') {
           return previous ? new Response(previous.body, { headers: { ETag: previous.etag } }) : new Response(null, { status: 404 });
         }
@@ -80,7 +82,7 @@ async function withProviders(run) {
           return new Response(null, { status: 412 });
         }
         const etag = `"${randomUUID()}"`;
-        fixture.blobs.set(path, { body: init.body, etag });
+        blobs.set(path, { body: init.body, etag });
         return new Response(null, { status: 200, headers: { ETag: etag } });
       }
       if (url.hostname === 'oauth2.googleapis.com') {

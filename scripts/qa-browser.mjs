@@ -291,8 +291,8 @@ async function verifySystemUpdatesLayout(root) {
   const ownerLinks = ownerMenu.getByRole('link');
   assert.deepEqual(await ownerLinks.evaluateAll(items => items.map(item => item.getAttribute('href'))), [
     '#owner-overview-title', '#owner-technologies-title', '#owner-cloud-activity-title',
-    '#owner-review-title', '#batch-title', '#advanced-update-controls',
-  ], 'The owner menu must provide overview, update management, status, review, batch and advanced tools.');
+    '#owner-review-title', '#batch-title', '#automation-settings-title', '#advanced-update-controls',
+  ], 'The owner menu must provide overview, update management, status, review, batch, automation settings and advanced tools.');
   const initialHash = await main.evaluate(() => location.hash);
   const initialMenuHref = !initialHash ? '#owner-overview-title' :
     await ownerMenu.locator(`a[href="${initialHash}"]`).count() ? initialHash : '#advanced-update-controls';
@@ -318,6 +318,7 @@ async function verifySystemUpdatesLayout(root) {
   const cloudActivity = root.getByRole('region', { name: 'Update status' });
   const technologies = root.getByRole('region', { name: 'Your technologies' });
   const review = root.locator('section[aria-labelledby="owner-review-title"]');
+  const automations = root.locator('[data-owner-panel="automations"]');
   const advanced = root.locator('details[data-advanced-updates]');
   const navigation = root.getByRole('navigation', { name: 'System Updates sections' });
 
@@ -326,6 +327,7 @@ async function verifySystemUpdatesLayout(root) {
   await cloudActivity.waitFor({ state: 'visible' });
   await technologies.waitFor({ state: 'hidden' });
   await review.waitFor({ state: 'hidden' });
+  await automations.waitFor({ state: 'hidden' });
   await advanced.waitFor({ state: 'hidden' });
   assert.deepEqual(await overview.locator('.owner-overview > div > span').allTextContents(), [
     'Ready to approve', 'Already approved', 'Needs review',
@@ -402,7 +404,20 @@ async function verifySystemUpdatesLayout(root) {
   await navigation.waitFor({ state: 'hidden' });
   await root.getByRole('region', { name: 'Needs your attention' }).waitFor({ state: 'hidden' });
   await root.locator('section[data-technology-stack-state]').waitFor({ state: 'hidden' });
+  await goTo('#automation-settings-title');
+  await automations.waitFor({ state: 'visible' });
+  await automations.locator('[data-automation-content]').waitFor({ state: 'visible' });
+  await root.locator('section[data-batch-update-state]').waitFor({ state: 'hidden' });
+  await automations.locator('[data-automation-feature] summary').first().waitFor({ state: 'visible' });
+  await automations.getByText('No verified execution records in this period.', { exact: true }).waitFor({ state: 'visible' });
+  const isolatedSchedule = automations.locator('[data-automation-feature="technology-review"]');
+  await isolatedSchedule.locator('summary').click();
+  assert.ok(await isolatedSchedule.getByRole('switch').isDisabled(), 'Isolated QA must not allow changes to real automation switches.');
+  assert.ok(await isolatedSchedule.getByRole('button', { name: 'Save settings' }).isDisabled());
+  assert.ok(await main.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2),
+    'Automation Settings must fit the isolated dashboard viewport.');
   await goTo('#advanced-update-controls');
+  await automations.waitFor({ state: 'hidden' });
   assert.ok(await advanced.evaluate(element => element.open), 'The advanced tools menu must reveal the technical panel.');
   const summary = advanced.locator(':scope > summary');
   await summary.press('Enter');
@@ -451,6 +466,174 @@ async function verifySystemUpdatesLayout(root) {
   }
   assert.ok(await main.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2),
     'Expanded System Updates technical details must fit the dashboard viewport.');
+}
+
+async function verifyAutomationSettingsControls(context) {
+  const endpoint = origin + '/_cms/system-updates/automations';
+  const response = await context.request.get(endpoint + '?days=30');
+  assert.equal(response.status(), 200);
+  assert.match(response.headers()['cache-control'], /private.*no-store/);
+  const isolated = await response.json();
+  assert.ok(isolated.features.length >= 10, 'The isolated registry must describe system and application automations.');
+  assert.ok(isolated.features.every(feature => !feature.canEdit && !feature.canRun));
+  assert.deepEqual(isolated.runs, []);
+  assert.deepEqual(isolated.daily, []);
+  assert.equal((await context.request.get(endpoint + '?days=8')).status(), 400);
+  assert.equal((await context.request.get(endpoint, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status(), 403);
+  assert.equal((await context.request.post(endpoint, { headers: { Origin: origin }, data: {
+    action: 'save', featureId: 'technology-review', revision: 'default', setting: { enabled: false, startAt: null, frequency: 'daily' },
+  } })).status(), 403, 'Isolated settings must never pause a real automation.');
+  assert.equal((await context.request.post(endpoint, { headers: { Origin: origin }, data: {
+    action: 'run', featureId: 'technology-review', revision: 'default',
+  } })).status(), 403, 'Isolated settings must never dispatch a real automation.');
+
+  // Exercise the actual settings client with deterministic, isolated provider
+  // fixtures and verify that the accepted command is distinct from its receipt.
+  const fixture = await context.newPage();
+  /** @type {import('../src/lib/automation-settings').AutomationFeature} */
+  const technology = {
+    id: 'technology-review', name: 'Technology stack review', category: 'System maintenance', purpose: 'Review supported versions.',
+    provider: 'GitHub Actions', trigger: 'Daily at 9:05 AM PH', control: 'schedule', enabled: true,
+    setting: { enabled: true, startAt: null, frequency: 'daily' }, revision: 'default', status: 'enabled',
+    reason: 'Using inherited schedule.', canEdit: true, canRun: true,
+  };
+  /** @type {import('../src/lib/automation-settings').AutomationFeature} */
+  const booking = {
+    id: 'booking-notifications', name: 'Booking owner alerts', category: 'Notifications', purpose: 'Send booking owner emails.',
+    provider: 'Cal.com / Gmail', trigger: 'Verified booking webhook', control: 'toggle', enabled: false,
+    setting: { enabled: false, startAt: null, frequency: 'once' }, revision: null, status: 'paused',
+    reason: 'Paused by owner.', canEdit: true, canRun: false, workLabel: 'Booking notifications sent',
+  };
+  /** @type {import('../src/lib/automation-settings').AutomationFeature} */
+  const security = {
+    id: 'security-audit', name: 'Security advisory monitor', category: 'System maintenance', purpose: 'Detect vulnerabilities.',
+    provider: 'GitHub Actions', trigger: 'Daily and main changes', control: 'protected', enabled: true,
+    setting: null, status: 'needs-review', reason: 'Blocking findings require review.', canEdit: false, canRun: false,
+  };
+  const now = new Date().toISOString();
+  const todayPH = new Date(Date.parse(now) + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const features = [technology, booking, security];
+  /** @type {import('../src/lib/automation-settings').AutomationDaily[]} */
+  const daily = [
+    { day: todayPH, featureId: technology.id, success: 12, failed: 3, blocked: 1, waiting: 4, skipped: 2, canceled: 1,
+      running: 0, unknown: 1, durationMs: 960_000, durationCount: 16 },
+    { day: todayPH, featureId: booking.id, success: 2, failed: 0, blocked: 0, waiting: 0, skipped: 0, canceled: 0,
+      running: 0, unknown: 0, durationMs: 120_000, durationCount: 2, workCount: 8, workCountRuns: 2 },
+  ];
+  /** @type {import('../src/lib/automation-settings').AutomationRun[]} */
+  const runs = [{ id: 'fixture-history', featureId: technology.id, startedAt: now, outcome: 'failed', reason: 'Fixture failure.' }];
+  const saveReceipt = '5f8c921c-888c-40a1-8a5a-79d48c38be81';
+  const runReceipt = '6d9d831d-999d-41b2-9b6b-80e59d49cf92';
+  const differentReceipt = '7e0e942e-000e-42c3-8c7c-91f60e50da03';
+  const requestedDays = [];
+  const commands = [];
+  /** @type {import('../src/lib/automation-settings').AutomationSetting} */
+  const schedule = { enabled: true, startAt: '2027-01-03T05:30:00.000Z', frequency: 'weekly' };
+  try {
+    await fixture.route(url => url.origin === origin && url.pathname === '/_cms/system-updates/automations', async intercepted => {
+      if (intercepted.request().method() === 'GET') {
+        const days = Number(new URL(intercepted.request().url()).searchParams.get('days'));
+        requestedDays.push(days);
+        return intercepted.fulfill({ json: { generatedAt: now, days, features, daily, runs,
+          coverage: 'Isolated known daily aggregates and recent execution fixtures.', warnings: [] } });
+      }
+      const command = intercepted.request().postDataJSON();
+      commands.push(command);
+      if (command.action === 'save' && command.featureId === technology.id) {
+        assert.deepEqual(command, { action: 'save', featureId: technology.id, setting: schedule, revision: 'default' });
+        technology.setting = schedule;
+        technology.revision = differentReceipt;
+        return intercepted.fulfill({ status: 202, json: { accepted: true, pending: true, requestId: saveReceipt, runId: 100,
+          message: 'Fixture schedule accepted.' } });
+      }
+      if (command.action === 'save' && command.featureId === booking.id) {
+        assert.deepEqual(command, { action: 'save', featureId: booking.id, revision: null,
+          setting: { enabled: true, startAt: null, frequency: 'once' } });
+        booking.enabled = true;
+        booking.setting = { enabled: true, startAt: null, frequency: 'once' };
+        booking.revision = differentReceipt;
+        booking.status = 'enabled';
+        return intercepted.fulfill({ json: { accepted: true, pending: false, message: 'Fixture settings saved.' } });
+      }
+      assert.deepEqual(command, { action: 'run', featureId: technology.id, revision: saveReceipt });
+      runs.unshift({ id: 'unrelated-run', featureId: technology.id, startedAt: new Date().toISOString(),
+        outcome: 'success', requestId: differentReceipt, reason: 'Unrelated scheduled activity.' });
+      return intercepted.fulfill({ status: 202, json: { accepted: true, pending: true, requestId: runReceipt, runId: 101,
+        message: 'Fixture run accepted.' } });
+    });
+    await fixture.setViewportSize({ width: 390, height: 844 });
+    await visit(fixture, '/_cms/system-updates#automation-settings-title');
+    const panel = fixture.locator('[data-automation-dashboard]');
+    await panel.locator('[data-automation-content]').waitFor({ state: 'visible' });
+    const analytics = panel.locator('[data-automation-analytics-metrics]');
+    assert.match(await analytics.innerText(), /Observed runs\s+26/);
+    assert.match(await analytics.innerText(), /77.8%/);
+    assert.equal(await panel.locator('[data-automation-history] li').count(), 1,
+      'Reported daily counts must not be limited to the recent execution list.');
+    assert.ok(await panel.locator('.automation-chart-bar').count() > 0);
+    await panel.locator('[data-automation-days]').selectOption('7');
+    await analytics.getByText('Past 7 days', { exact: true }).waitFor();
+    await panel.locator('[data-automation-days]').selectOption('90');
+    await analytics.getByText('Past 90 days', { exact: true }).waitFor();
+    assert.ok([7, 30, 90].every(period => requestedDays.includes(period)));
+    await panel.locator('[data-automation-history-category]').selectOption(booking.id);
+    await analytics.getByText('Booking notifications sent', { exact: true }).waitFor();
+    assert.match(await analytics.innerText(), /Booking notifications sent\s+8\s+Across 2 measured executions/);
+    await panel.locator('[data-automation-history-category]').selectOption('');
+    assert.equal(await analytics.getByText('Booking notifications sent', { exact: true }).count(), 0,
+      'Different business units must not be pooled across automations.');
+
+    const scheduleRow = panel.locator(`[data-automation-feature="${technology.id}"]`);
+    await scheduleRow.locator(':scope > summary').press('Enter');
+    await scheduleRow.getByLabel('Start date', { exact: true }).fill('2027-01-03');
+    await scheduleRow.getByLabel('Run time (PH)', { exact: true }).fill('13:30');
+    await scheduleRow.getByLabel('Frequency', { exact: true }).selectOption('weekly');
+    await scheduleRow.getByRole('button', { name: 'Save settings', exact: true }).click();
+    await scheduleRow.locator('.automation-pending').waitFor({ state: 'visible' });
+    assert.match(await scheduleRow.locator('.automation-pending').innerText(), /Fixture schedule accepted/);
+    assert.ok(await scheduleRow.getByRole('switch').isDisabled(), 'A different receipt must leave the setting unconfirmed.');
+    technology.revision = saveReceipt;
+    await panel.locator('[data-automation-refresh]').click();
+    await scheduleRow.locator('.automation-pending').waitFor({ state: 'hidden' });
+    assert.ok(await scheduleRow.getByRole('switch').isEnabled());
+    await scheduleRow.getByLabel('Start date', { exact: true }).waitFor();
+    assert.equal(await scheduleRow.getByLabel('Start date', { exact: true }).inputValue(), '2027-01-03');
+    assert.equal(await scheduleRow.getByLabel('Run time (PH)', { exact: true }).inputValue(), '13:30',
+      'The requested Philippines time must round-trip from UTC.');
+
+    const bookingRow = panel.locator(`[data-automation-feature="${booking.id}"]`);
+    await bookingRow.locator(':scope > summary').press('Enter');
+    await bookingRow.getByRole('switch').check();
+    assert.equal(await bookingRow.getByLabel('Start date', { exact: true }).count(), 0,
+      'Verified event-triggered notifications use their event trigger instead of a fabricated calendar.');
+    await bookingRow.getByRole('button', { name: 'Save settings', exact: true }).click();
+    await bookingRow.locator('summary').getByText('Configuration: On', { exact: true }).waitFor();
+    const securityRow = panel.locator(`[data-automation-feature="${security.id}"]`);
+    await securityRow.locator(':scope > summary').press('Enter');
+    assert.equal(await securityRow.getByRole('switch').count(), 0);
+    assert.equal(await securityRow.getByRole('button', { name: 'Run now', exact: true }).count(), 0);
+
+    fixture.once('dialog', dialog => dialog.accept());
+    await scheduleRow.getByRole('button', { name: 'Run now', exact: true }).click();
+    await scheduleRow.locator('.automation-pending').waitFor({ state: 'visible' });
+    assert.match(await scheduleRow.locator('.automation-pending').innerText(), /Fixture run accepted/);
+    assert.ok(await scheduleRow.getByRole('button', { name: 'Run now', exact: true }).isDisabled(),
+      'Unrelated provider activity must not confirm the requested execution.');
+    runs.unshift({ id: 'exact-run', featureId: technology.id, startedAt: new Date().toISOString(),
+      outcome: 'running', requestId: runReceipt, reason: 'Exact requested execution.' });
+    await panel.locator('[data-automation-refresh]').click();
+    await scheduleRow.locator('.automation-pending').waitFor({ state: 'hidden' });
+    assert.ok(await scheduleRow.getByRole('button', { name: 'Run now', exact: true }).isEnabled());
+    assert.equal(commands.length, 3);
+    for (const width of [1280, 390, 320]) {
+      await fixture.setViewportSize({ width, height: 844 });
+      assert.ok(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2),
+        `Automation controls and charts must fit the ${width}px viewport.`);
+    }
+  } finally {
+    await fixture.close();
+  }
+  console.log('[QA] Automation Settings registry, scheduling, switches, protected controls, daily analytics, receipt correlation and mobile layout verified.');
 }
 
 async function verifyGlobalSettingsCategories(page, rowHeight) {
@@ -1084,6 +1267,7 @@ async function editorChecks() {
       'Isolated QA must never grant actual owner cloud permissions.');
     assert.equal((await context.request.post(origin + '/_cms/system-updates/action', { data: { action: 'prepare' }, headers: { Origin: origin } })).status(), 403,
       'Isolated QA must never dispatch a real update workflow.');
+    await verifyAutomationSettingsControls(context);
     const releaseSection = frame.getByRole('region', { name: 'Release and recovery' });
     const releaseEligible = await releaseSection.getAttribute('data-release-eligible');
     if (releaseEligible === 'true') {
