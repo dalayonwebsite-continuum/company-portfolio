@@ -1,6 +1,9 @@
 {
   "brand": {
-    "siteName": "DALAYON"
+    "siteName": "DALAYON",
+    "logo": "/uploads/dalayon-logo.webp",
+    "logoHeightDesktop": 47,
+    "logoHeightMobile": 32
   },
   "seo": {
     "description": "DALAYON builds and improves Shopify storefronts and provides ongoing technical support for ecommerce teams."
@@ -31,7 +34,7 @@
     "onBrand": "#ffffff"
   },
   "typography": {
-    "bodyFont": "dm-sans",
+    "bodyFont": "instrument-sans",
     "headingFont": "body",
     "bodySize": "standard",
     "headingScale": "standard"

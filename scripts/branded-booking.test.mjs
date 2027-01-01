@@ -28,7 +28,7 @@ function signed(event = baseEvent, options = {}) {
 async function withProviders(run) {
   const original = globalThis.fetch;
   const environment = { ...process.env };
-  const fixture = { blobs: new Map(), sends: [], requests: 0, status: 200, networkFailure: false };
+  const fixture = { blobs: new Map(), automation: new Map(), sends: [], requests: 0, status: 200, networkFailure: false };
   Object.assign(process.env, {
     DALAYON_BRANDED_BOOKING_NOTIFICATIONS_ENABLED: '1', CONTEXT: 'production', NETLIFY_DEV: 'false', PUBLIC_DALAYON_UPDATE_PREVIEW: '0',
     CALCOM_EVENT_TYPE_ID: '123', CALCOM_BOOKING_WEBHOOK_SECRET: secret,
@@ -43,8 +43,10 @@ async function withProviders(run) {
       fixture.requests++;
       if (url.hostname === 'fixture-blobs.invalid') {
         const path = decodeURIComponent(url.pathname);
-        assert.match(path, /dalayon-branded-booking-notifications\//);
-        const previous = fixture.blobs.get(path);
+        const automation = path.includes('dalayon-automation-runtime/');
+        assert.match(path, /dalayon-(?:branded-booking-notifications|automation-runtime)\//);
+        const blobs = automation ? fixture.automation : fixture.blobs;
+        const previous = blobs.get(path);
         if ((init.method ?? 'GET').toUpperCase() === 'GET') {
           return previous ? new Response(previous.body, { headers: { ETag: previous.etag } }) : new Response(null, { status: 404 });
         }
@@ -53,7 +55,7 @@ async function withProviders(run) {
           return new Response(null, { status: 412 });
         }
         const etag = `"${randomUUID()}"`;
-        fixture.blobs.set(path, { body: init.body, etag });
+        blobs.set(path, { body: init.body, etag });
         return new Response(null, { status: 200, headers: { ETag: etag } });
       }
       if (url.hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'fixture-sender', scope: 'https://www.googleapis.com/auth/gmail.send' });

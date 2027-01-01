@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { klaviyoEditorRoute } from '../../src/lib/editor-pages.ts';
 import { providerApiVersions } from '../../src/lib/provider-compatibility.mjs';
 import { ownerNotificationReference, philippineTimeLabel, publishedProduction, renderOwnerNotificationEmail, sendOwnerNotification } from './owner-notification.mjs';
+import { runRuntimeEvent } from './automation-runtime.mjs';
 
 const flowId = 'TFzCPt';
 const flagName = 'DALAYON_BRANDED_NEWSLETTER_NOTIFICATIONS_ENABLED';
@@ -133,13 +134,15 @@ export async function handleNewsletterNotification(request, context) {
   if (!validPayload(payload, listId)) return response(400);
 
   try {
-    const verified = await verifiedNewsletterJoin(payload.profileId, listId, apiKey);
-    if (!verified) return response(204);
-    const { key, joinedAt } = verified;
-    const result = await sendOwnerNotification({
-      storeName: 'dalayon-branded-newsletter-notifications', key, kind: 'newsletter',
-      subject: `New DALAYON newsletter subscriber [${ownerNotificationReference(key)}]`,
-      body: renderNewsletterNotification(key, joinedAt),
+    const result = await runRuntimeEvent('newsletter-notifications', context, async () => {
+      const verified = await verifiedNewsletterJoin(payload.profileId, listId, apiKey);
+      if (!verified) return 'ignored';
+      const { key, joinedAt } = verified;
+      return sendOwnerNotification({
+        storeName: 'dalayon-branded-newsletter-notifications', key, kind: 'newsletter',
+        subject: `New DALAYON newsletter subscriber [${ownerNotificationReference(key)}]`,
+        body: renderNewsletterNotification(key, joinedAt),
+      });
     });
     // Only a definitely rejected send may be retried. Unknown delivery must
     // not trigger a duplicate even if the originating flow retries it.

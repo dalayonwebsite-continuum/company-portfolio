@@ -1,10 +1,15 @@
 name: Owner-approved cloud updates
+run-name: ${{ inputs.automation_run && format('Automation run {0}', inputs.automation_run) || 'Owner-approved cloud updates' }}
 
 on:
   schedule:
     - cron: '17,47 * * * *'
   workflow_dispatch:
     inputs:
+      automation_run:
+        description: Internal claimed custom schedule occurrence
+        type: string
+        required: false
       verify_setup:
         description: Verify cloud connections and private deployment without processing approvals
         type: boolean
@@ -44,7 +49,18 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Check automation schedule
+        id: automation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMATION_MODE: gate
+          AUTOMATION_ID: cloud-updates
+          AUTOMATION_RUN: ${{ inputs.automation_run }}
+          AUTOMATION_VERIFY_SETUP: ${{ inputs.verify_setup }}
+          AUTOMATION_SEND_SAMPLE: ${{ inputs.send_notification_sample }}
+        run: node scripts/github-automation-control.mjs
       - name: Reconcile immutable approval, tests and protected release
+        if: steps.automation.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERIFY_SETUP: ${{ inputs.verify_setup }}
@@ -53,7 +69,7 @@ jobs:
           DALAYON_CLOUD_UPDATE_NETLIFY_SITE_ID: ${{ vars.DALAYON_CLOUD_UPDATE_NETLIFY_SITE_ID }}
           DALAYON_CLOUD_UPDATE_LIVE_VISIBILITY: ${{ vars.DALAYON_CLOUD_UPDATE_LIVE_VISIBILITY }}
           DALAYON_CLOUD_UPDATE_PR_TOKEN: ${{ secrets.DALAYON_CLOUD_UPDATE_PR_TOKEN }}
-          DALAYON_CLOUD_EMAIL_ENABLED: ${{ vars.DALAYON_CLOUD_EMAIL_ENABLED }}
+          DALAYON_CLOUD_EMAIL_ENABLED: ${{ steps.automation.outputs.completion_email == 'true' && vars.DALAYON_CLOUD_EMAIL_ENABLED || '0' }}
           DALAYON_CLOUD_EMAIL_CLIENT_ID: ${{ secrets.DALAYON_CLOUD_EMAIL_CLIENT_ID }}
           DALAYON_CLOUD_EMAIL_CLIENT_SECRET: ${{ secrets.DALAYON_CLOUD_EMAIL_CLIENT_SECRET }}
           DALAYON_CLOUD_EMAIL_REFRESH_TOKEN: ${{ secrets.DALAYON_CLOUD_EMAIL_REFRESH_TOKEN }}

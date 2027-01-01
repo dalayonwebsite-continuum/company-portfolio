@@ -1,0 +1,69 @@
+name: Automation settings and scheduler
+run-name: Automation ${{ github.event_name == 'schedule' && 'schedule check' || inputs.operation }} ${{ inputs.automation }}
+
+on:
+  schedule:
+    - cron: '3-58/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Save settings or run an automation now
+        type: choice
+        options: [save, run-now]
+        required: true
+      automation:
+        description: Exact managed automation
+        type: choice
+        options: [typescript-monitor, technology-review, tina-release-monitor, cloud-updates, cloud-completion-email]
+        required: true
+      settings:
+        description: Bounded schedule settings JSON for a save request
+        type: string
+        required: false
+        default: '{}'
+      expected_revision:
+        description: Current acknowledged revision or default
+        type: string
+        required: true
+      request_id:
+        description: Unique request ID for deduplication
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: automation-settings-control
+  cancel-in-progress: false
+
+jobs:
+  control:
+    name: Reconcile trusted automation settings
+    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check out immutable trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Configure trusted Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Validate and reconcile bounded automation settings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMATION_OPERATION: ${{ inputs.operation }}
+          AUTOMATION_ID: ${{ inputs.automation }}
+          AUTOMATION_SETTINGS: ${{ inputs.settings }}
+          AUTOMATION_EXPECTED_REVISION: ${{ inputs.expected_revision }}
+          AUTOMATION_REQUEST_ID: ${{ inputs.request_id }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/github-automation-control.mjs

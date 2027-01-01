@@ -10,6 +10,7 @@ const fonts = {
   serif: { label: 'Georgia', css: 'Georgia, serif' },
   mono: { label: 'System monospace', css: 'ui-monospace, monospace' },
   'dm-sans': { label: 'DM Sans', css: '"DM Sans Variable", system-ui, sans-serif' },
+  'instrument-sans': { label: 'Instrument Sans', css: '"Instrument Sans Variable", system-ui, sans-serif' },
   inter: { label: 'Inter', css: '"Inter Variable", system-ui, sans-serif' },
   'jetbrains-mono': { label: 'JetBrains Mono', css: '"JetBrains Mono Variable", ui-monospace, monospace' },
   lora: { label: 'Lora', css: '"Lora Variable", Georgia, serif' },

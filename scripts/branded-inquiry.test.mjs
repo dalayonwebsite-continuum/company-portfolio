@@ -31,7 +31,7 @@ function smtpParts(raw) {
 async function withProviders(run) {
   const original = globalThis.fetch;
   const environment = { ...process.env };
-  const fixture = { blobs: new Map(), sends: [], requests: 0, status: 200, authStatus: 200, failRead: false, failCheckpoint: false,
+  const fixture = { blobs: new Map(), automation: new Map(), sends: [], requests: 0, status: 200, authStatus: 200, failRead: false, failCheckpoint: false,
     networkFailure: false };
   Object.assign(process.env, {
     DALAYON_BRANDED_INQUIRY_NOTIFICATIONS_ENABLED: '1', CONTEXT: 'production', NETLIFY_DEV: 'false', PUBLIC_DALAYON_UPDATE_PREVIEW: '0',
@@ -46,8 +46,10 @@ async function withProviders(run) {
       fixture.requests++;
       if (url.hostname === 'fixture-blobs.invalid') {
         const path = decodeURIComponent(url.pathname);
-        assert.match(path, /dalayon-branded-inquiry-notifications\//);
-        const previous = fixture.blobs.get(path);
+        const automation = path.includes('dalayon-automation-runtime/');
+        assert.match(path, /dalayon-(?:branded-inquiry-notifications|automation-runtime)\//);
+        const blobs = automation ? fixture.automation : fixture.blobs;
+        const previous = blobs.get(path);
         if ((init.method ?? 'GET').toUpperCase() === 'GET') {
           if (fixture.failRead) return new Response(null, { status: 403 });
           return previous ? new Response(previous.body, { headers: { ETag: previous.etag } }) : new Response(null, { status: 404 });
@@ -58,7 +60,7 @@ async function withProviders(run) {
         }
         if (fixture.failCheckpoint && headers.has('if-match') && init.body === 'sent') return new Response(null, { status: 412 });
         const etag = `"${randomUUID()}"`;
-        fixture.blobs.set(path, { body: init.body, etag });
+        blobs.set(path, { body: init.body, etag });
         return new Response(null, { status: 200, headers: { ETag: etag } });
       }
       if (url.hostname === 'oauth2.googleapis.com') {

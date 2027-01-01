@@ -1,4 +1,5 @@
 ---
+import '@fontsource/instrument-serif/400-italic.css';
 import { tinaField } from '@tinacms/astro/tina-field';
 import { buttonStyleClass } from '../lib/button-style';
 import RichCopy from './RichCopy.astro';
@@ -10,7 +11,7 @@ import { getSectionStyles } from '../lib/section-layout';
 import { sectionImagePath } from '../lib/section-media';
 import { isInternalSiteLink, type SiteLink } from '../lib/site-links';
 import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
-import { resolvePaletteColor } from '../lib/site-theme';
+import { heroItalicFonts, isHexColor, resolvePaletteColor } from '../lib/site-theme';
 
 interface Props {
   section: PageSection;
@@ -33,6 +34,7 @@ interface Props {
 const { section, anchorId, first = false, row, placeholder = false } = Astro.props;
 const Heading = row ? 'h3' : 'h2';
 const { layout, colors } = section;
+const editorial = !row && layout?.presentation === 'editorial';
 const hasImage = Boolean(sectionImagePath(section.image) || sectionImagePath(section.mobileImage));
 const imagePosition = selected(layout?.imagePosition);
 const textFirst = imagePosition ? ['right', 'stacked'].includes(imagePosition) : Boolean(row?.textFirst);
@@ -64,6 +66,14 @@ if (background !== 'transparent') styles['--image-text-background'] = background
 if (colors?.customText || (colors?.text && colors.text !== 'default')) {
   styles['--image-text-color'] = resolvePaletteColor(colors.customText, colors.text, 'text');
 }
+if (editorial) {
+  styles['--image-text-emphasis'] = isHexColor(colors?.emphasis) ? colors.emphasis : '#19ae6a';
+  styles['--image-text-primary'] = isHexColor(colors?.primaryButton) ? colors.primaryButton : '#aee37b';
+  const italicHeadingFont = layout?.italicHeadingFont ?? '';
+  if (Object.hasOwn(heroItalicFonts, italicHeadingFont)) {
+    styles['--image-text-emphasis-font'] = heroItalicFonts[italicHeadingFont].css;
+  }
+}
 
 function selected(value?: string | null) {
   return value && value !== 'default' ? value : undefined;
@@ -71,6 +81,7 @@ function selected(value?: string | null) {
 ---
 
 <section id={anchorId} tabindex={anchorId ? -1 : undefined} class="section page-section image-with-text" style={styles} data-tina-field={row?.editorField || field}
+  data-presentation={editorial ? 'editorial' : undefined}
   data-split={split ? '' : undefined} data-text-first={textFirst ? '' : undefined} data-image-width={imageWidth}
   data-image-ratio={imageRatio && imageRatio !== 'adapt' ? imageRatio : undefined}
   data-text-alignment={alignment} data-mobile-text-alignment={row ? mobileAlignment : undefined} data-vertical-alignment={verticalPosition}
@@ -88,7 +99,7 @@ function selected(value?: string | null) {
         {body && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
         {supportingText && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>}
         {button && <a class:list={['button', buttonStyleClass(section.buttonStyle)]} href={button.href}
-          data-tina-field={tinaField(section, 'buttonLabel') || undefined}>{button.label}</a>}
+          data-tina-field={tinaField(section, 'buttonLabel') || undefined}>{button.label}{editorial && <span aria-hidden="true"> ↗</span>}</a>}
       </div>
     )
   )}

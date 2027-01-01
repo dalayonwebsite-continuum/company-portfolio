@@ -59,11 +59,13 @@ test('synthetic inventory is deterministic and holds only example references', (
 async function automationEndpoint({ dev = false, staging = false, forbidden = false } = {}) {
   const result = await build({
     entryPoints: ['src/editor/privacy-retention-automation-api.ts'], bundle: true, write: false, platform: 'node', format: 'esm',
-    define: { 'import.meta.env.DEV': String(dev), 'import.meta.env.PUBLIC_DALAYON_UPDATE_PREVIEW': staging ? '"1"' : 'undefined' },
+    define: { 'import.meta.env.DEV': String(dev), 'import.meta.env.PUBLIC_DALAYON_UPDATE_PREVIEW': staging ? '"1"' : 'undefined',
+      '__DALAYON_SYSTEM_UPDATE_BUILD__': JSON.stringify({ branch: staging ? 'cms-updates' : 'main', context: staging ? 'branch-deploy' : 'production', commit: 'a'.repeat(40) }) },
     plugins: [{
       name: 'mock-automation-status-services',
       setup(build) {
         build.onResolve({ filter: /^\.\/(cloud-preview-auth|privacy-retention-automation)$/ }, ({ path }) => ({ path, namespace: 'automation-status-test' }));
+        build.onResolve({ filter: /netlify\/lib\/automation-runtime\.mjs$/ }, ({ path }) => ({ path, namespace: 'automation-status-test' }));
         build.onLoad({ filter: /.*/, namespace: 'automation-status-test' }, ({ path }) => {
           if (path.endsWith('cloud-preview-auth')) {
             return { contents: `
@@ -74,6 +76,9 @@ async function automationEndpoint({ dev = false, staging = false, forbidden = fa
               export const isEditorProjectAdmin = user => user?.role === 'admin';
             ` };
           }
+          if (path.endsWith('automation-runtime.mjs')) return { contents: forbidden
+            ? 'export async function getRuntimeAutomationStatus() { throw new Error("Live schedule must remain isolated."); }'
+            : 'export async function getRuntimeAutomationStatus(id, options) { if (id !== "privacy-retention" || options?.trustedProduction !== true) throw new Error("Missing trusted main build proof."); return { settings: { enabled: true }, effective: "on", nextRun: "2027-01-03T00:00:00.000Z", scheduleComplete: false, canEdit: true, claimAvailable: true }; }' };
           return { contents: forbidden
             ? 'export async function getRetentionAutomationStatus() { throw new Error("Live status must remain isolated."); }'
             : 'export async function getRetentionAutomationStatus() { return { enabled: true, senderConfigured: true, configured: true, state: "ok", notification: "not-needed" }; }' };
@@ -98,7 +103,8 @@ test('automatic status is administrator-only and synthetic modes never read the 
   const response = await hosted.GET(automationContext({ auth: 'owner' }));
   assert.equal(response.status, 200);
   assert.match(response.headers.get('cache-control'), /no-store/);
-  assert.deepEqual(await response.json(), { mode: 'hosted', enabled: true, senderConfigured: true, configured: true, state: 'ok', notification: 'not-needed' });
+  assert.deepEqual(await response.json(), { mode: 'hosted', enabled: true, senderConfigured: true, configured: true, state: 'ok', notification: 'not-needed',
+    schedule: { enabled: true, effective: 'on', nextRun: '2027-01-03T00:00:00.000Z', complete: false, available: true } });
   assert.equal(hosted.POST, undefined);
   const forbidden = await automationEndpoint({ forbidden: true });
   const staging = await automationEndpoint({ staging: true, forbidden: true });

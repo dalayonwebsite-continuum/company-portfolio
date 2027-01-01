@@ -1,6 +1,7 @@
 import { forwardNewsletterSignup, newsletterAttemptId, newsletterEmail, newsletterSettings } from '../lib/newsletter.mjs';
 import { isNewsletterFormName } from '../../src/lib/newsletter-form.mjs';
 import { notifyVerifiedContact } from '../lib/branded-inquiry.mjs';
+import { runRuntimeEvent, runtimePublishedProduction } from '../lib/automation-runtime.mjs';
 
 export default async function handleSubmission(request, context) {
   // Netlify invokes this reserved function only for verified form submissions.
@@ -22,7 +23,8 @@ export default async function handleSubmission(request, context) {
   const attemptId = newsletterAttemptId(payload.data?.['signup-attempt']);
   const submissionId = typeof payload.id === 'string' && payload.id.length <= 128 ? payload.id : undefined;
   const submittedAt = typeof payload.created_at === 'string' ? Date.parse(payload.created_at) : undefined;
-  const result = await forwardNewsletterSignup(email, newsletterSettings(), attemptId, submissionId, submittedAt);
+  const forward = () => forwardNewsletterSignup(email, newsletterSettings(), attemptId, submissionId, submittedAt);
+  const result = await (runtimePublishedProduction(context) ? runRuntimeEvent('newsletter-forwarding', context, forward) : forward());
   console.info('Klaviyo newsletter submission result:', result);
   return new Response(null, { status: 204 });
 }

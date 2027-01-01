@@ -1,4 +1,5 @@
 name: Technology stack automatic review
+run-name: ${{ inputs.automation_run && format('Automation run {0}', inputs.automation_run) || 'Technology stack automatic review' }}
 
 on:
   schedule:
@@ -24,6 +25,11 @@ on:
     workflows: ['System Updates QA', 'Review Node.js Runtime', 'Review GitHub Actions Updates']
     types: [completed]
   workflow_dispatch:
+    inputs:
+      automation_run:
+        description: Internal claimed custom schedule occurrence
+        type: string
+        required: false
 
 permissions: {}
 
@@ -64,22 +70,34 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Check automation schedule
+        id: automation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMATION_MODE: gate
+          AUTOMATION_ID: technology-review
+          AUTOMATION_RUN: ${{ inputs.automation_run }}
+        run: node scripts/github-automation-control.mjs
       - name: Inspect official stable technology versions
+        if: steps.automation.outputs.run == 'true'
         id: inventory
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/monitor-technology-stack.mjs
       - name: Inspect external provider compatibility and public status
+        if: steps.automation.outputs.run == 'true'
         id: provider_health
         continue-on-error: true
         run: node scripts/monitor-provider-compatibility.mjs
       - name: Review compatible requests and notify owner only after exact QA
+        if: steps.automation.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           STACK_NODE_TARGET: ${{ steps.inventory.outputs.node_target }}
           STACK_NODE_UPDATE_AVAILABLE: ${{ steps.inventory.outputs.node_update_available }}
           STACK_TINA_V4_PACKAGE: ${{ steps.inventory.outputs.tina_v4_package }}
           STACK_TINA_V4_VERSION: ${{ steps.inventory.outputs.tina_v4_version }}
+          AUTOMATION_RUN: ${{ inputs.automation_run }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node --input-type=module -e "import * as policy from './scripts/stage-system-update.mjs'; import { runAutomaticTechnologyReview } from './scripts/update-all.mjs'; await runAutomaticTechnologyReview(policy);"

@@ -607,8 +607,8 @@ function SegmentedSetting({ field, input, meta, tinaForm }: FieldRenderProps<str
   );
 }
 
-function editorSettingsGroup(panelPath: string, name: string, label: string, leadingFields: AnyField[], defaultOpen = false) {
-  return { name: panelPath + '._' + name, label, type: 'object', component: 'group', fields: [], leadingFields, defaultOpen } satisfies AnyField;
+function editorSettingsGroup(panelPath: string, name: string, label: string, leadingFields: AnyField[]) {
+  return { name: panelPath + '._' + name, label, type: 'object', component: 'group', fields: [], leadingFields } satisfies AnyField;
 }
 
 function sectionSpacingSource(template: string) {
@@ -626,7 +626,7 @@ function sectionPaddingFields(fields: AnyField[], sectionPath: string, template:
     ...field, name: source.name + '.' + field.name,
     component: field.name.endsWith('Pixels') ? PaddingRange : field.component,
   }));
-  const padding = { ...editorSettingsGroup(sectionPath, 'padding', 'Padding', controls, template === 'slideshow'), paddingSource };
+  const padding = { ...editorSettingsGroup(sectionPath, 'padding', 'Padding', controls), paddingSource };
   const remaining = source.fields.filter((field) => !paddingFields.includes(field));
   return fields.flatMap((field) => field !== source ? [field] : [...(remaining.length ? [{ ...field, fields: remaining }] : []), padding]);
 }
@@ -640,7 +640,7 @@ function slideshowSettingsFields(fields: AnyField[], sectionPath: string) {
   const typography = (field: AnyField) => sectionTypographyNames.includes(field.name);
   return [
     ...layout.fields.filter((field) => !typography(field)).map((field) => ({ ...field, name: layout.name + '.' + field.name })),
-    { ...navigation, defaultOpen: true, fields: navigation.fields.map((field) => field.name === 'navigation'
+    { ...navigation, fields: navigation.fields.map((field) => field.name === 'navigation'
       ? { ...field, component: SlideshowNavigation } : field) },
     { ...layout, fields: layout.fields.filter(typography) },
     ...spacing,
@@ -685,7 +685,7 @@ function appearanceSettings(fields: AnyField[], panelPath: string, announcement:
 
 const spacingSettingsOrder = ['_padding', '_margin'];
 const sectionSettingsOrder: Record<string, string[]> = {
-  hero: ['media', '_mobileMedia', '_content', 'buttons', 'layout', '_typography', 'colors', ...spacingSettingsOrder],
+  hero: ['media', '_mobileMedia', 'secondaryMedia', '_content', 'buttons', 'partnerStrip', 'layout', '_typography', 'colors', ...spacingSettingsOrder],
   jumplinks: ['layout', '_typography', 'colors', ...spacingSettingsOrder],
   slide: ['_image', '_content', '_button', '_buttonColors', 'position', 'typography', 'colors', 'overlay'],
   header: ['logo', 'menu', 'layout', '_typography', 'colors', ...spacingSettingsOrder],
@@ -695,18 +695,16 @@ const sectionSettingsOrder: Record<string, string[]> = {
   newsletter: ['_content', 'signup', '_button', 'layout', '_typography', 'colors', ...spacingSettingsOrder],
   posts: ['blogCategoryFilter', '_content', 'layout', 'blogCard', '_typography', 'colors', ...spacingSettingsOrder],
   video: ['video', 'videoCaption', '_content', 'layout', '_typography', 'colors', ...spacingSettingsOrder],
-  multicolumn: ['_content', 'eyebrowStyle', 'reviewContent', '_button', '_links', 'layout', 'cardAppearance', '_typography', 'colors', ...spacingSettingsOrder],
+  multicolumn: ['media', '_content', 'eyebrowStyle', 'reviewContent', '_button', '_links', 'layout', 'cardAppearance', '_typography', 'colors', ...spacingSettingsOrder],
   work: ['projectCategoryFilter', '_content', 'layout', '_typography', ...spacingSettingsOrder],
   listing: ['projectCategoryFilter', '_content', 'layout', '_typography', ...spacingSettingsOrder],
 };
 const defaultSettingsOrder = ['_image', 'video', '_content', 'eyebrowStyle', '_button', '_links', 'layout', '_typography', 'colors', ...spacingSettingsOrder];
 
 function organizeEditorFields(fields: AnyField[], panelPath: string, template?: string) {
-  const typographyNames = template === 'hero' ? [...sectionTypographyNames, 'italicHeadingFont'] : sectionTypographyNames;
+  const typographyNames = template === 'hero' ? [...sectionTypographyNames, 'italicHeadingFont']
+    : template === 'header' || template === 'announcement' ? ['fontFamily', ...sectionTypographyNames] : sectionTypographyNames;
   fields = splitSettingsGroup(fields, panelPath, 'layout', 'typography', 'Typography', typographyNames);
-  if (template === 'video') {
-    fields = fields.map((field) => field.name === panelPath + '.video' ? { ...field, defaultOpen: true } : field);
-  }
   if (template === 'hero') {
     fields = splitSettingsGroup(fields, panelPath, 'media', 'mobileMedia', 'Mobile media', ['mobileImage']);
   }
@@ -720,7 +718,7 @@ function organizeEditorFields(fields: AnyField[], panelPath: string, template?: 
   fields = fields.map((field) => field.name === panelPath + '.layout' && isSettingsGroup(field)
     ? { ...field, fields: orderSettings(field.fields,
       ['galleryLayout', 'galleryDesktopColumns', 'galleryMobileColumns', 'galleryColumnGap', 'galleryImageRatio', 'galleryIcon', 'galleryIconShape',
-        'projectLayout', 'blogLayout', 'blogMobileCarousel', 'desktopColumns', 'mobileColumns', 'projectLimit',
+        'projectLayout', 'blogLayout', 'blogMobileCarousel', 'desktopColumns', 'laptopColumns', 'tabletColumns', 'mobileColumns', 'projectLimit',
         'showColumnHeading', 'columnAlignment', 'mobileColumnAlignment', 'columnVerticalAlignment', 'columnGap', 'columnRowGap', 'columnAppearance',
         'blogMobileCardSize', 'blogColumnGap', 'blogRowGap', 'blogCarouselIcon', 'blogCarouselIconShape',
         'showRowHeading', 'rowOrder', 'rowMobileOrder', 'rowImageWidth', 'rowImageRatio', 'rowAlignment',
@@ -730,23 +728,25 @@ function organizeEditorFields(fields: AnyField[], panelPath: string, template?: 
         'imagePosition', 'mobileImagePosition', 'direction', 'fullWidthButtonsMobile', 'alignment', 'mobileAlignment', 'imageRatio', 'columnContentGap', 'horizontalPosition',
         'verticalPosition', 'mediaWidth', 'contentGap', 'sectionWidth', 'minimumHeight']) } : field);
 
-  const priorityLists = ['slides', 'messages', 'photos', 'blocks', 'marqueeBlocks', 'questions', 'columns', 'rows'];
+  const priorityLists = ['slides', 'messages', 'photos', 'blocks', 'marqueeBlocks', 'questions', 'columns', 'rows', 'principles', 'highlights', 'metrics'];
   const groups = [
-    { name: 'image', label: 'Image', fields: ['image', 'mobileImage', 'imageRatio', 'alt', 'caption'], open: true },
-    { name: 'content', label: 'Content', fields: ['heading', 'eyebrow', 'body', 'text', 'supportingText', 'question', 'answer', 'hideLogo'], open: true },
-    { name: 'button', label: 'Button', fields: ['buttonLabel', 'label', 'primaryHref', 'href', 'buttonStyle', 'linkSlide'], open: false },
-    { name: 'links', label: 'Links', fields: ['label', 'href', 'email', 'links', 'socialLinks'], open: true },
+    { name: 'image', label: 'Image', fields: ['image', 'mobileImage', 'imageRatio', 'mapDecorative', 'alt', 'caption', 'mapPreviewOnly', 'showIconPlaceholder'] },
+    { name: 'icon', label: 'Icon', fields: ['processIcon', 'iconImage', 'iconDecorative', 'iconAlt'] },
+    ...(panelPath.includes('.metrics.') ? [{ name: 'content', label: 'Metric', fields: ['value', 'label', 'previewOnly'] }] : []),
+    { name: 'content', label: 'Content', fields: ['heading', 'eyebrow', 'body', 'text', 'supportingText', 'reviewPreviewOnly', 'question', 'answer', 'hideLogo'] },
+    { name: 'button', label: 'Button', fields: ['buttonLabel', 'label', 'primaryHref', 'href', 'buttonStyle', 'linkSlide'] },
+    { name: 'links', label: 'Links', fields: ['label', 'href', 'email', 'links', 'socialLinks'] },
   ];
   const editing = (field: AnyField, names: string[]) => field.component !== 'hidden' &&
     (field.name === 'body' && names.includes('body') || names.some((name) => field.name === panelPath + '.' + name));
   const lists = fields.filter((field) => field.list && (editing(field, priorityLists) || field.label === 'Menu'));
   let remaining = fields.filter((field) => !lists.includes(field));
   const hasButton = remaining.some((field) => editing(field, ['buttonLabel', 'buttonStyle']));
-  const grouped = groups.flatMap(({ name, label, fields: names, open }) => {
+  const grouped = groups.flatMap(({ name, label, fields: names }) => {
     if (name === 'button' && !hasButton) return [];
     const controls = remaining.filter((field) => editing(field, names));
     remaining = remaining.filter((field) => !controls.includes(field));
-    return controls.length ? [editorSettingsGroup(panelPath, name, label, orderSettings(controls, names), open)] : [];
+    return controls.length ? [editorSettingsGroup(panelPath, name, label, orderSettings(controls, names))] : [];
   });
   const visibility = remaining.find((field) => field.name === panelPath + '.hidden');
   const settings = [...grouped, ...remaining.filter((field) => field !== visibility)];
@@ -859,6 +859,41 @@ export function withPageControls(form: Form) {
     const fieldRoot = activePath?.split('.')[0];
     if ((fieldRoot === 'sections' || fieldRoot === 'seo') && group !== form) {
       let fields: AnyField[] = bodyField && section?._template === 'story' && activePath === sectionRoot ? [bodyField, ...group.fields] : group.fields;
+      if (section?._template === 'multicolumn') {
+        const style = section.layout?.columnAppearance;
+        const hasHighlights = style === 'editorialService' || style === 'editorialGoals';
+        const hasIndividualAppearance = style === 'editorialGoals';
+        const technical = style === 'editorialTechnical';
+        const process = style === 'editorialProcess';
+        const team = style === 'editorialTeam';
+        const hasEditorialColors = ['editorialService', 'editorialWork', 'editorialGoals', 'editorialTeam'].includes(style);
+        fields = fields.filter((field) => (hasHighlights || !field.name.endsWith('.highlights')) &&
+          (hasIndividualAppearance || !field.name.endsWith('.appearance')) &&
+          (hasIndividualAppearance || technical || !field.name.endsWith('.showIconPlaceholder')) &&
+          (technical || process || !['.iconImage', '.iconAlt', '.iconDecorative'].some((suffix) => field.name.endsWith(suffix))) &&
+          (process || !field.name.endsWith('.processIcon')) &&
+          (!(technical || process || team) || !field.name.includes('.columns.') || !['.buttonLabel', '.primaryHref', '.buttonStyle', '.eyebrow'].some((suffix) => field.name.endsWith(suffix))) &&
+          (!process || !field.name.includes('.columns.') || !['.image', '.mobileImage', '.alt', '.caption'].some((suffix) => field.name.endsWith(suffix))) &&
+          (!team || !field.name.includes('.columns.') || !['.body', '.caption'].some((suffix) => field.name.endsWith(suffix))) &&
+          (!(process || team) || field.name !== sectionRoot + '.reviewContent'))
+          .map((field) => {
+            if (!isSettingsGroup(field)) return field;
+            if (field.name === sectionRoot + '.colors') return { ...field, fields: field.fields.filter((child) =>
+                (hasEditorialColors || process && child.name === 'primaryButton' || !['emphasis', 'primaryButton'].includes(child.name)) &&
+                (hasIndividualAppearance || process || child.name !== 'customGradientColor')) };
+            if (field.name === sectionRoot + '.cardAppearance') return { ...field, fields: field.fields.filter((child) => technical || process || team || child.name !== 'customText') };
+            if (field.name === sectionRoot + '.layout') return { ...field, fields: field.fields.map((child) => {
+              if (technical || process || team || !['desktopColumns', 'laptopColumns', 'tabletColumns'].includes(child.name) || !Array.isArray(child.options)) return child;
+              return { ...child, options: child.options.filter((option) => !['5', '6'].includes(typeof option === 'string' ? option : option.value)) };
+            }).filter((child) => (!process || !['frame', 'columnAlignment', 'mobileColumnAlignment', 'columnVerticalAlignment'].includes(child.name)) &&
+              (!team || child.name !== 'frame')) };
+            if (process && field.name.endsWith('.layout') && field.name.includes('.columns.')) return { ...field,
+              fields: field.fields.filter((child) => !['alignment', 'mobileAlignment', 'imageRatio'].includes(child.name)) };
+            if (team && field.name.endsWith('.layout') && field.name.includes('.columns.')) return { ...field,
+              fields: field.fields.filter((child) => !['textSize', 'mobileTextSize', 'buttonTextSize', 'mobileButtonTextSize', 'columnContentGap'].includes(child.name)) };
+            return field;
+          });
+      }
       if (headerPath && panelPath === headerPath) {
         const linksPath = headerPath + '.links';
         const links = fields.find(({ name }) => name === linksPath);
@@ -906,7 +941,7 @@ export function withPageControls(form: Form) {
 
 function SectionSettingsGroup({ tinaForm, field }: {
   tinaForm: Form;
-  field: AnyField & { settings: InlineSettings; leadingFields?: AnyField[]; defaultOpen?: boolean; paddingSource?: 'layout' | 'spacing' };
+  field: AnyField & { settings: InlineSettings; leadingFields?: AnyField[]; paddingSource?: 'layout' | 'spacing' };
 }) {
   const cms = useCMS();
   const id = useId();
@@ -921,7 +956,7 @@ function SectionSettingsGroup({ tinaForm, field }: {
   const relativeName = field.name.slice(panelPath.length + 1);
   const watchVideo = relativeName === 'video';
   const heroAccordion = settings.hero ? relativeName : '';
-  const watchHero = ['layout', 'media', 'colors', 'colors.overlay'].includes(heroAccordion);
+  const watchHero = ['layout', 'media', 'secondaryMedia', 'partnerStrip', '_content', 'colors', 'colors.overlay'].includes(heroAccordion);
   const watchFeaturedWork = settings.featuredWork && relativeName === 'layout';
   const watchBlogLayout = settings.blogPosts && relativeName === 'layout';
   const watchGalleryLayout = settings.gallery && relativeName === 'layout';
@@ -929,7 +964,7 @@ function SectionSettingsGroup({ tinaForm, field }: {
   const sectionIndex = Number(panelPath.split('.')[1]);
   const { disclosures } = getPreviewState(window.location.hash);
   const targeted = isWithin(activePath, field.name) || field.leadingFields?.some(({ name }) => isWithin(activePath, name)) === true;
-  const [open, setOpen] = useDisclosureState(disclosures, 'settings:' + tinaForm.id + ':' + field.name, targeted || field.defaultOpen === true);
+  const [open, setOpen] = useDisclosureState(disclosures, 'settings:' + tinaForm.id + ':' + field.name, true);
   const [hasOpened, setHasOpened] = useState(open);
   const subscribe = useCallback((refresh: () => void) => watchSecondRow || watchDisplay || watchPlayback || paddingSource || watchHero || watchFeaturedWork || watchBlogLayout || watchGalleryLayout || watchVideo || slideOverlay
     ? tinaForm.subscribe(refresh, { values: true })
@@ -949,10 +984,11 @@ function SectionSettingsGroup({ tinaForm, field }: {
     if (watchBlogLayout) return [section?.layout?.blogLayout || 'grid', section?.layout?.blogMobileCarousel ? 'on' : 'off',
       section?.layout?.blogCarouselIcon || 'chevrons'].join(':');
     if (watchGalleryLayout) return [section?.layout?.galleryLayout || 'grid', section?.layout?.galleryIcon || 'chevrons'].join(':');
-    if (heroAccordion === 'layout' || heroAccordion === 'media') return getHeroImagePosition(section?.layout?.imagePosition);
+    if (['layout', 'media', 'secondaryMedia', 'partnerStrip', '_content'].includes(heroAccordion)) return getHeroImagePosition(section?.layout?.imagePosition);
     if (heroAccordion === 'colors') {
-      return getHeroImagePosition(section?.layout?.imagePosition) === 'banner' &&
-        Boolean(sectionImagePath(section?.media?.image) || sectionImagePath(section?.media?.mobileImage));
+      const position = getHeroImagePosition(section?.layout?.imagePosition);
+      if (position === 'editorial') return 'editorial';
+      return position === 'banner' && Boolean(sectionImagePath(section?.media?.image) || sectionImagePath(section?.media?.mobileImage)) ? 'banner' : 'default';
     }
     if (heroAccordion === 'colors.overlay') return section?.colors?.overlay?.mode ?? 'off';
     if (slideOverlay) return section?.slides?.[slideIndex]?.overlay?.mode ?? 'default';
@@ -994,16 +1030,21 @@ function SectionSettingsGroup({ tinaForm, field }: {
       if (name === 'blogCarouselIconShape') return blogCarousel && blogIcon !== 'none';
     }
     if (heroAccordion === 'layout' && ['minimumHeight', 'horizontalPosition', 'verticalPosition'].includes(name)) return selection === 'banner';
-    if ((heroAccordion === 'layout' && name === 'alignment') || (heroAccordion === 'media' && name === 'ratio')) return selection !== 'banner';
-    if (heroAccordion === 'colors' && name === 'overlay') return selection === true;
+    if ((heroAccordion === 'layout' && name === 'alignment') || (heroAccordion === 'media' && name === 'ratio')) return selection !== 'banner' && selection !== 'editorial';
+    if (heroAccordion === 'layout' && name === 'frame') return selection !== 'editorial';
+    if (['secondaryMedia', 'partnerStrip'].includes(heroAccordion)) return selection === 'editorial';
+    if (heroAccordion === 'colors' && ['emphasis', 'customGradientColor', 'primaryButton'].includes(name)) return selection === 'editorial';
+    if (heroAccordion === 'colors' && name === 'overlay') return selection === 'banner';
     if (heroAccordion === 'colors.overlay' || slideOverlay) {
       if (name === 'direction') return selection === 'gradient';
       if (name === 'color' || name === 'opacity') return selection === 'solid' || selection === 'gradient';
     }
     return true;
   });
-  const leadingFields = (field.leadingFields ?? []).filter(({ name }) => !paddingSource || !name.endsWith('Pixels') ||
-    customPadding.includes(name.slice(name.lastIndexOf('.') + 1, -'Pixels'.length)));
+  const leadingFields = (field.leadingFields ?? []).filter(({ name }) => {
+    if (heroAccordion === '_content' && name.endsWith('.reviewPreviewOnly')) return selection === 'editorial';
+    return !paddingSource || !name.endsWith('Pixels') || customPadding.includes(name.slice(name.lastIndexOf('.') + 1, -'Pixels'.length));
+  });
   const children = [...leadingFields, ...fields.map((nested) => ({ ...nested, name: field.name + '.' + nested.name }))];
   // Keep validators registered and preserve fields once used, including their local editing state.
   const mountFields = !visualPanel || hasOpened || children.some(needsMountedValidation);
