@@ -1,0 +1,95 @@
+---
+import { tinaField } from '@tinacms/astro/tina-field';
+import RichCopy from './RichCopy.astro';
+import SectionPhoto from './SectionPhoto.astro';
+import SectionPlaceholder from './SectionPlaceholder.astro';
+import { buttonStyleClass } from '../lib/button-style';
+import type { PageSection } from '../lib/page-sections';
+import { copyText } from '../lib/rich-copy';
+import { getSectionStyles } from '../lib/section-layout';
+import { sectionImagePath } from '../lib/section-media';
+import { isInternalSiteLink } from '../lib/site-links';
+import { getPublishedNavigation, getVisibleLinks } from '../lib/site-navigation';
+import { isHexColor, resolvePaletteColor } from '../lib/site-theme';
+
+interface Props {
+  section: PageSection;
+  anchorId?: string;
+  first?: boolean;
+}
+
+const { section, anchorId, first = false } = Astro.props;
+const { layout, colors } = section;
+const field = tinaField(section) || undefined;
+const hasImage = Boolean(sectionImagePath(section.image) || sectionImagePath(section.mobileImage));
+const hasIntro = Boolean(copyText(section.body));
+const hasTitle = Boolean(copyText(section.eyebrow) || copyText(section.heading));
+const entries = (section.principles ?? []).flatMap((principle, index) => {
+  if (!principle || principle.hidden) return [];
+  const hasContent = Boolean(copyText(principle.heading) || copyText(principle.body));
+  return hasContent || field ? [{ principle, index, hasContent }] : [];
+});
+const label = section.buttonLabel?.trim();
+const href = section.primaryHref?.trim();
+const publishedPaths = label && href && isInternalSiteLink(href) ? (await getPublishedNavigation()).publishedPaths : undefined;
+const [button] = getVisibleLinks([{ label, href }], publishedPaths);
+const styles = {
+  ...getSectionStyles(layout),
+  '--principles-background': resolvePaletteColor(colors?.customBackground, colors?.background, 'background'),
+  '--principles-gradient': isHexColor(colors?.customGradientColor) ? colors.customGradientColor : '#f3f2e9',
+  '--principles-emphasis': isHexColor(colors?.emphasis) ? colors.emphasis : '#19ae6a',
+  '--principles-primary': isHexColor(colors?.primaryButton) ? colors.primaryButton : '#aee37b',
+  ...(colors?.customText || (colors?.text && colors.text !== 'default') ? {
+    '--principles-text': resolvePaletteColor(colors?.customText, colors?.text, 'text'),
+  } : {}),
+};
+const showMedia = hasImage || Boolean(field) || import.meta.env.DEV;
+const showList = Boolean(entries.length || button || field);
+---
+
+<section id={anchorId} tabindex={anchorId ? -1 : undefined} class="section page-section principles-section" style={styles} data-tina-field={field}>
+  <div class="principles-section__inner">
+    {(hasTitle || hasIntro || field) && (
+      <div class="principles-section__header" data-split={hasTitle && hasIntro ? '' : undefined}>
+        {(hasTitle || field) && (
+          <div class="principles-section__title">
+            {copyText(section.eyebrow) && <p class="section-eyebrow" data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>}
+            {copyText(section.heading) && <h2 data-tina-field={tinaField(section, 'heading') || undefined}><RichCopy value={section.heading} inline /></h2>}
+            {!hasTitle && field && <SectionPlaceholder message="Add a heading." />}
+          </div>
+        )}
+        {hasIntro && <div class="principles-section__intro rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
+      </div>
+    )}
+    {(showMedia || showList) && (
+      <div class="principles-section__body" data-split={showMedia && showList ? '' : undefined}>
+        {showMedia && (
+          <div class="principles-section__media">
+            {hasImage ? <SectionPhoto photo={section} loading={first ? 'eager' : 'lazy'} />
+              : <SectionPlaceholder media message="Add an image." field={tinaField(section, 'image') || undefined} />}
+          </div>
+        )}
+        {showList && (
+          <div class="principles-section__content">
+            {entries.length > 0 ? (
+              <ol class="principles-section__list" role="list">
+                {entries.map(({ principle, index, hasContent }, position) => (
+                  <li class="principles-section__item" data-tina-field={tinaField(section, 'principles', index) || undefined}>
+                    <span class="principles-section__number" aria-hidden="true">{String(position + 1).padStart(2, '0')}</span>
+                    <div class="principles-section__item-copy">
+                      {copyText(principle.heading) && <h3 data-tina-field={tinaField(principle, 'heading') || undefined}><RichCopy value={principle.heading} inline /></h3>}
+                      {copyText(principle.body) && <div class="rich-copy principles-section__description" data-tina-field={tinaField(principle, 'body') || undefined}><RichCopy value={principle.body} /></div>}
+                      {!hasContent && <SectionPlaceholder message="Add a heading or text." />}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            ) : field && <SectionPlaceholder message="Add a principle." />}
+            {button && <a class:list={['button', buttonStyleClass(section.buttonStyle)]} href={button.href}
+              data-tina-field={tinaField(section, 'buttonLabel') || undefined}>{button.label}<span aria-hidden="true"> ↗</span></a>}
+          </div>
+        )}
+      </div>
+    )}
+  </div>
+</section>

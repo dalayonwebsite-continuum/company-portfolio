@@ -1,9 +1,15 @@
 name: Monitor TinaCMS v4 release
+run-name: ${{ inputs.automation_run && format('Automation run {0}', inputs.automation_run) || 'Monitor TinaCMS v4 release' }}
 
 on:
   schedule:
     - cron: '25 2 * * *'
   workflow_dispatch:
+    inputs:
+      automation_run:
+        description: Internal claimed custom schedule occurrence
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -22,6 +28,7 @@ jobs:
       - name: Check out trusted monitor
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Set up Node
@@ -30,5 +37,14 @@ jobs:
           node-version: '24'
           package-manager-cache: false
 
+      - name: Check automation schedule
+        id: automation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMATION_MODE: gate
+          AUTOMATION_ID: tina-release-monitor
+          AUTOMATION_RUN: ${{ inputs.automation_run }}
+        run: node scripts/github-automation-control.mjs
       - name: Check the npm registry
+        if: steps.automation.outputs.run == 'true'
         run: node scripts/check-tinacms-v4.mjs

@@ -15,9 +15,14 @@ export function readPrepareInputs(env) {
   requireCondition(corePackages.has(env.V4_CORE_PACKAGE) && stableV4.test(env.EXPECTED_V4_VERSION ?? ''),
     'Select an official TinaCMS core package and its exact stable version 4 release.');
   const actors = [...new Set([env.GITHUB_ACTOR, env.GITHUB_TRIGGERING_ACTOR])];
-  requireCondition(actors.every(actor => typeof actor === 'string' && /^[\w.-]+$/.test(actor)),
-    'An authenticated repository administrator must prepare the migration.');
-  return { packageName: env.V4_CORE_PACKAGE, version: env.EXPECTED_V4_VERSION, workflowSha: env.GITHUB_SHA, actors };
+  const automatic = [env.AUTO_REVIEW_RUN, env.AUTO_REVIEW_ATTEMPT, env.AUTO_MAIN_SHA].some(Boolean);
+  const runId = Number(env.AUTO_REVIEW_RUN), attempt = Number(env.AUTO_REVIEW_ATTEMPT);
+  requireCondition(automatic ? actors.length === 1 && actors[0] === 'github-actions[bot]' &&
+    Number.isSafeInteger(runId) && runId > 0 && Number.isSafeInteger(attempt) && attempt > 0 && env.AUTO_MAIN_SHA === env.GITHUB_SHA :
+    actors.every(actor => typeof actor === 'string' && /^[\w.-]+$/.test(actor)),
+  'An authenticated repository administrator or exact trusted automatic review must prepare the migration.');
+  return { packageName: env.V4_CORE_PACKAGE, version: env.EXPECTED_V4_VERSION, workflowSha: env.GITHUB_SHA, actors,
+    ...(automatic ? { automatic: { runId, attempt } } : {}) };
 }
 
 export async function readOfficialLatest(name, fetcher = fetch) {
@@ -39,9 +44,45 @@ function requireRef(ref, branch) {
   return ref.object.sha;
 }
 
-export async function prepareMigrationBranch(api, inputs, readRelease = readOfficialLatest) {
+async function readAutomaticEligibility(name, version, fetcher = fetch, now = Date.now()) {
+  const response = await fetcher('https://registry.npmjs.org/' + encodeURIComponent(name), {
+    headers: { Accept: 'application/json', 'User-Agent': 'DALAYON-System-Updates' }, redirect: 'error', signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok || !response.body || Number(response.headers.get('content-length')) > 4_000_000) return false;
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 4_000_000) return false;
+      chunks.push(value);
+    }
+  } finally { await reader.cancel().catch(() => undefined); }
+  const metadata = JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
+  const published = Date.parse(metadata.time?.[version]);
+  return metadata.name === name && metadata['dist-tags']?.latest === version && Number.isFinite(published) &&
+    now - published >= 3 * 24 * 60 * 60 * 1000;
+}
+
+async function verifyAutomaticPreparation(api, inputs) {
+  const workflow = await api.request('/actions/workflows/auto-review-technology.yml');
+  const run = await api.request('/actions/runs/' + inputs.automatic.runId + '/attempts/' + inputs.automatic.attempt);
+  requireCondition(inputs.actors.length === 1 && inputs.actors[0] === 'github-actions[bot]' &&
+    Number.isSafeInteger(workflow?.id) && workflow.name === 'Technology stack automatic review' && workflow.path === '.github/workflows/auto-review-technology.yml' &&
+    run?.workflow_id === workflow.id && run.id === inputs.automatic.runId && run.run_attempt === inputs.automatic.attempt &&
+    run.head_sha === inputs.workflowSha && run.head_branch === 'main' && run.head_repository?.full_name === repository &&
+    ['schedule', 'workflow_dispatch', 'push', 'workflow_run'].includes(run.event) &&
+    (run.status === 'in_progress' || run.status === 'completed' && run.conclusion === 'success'),
+  'The exact automatic TinaCMS preparation source run could not be verified.');
+}
+
+export async function prepareMigrationBranch(api, inputs, readRelease = readOfficialLatest, eligible = readAutomaticEligibility) {
   requireCondition(corePackages.has(inputs.packageName) && stableV4.test(inputs.version), 'Invalid v4 release.');
-  for (const actor of inputs.actors) {
+  if (inputs.automatic) await verifyAutomaticPreparation(api, inputs);
+  else for (const actor of inputs.actors) {
     const access = await api.request('/collaborators/' + encodeURIComponent(actor) + '/permission');
     requireCondition(access?.permission === 'admin', 'Only a DALAYON repository administrator may prepare migration.');
   }
@@ -50,6 +91,8 @@ export async function prepareMigrationBranch(api, inputs, readRelease = readOffi
   const release = await readRelease(inputs.packageName);
   requireCondition(release?.name === inputs.packageName && release.version === inputs.version,
     'The official latest release changed. Refresh System Updates and review the new version.');
+  if (inputs.automatic) requireCondition(await eligible(inputs.packageName, inputs.version),
+    'Automatic preparation waits for the verified stable release cooldown to end.');
   const branch = 'cms-migration/v4-' + inputs.version;
   const prior = await api.request('/git/ref/heads/' + branch, { allowMissing: true });
   if (prior) return { state: 'existing', branch, sha: requireRef(prior, branch), release };

@@ -1,0 +1,206 @@
+---
+import { tinaField } from '@tinacms/astro/tina-field';
+import RichCopy from './RichCopy.astro';
+import { isImpactMetricValueReady, type PageSection } from '../lib/page-sections';
+import { copyText } from '../lib/rich-copy';
+import { getEyebrowStyles, getSectionStyles } from '../lib/section-layout';
+import { sectionImagePath } from '../lib/section-media';
+import { isHexColor, resolvePaletteColor } from '../lib/site-theme';
+
+interface Props {
+  section: PageSection;
+  anchorId?: string;
+  preview?: boolean;
+}
+
+const { section, anchorId, preview = false } = Astro.props;
+const { layout, colors } = section;
+const field = tinaField(section) || undefined;
+const previewMetrics = preview || import.meta.env.DEV;
+const metrics = (section.metrics ?? []).flatMap((metric, index) => {
+  if (!metric || metric.hidden) return [];
+  const value = copyText(metric.value);
+  const label = copyText(metric.label);
+  const approved = metric.previewOnly === false && isImpactMetricValueReady(value) && Boolean(label);
+  return approved || (previewMetrics && (value || label || field)) ? [{ metric, value, label, index }] : [];
+});
+const desktopMap = sectionImagePath(section.image);
+const mobileMap = sectionImagePath(section.mobileImage);
+const map = desktopMap ?? mobileMap;
+const showMap = Boolean(map && (section.mapPreviewOnly === false || previewMetrics)) || Boolean(field && !map);
+const hasIntro = Boolean(copyText(section.heading) || copyText(section.eyebrow) || copyText(section.body) || copyText(section.supportingText));
+const styles = {
+  ...getSectionStyles(layout),
+  '--impact-background': resolvePaletteColor(colors?.customBackground ||
+    (!colors?.background || colors.background === 'default' ? '#fff' : undefined), colors?.background, 'background'),
+  '--impact-text': resolvePaletteColor(colors?.customText, colors?.text, 'text'),
+  '--impact-emphasis': isHexColor(colors?.emphasis) ? colors.emphasis : '#19ae6a',
+  '--impact-number-color': isHexColor(colors?.metricValueColor) ? colors.metricValueColor : '#000',
+  '--impact-number-size': pixels(layout?.metricValueSize, 16),
+  '--impact-number-size-mobile': pixels(layout?.mobileMetricValueSize, 16),
+  '--impact-column-gap': pixels(layout?.columnGap),
+  '--impact-row-gap': pixels(layout?.columnRowGap),
+  '--impact-columns-desktop': columnCount(layout?.desktopColumns, 4),
+  '--impact-columns-laptop': columnCount(layout?.laptopColumns, 4),
+  '--impact-columns-tablet': columnCount(layout?.tabletColumns, 2),
+  '--impact-columns-mobile': columnCount(layout?.mobileColumns, 1, 2),
+};
+
+function columnCount(value: string | null | undefined, fallback: number, maximum = 4) {
+  const number = Number(value);
+  return Number.isInteger(number) && number >= 1 && number <= maximum ? number : fallback;
+}
+
+function pixels(value?: number | null, minimum = 0) {
+  return typeof value === 'number' && value >= minimum && value <= 100 ? value + 'px' : undefined;
+}
+---
+
+{(hasIntro || showMap || metrics.length > 0) && (
+  <section id={anchorId} tabindex={anchorId ? -1 : undefined} class="section page-section impact-section" style={styles}
+    data-tina-field={field} data-metrics={metrics.length > 0 ? '' : undefined}>
+    <div class="impact-section__inner" data-map={showMap ? '' : undefined}>
+      {hasIntro && (
+        <div class="impact-section__intro">
+          {copyText(section.eyebrow) && <p class="section-eyebrow" style={getEyebrowStyles(section.eyebrowStyle)} data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>}
+          {copyText(section.heading) && <h2 data-tina-field={tinaField(section, 'heading') || undefined}><RichCopy value={section.heading} inline /></h2>}
+          {copyText(section.body) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
+          {copyText(section.supportingText) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>}
+        </div>
+      )}
+      {showMap && (
+        <div class="impact-section__map">
+          {map ? <picture>
+            {desktopMap && mobileMap && <source media="(max-width: 39.999rem)" srcset={mobileMap} />}
+            <img src={map} alt={section.mapDecorative !== false ? '' : section.alt ?? ''} loading="lazy" decoding="async"
+              data-tina-field={tinaField(section, desktopMap ? 'image' : 'mobileImage') || undefined} />
+          </picture> : <div class="impact-section__map-placeholder" data-tina-field={tinaField(section, 'image') || undefined} aria-hidden="true"></div>}
+        </div>
+      )}
+      {metrics.length > 0 && (
+        <dl class="impact-section__metrics">
+          {metrics.map(({ metric, value, label, index }) => (
+            <div class="impact-section__metric" data-tina-field={tinaField(section, 'metrics', index) || undefined}>
+              <dt data-tina-field={tinaField(metric, 'label') || undefined}>{label || 'Metric label'}</dt>
+              <dd data-tina-field={tinaField(metric, 'value') || undefined}>{value || 'XX+'}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  </section>
+)}
+
+<style>
+  .section.impact-section {
+    width: 100%;
+    padding-block: var(--section-padding-top, clamp(4rem, 6.25vw, 7.5rem))
+      var(--section-padding-bottom, clamp(4rem, 6.25vw, 7.5rem));
+    padding-inline: 0;
+    background: var(--site-dark-color-background, var(--impact-background));
+    color: var(--site-dark-color-text, var(--impact-text));
+  }
+  .section.impact-section:not([data-metrics]) {
+    padding-block: var(--section-padding-top, clamp(3rem, 4.166667vw, 5rem))
+      var(--section-padding-bottom, clamp(3rem, 4.166667vw, 5rem));
+  }
+  .impact-section__inner {
+    width: min(100% - 3rem, var(--section-width, 81rem));
+    margin-inline: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--section-gap, clamp(2rem, 3.125vw, 3.75rem));
+    position: relative;
+    --impact-map-width: min(37.731481%, 30.5625rem);
+  }
+  .impact-section__intro { position: relative; z-index: 1; overflow-wrap: anywhere; }
+  .impact-section__intro > * { margin-block: 0; }
+  .impact-section__intro .section-eyebrow {
+    margin-block-end: 0.625rem;
+    color: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    text-transform: uppercase;
+  }
+  .impact-section__intro h2 {
+    font-size: var(--section-heading-size, clamp(2rem, 2.447917vw, 2.9375rem));
+    font-weight: 700;
+    line-height: 1.212766;
+    letter-spacing: -0.03em;
+  }
+  .impact-section__intro h2 :global(em) {
+    color: var(--site-dark-primary-background, var(--impact-emphasis));
+    font-weight: 500;
+  }
+  .impact-section__intro .section-copy {
+    max-inline-size: min(100%, 43rem);
+    margin-block-start: 0.625rem;
+    font-size: var(--section-text-size, 0.9375rem);
+    line-height: 1.533333;
+  }
+  .impact-section__map { width: min(100%, 30.5625rem); align-self: center; }
+  .impact-section__map img,
+  .impact-section__map-placeholder { display: block; width: 100%; height: auto; }
+  .impact-section__map-placeholder { aspect-ratio: 489 / 205; background: color-mix(in srgb, currentColor 8%, transparent); }
+  .impact-section__metrics {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(var(--impact-columns-mobile), minmax(0, max-content));
+    justify-content: space-between;
+    align-items: start;
+    gap: var(--impact-row-gap, 1.75rem) var(--impact-column-gap, clamp(1.25rem, 2.083333vw, 2.5rem));
+    width: min(100%, 64.0625rem);
+    margin: 0;
+  }
+  .impact-section__metric {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  .impact-section__metric dt {
+    margin: 0;
+    font-size: var(--section-text-size, 0.9375rem);
+    line-height: 1.533333;
+    font-weight: 500;
+    text-transform: uppercase;
+  }
+  .impact-section__metric dd {
+    order: -1;
+    margin: 0;
+    color: var(--site-dark-color-text, var(--impact-number-color));
+    font-weight: 700;
+    font-size: var(--impact-number-size, clamp(2.75rem, 3.645833vw, 4.375rem));
+    line-height: 0.975;
+    letter-spacing: -0.035em;
+  }
+
+  @media (min-width: 40rem) and (max-width: 63.999rem) {
+    .impact-section__metrics { grid-template-columns: repeat(var(--impact-columns-tablet), minmax(0, 1fr)); }
+  }
+  @media (min-width: 64rem) {
+    .impact-section__inner[data-map] { min-block-size: 12.8125rem; }
+    .impact-section__inner[data-map] .impact-section__intro { max-inline-size: calc(100% - var(--impact-map-width) - 1rem); }
+    .impact-section__map {
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline-end: 0;
+      width: var(--impact-map-width);
+    }
+    .impact-section__metrics { grid-template-columns: repeat(var(--impact-columns-laptop), minmax(0, max-content)); }
+  }
+  @media (min-width: 96rem) {
+    .impact-section__metrics { grid-template-columns: repeat(var(--impact-columns-desktop), minmax(0, max-content)); }
+  }
+  @media (max-width: 39.999rem) {
+    .section.impact-section,
+    .section.impact-section:not([data-metrics]) {
+      padding-block: var(--section-padding-top-mobile, var(--section-padding-top, 3rem))
+        var(--section-padding-bottom-mobile, var(--section-padding-bottom, 3rem));
+    }
+    .impact-section__inner { width: min(100% - 2rem, var(--section-width, 81rem)); }
+    .impact-section__metric dd { font-size: var(--impact-number-size-mobile, var(--impact-number-size, 2.75rem)); }
+  }
+</style>

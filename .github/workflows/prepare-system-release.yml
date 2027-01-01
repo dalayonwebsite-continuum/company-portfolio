@@ -11,6 +11,10 @@ on:
         description: Exact 24-character Ready Netlify deployment ID verified for the selected cms-updates commit
         required: true
         type: string
+      previous_ready_netlify_deploy_id:
+        description: Optional exact previously verified Ready deployment ID for current main (recovery reference)
+        required: false
+        type: string
       approve_private_release:
         description: I reviewed the exact successful QA and private staging preview and approve preparing a release candidate
         required: true
@@ -41,6 +45,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_STAGING_SHA: ${{ inputs.expected_staging_sha }}
           VERIFIED_NETLIFY_DEPLOY_ID: ${{ inputs.verified_netlify_deploy_id }}
+          PREVIOUS_READY_NETLIFY_DEPLOY_ID: ${{ inputs.previous_ready_netlify_deploy_id }}
           APPROVE_PRIVATE_RELEASE: ${{ inputs.approve_private_release }}
         run: |
           node --input-type=module <<'NODE'

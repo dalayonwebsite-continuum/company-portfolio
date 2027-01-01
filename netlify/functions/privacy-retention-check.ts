@@ -1,13 +1,14 @@
 import { runRetentionAutomation } from '../../src/editor/privacy-retention-automation';
+import { runScheduledAutomation, runtimePublishedProduction } from '../lib/automation-runtime.mjs';
 
-// Midnight UTC is 8 AM in the Philippines. Netlify runs scheduled functions
-// on their schedules only for published deploys. The service also requires the
-// explicit production activation setting before accessing managed records.
-export const config = { schedule: '0 0 * * *' };
+// Poll the owner-controlled schedule at minute resolution. The default
+// occurrence is midnight UTC (8 AM in the Philippines).
+export const config = { schedule: '* * * * *' };
 
-export default async function checkPrivacyRetention() {
+export default async function checkPrivacyRetention(_request: Request, context: unknown) {
+  if (!runtimePublishedProduction(context)) return new Response(null, { status: 204 });
   try {
-    const { outcome } = await runRetentionAutomation();
+    const outcome = await runScheduledAutomation('privacy-retention', context, async budget => (await runRetentionAutomation(budget)).outcome);
     if (outcome === 'failed' || outcome === 'delivery-unknown') {
       console.warn('DALAYON retention check needs attention. Review the automation status in TinaCMS.');
       return new Response(null, { status: 503 });

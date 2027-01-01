@@ -46,7 +46,7 @@ function submissionsHref(form?: string, showSpam = spam, page?: number) {
     <title>Netlify Forms | DALAYON Apps</title>
   </head>
   <body>
-    <main>
+    <main data-submission-notice={notice}>
       <header class="app-header">
         <h1>Netlify Forms</h1>
         <a class="button" href={netlifyFormsUrl} target="_blank" rel="noopener noreferrer">Open Netlify Forms</a>
@@ -58,18 +58,18 @@ function submissionsHref(form?: string, showSpam = spam, page?: number) {
           <div class="list-heading">
             <h2 id="submissions-title">Website submissions</h2>
             <nav aria-label="Submission status" class="status-options">
-              <a href={submissionsHref(submissions.selectedId, false)} aria-current={!spam ? 'page' : undefined}>Verified</a>
-              <a href={submissionsHref(submissions.selectedId, true)} aria-current={spam ? 'page' : undefined}>Spam</a>
+              <a data-app-load href={submissionsHref(submissions.selectedId, false)} aria-current={!spam ? 'page' : undefined}>Verified</a>
+              <a data-app-load href={submissionsHref(submissions.selectedId, true)} aria-current={spam ? 'page' : undefined}>Spam</a>
             </nav>
           </div>
           {submissions.forms.length ? (
             <>
               <nav class="forms" aria-label="Filter by form">
-                <a href={submissionsHref()} aria-current={!submissions.selectedId ? 'page' : undefined}>
+                <a data-app-load href={submissionsHref()} aria-current={!submissions.selectedId ? 'page' : undefined}>
                   All forms <span class="form-count">{submissions.total}</span>
                 </a>
                 {submissions.forms.map((form) => (
-                  <a href={submissionsHref(form.id)} aria-current={submissions.selectedId === form.id ? 'page' : undefined}>
+                  <a data-app-load href={submissionsHref(form.id)} aria-current={submissions.selectedId === form.id ? 'page' : undefined}>
                     {form.name} <span class="form-count">{form.count}</span>
                   </a>
                 ))}
@@ -122,8 +122,8 @@ function submissionsHref(form?: string, showSpam = spam, page?: number) {
               ) : <p class="notice">No {spam ? 'spam' : 'verified'} submissions for this selection.</p>}
 
               {(submissions.previous || submissions.next) && <nav class="pagination" aria-label="Submission pages">
-                {submissions.previous && <a class="button" href={submissionsHref(submissions.selectedId, spam, submissions.previous)}>Previous page</a>}
-                {submissions.next && <a class="button" href={submissionsHref(submissions.selectedId, spam, submissions.next)}>Next page</a>}
+                {submissions.previous && <a class="button" data-app-load href={submissionsHref(submissions.selectedId, spam, submissions.previous)}>Previous page</a>}
+                {submissions.next && <a class="button" data-app-load href={submissionsHref(submissions.selectedId, spam, submissions.next)}>Next page</a>}
               </nav>}
             </>
           ) : <p class="notice">Netlify has no forms for this website yet.</p>}
@@ -134,6 +134,13 @@ function submissionsHref(form?: string, showSpam = spam, page?: number) {
 </html>
 
 <script>
+  import { installAppNavigationFeedback } from './app-navigation-feedback.client';
+
+  installAppNavigationFeedback(() => {
+    const message = document.querySelector('main')?.dataset.submissionNotice;
+    if (message) return { tone: 'warning', message };
+  });
+
   for (const button of document.querySelectorAll<HTMLButtonElement>('.message-toggle')) {
     const details = document.getElementById(button.getAttribute('aria-controls') ?? '');
     if (!details) continue;

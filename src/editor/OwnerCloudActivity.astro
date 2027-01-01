@@ -1,0 +1,173 @@
+---
+import type { OwnerCloudUpdates } from './owner-cloud-updates';
+import { cloudEmailLabels, cloudPhaseLabels, cloudPhaseRunning, cloudPhaseTone, ownerCloudProgressView } from './owner-cloud-progress';
+import { ownerTechnologyName } from './owner-technology-list';
+
+interface Props {
+  owner?: boolean;
+  cloud?: OwnerCloudUpdates;
+}
+
+const { owner, cloud } = Astro.props;
+const available = owner && cloud?.state === 'available';
+const view = ownerCloudProgressView(available ? cloud : undefined);
+const recentImplemented = view.completed.filter(group => group.phase === 'applied' && group.updatedAt)
+  .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')).slice(0, 2);
+const recentIds = new Set(recentImplemented.map(group => group.grantId));
+const activitySections = [
+  { kind: 'current', label: 'Approved updates', groups: view.pending },
+  { kind: 'implemented', label: 'Recently implemented', groups: recentImplemented },
+  { kind: 'history', label: 'Past updates', groups: view.completed.filter(group => !recentIds.has(group.grantId)) },
+].filter(section => section.kind !== 'history' || section.groups.length > 0);
+const activeProblem = view.pending.some(group => group.phase === 'blocked' || group.phase === 'unknown');
+const deliveryProblem = view.emails.some(mail => mail.status === 'rejected' || mail.status === 'unknown' || mail.status === 'not-configured');
+const pendingCount = view.pending.reduce((count, group) => count + group.targets.length, 0);
+const statusLabel = !available ? 'Status unavailable' : activeProblem ? 'Needs attention' : pendingCount ? `${pendingCount} approved` : 'No updates in progress';
+const dateFormat = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' });
+const formatted = (value?: string) => value ? `${dateFormat.format(new Date(value))} (PH)` : 'Time not recorded';
+function groupLabel(grantId: string) {
+  const targets = view.targetsByGrant.get(grantId) ?? [];
+  return targets.length === 1 ? ownerTechnologyName(targets[0].name) : `${targets.length} updates`;
+}
+function groupTechnologies(grantId: string) {
+  const names = (view.targetsByGrant.get(grantId) ?? []).map(target => ownerTechnologyName(target.name));
+  const additional = names.length - 3;
+  return names.length > 1 ? `${names.slice(0, 3).join(', ')}${additional > 0 ? ` and ${additional} more` : ''}` : undefined;
+}
+const mailKinds = { started: 'Update started', applying: 'Update in progress', applied: 'Updates implemented', blocked: 'Update needs attention' };
+---
+
+<section class="activity-card" aria-labelledby="owner-cloud-activity-title" data-owner-cloud-activity={available ? 'available' : 'unavailable'}
+  data-cloud-progress-snapshot={available ? JSON.stringify(view.summary) : undefined}>
+  <div class="activity-heading">
+    <h2 id="owner-cloud-activity-title">Update status</h2>
+    <span class:list={['activity-badge', activeProblem ? 'attention' : 'neutral']}>{statusLabel}</span>
+  </div>
+  {available ? <>
+    {activitySections.map(section => {
+      const historical = section.kind === 'history';
+      const implemented = section.kind === 'implemented';
+      const Wrapper = historical ? 'details' : 'div';
+      return <Wrapper class:list={[historical ? 'activity-history archived-groups' : 'activity-result-section']}>
+      {historical ? <summary>{section.label} <span class="activity-badge neutral">{section.groups.length}</span></summary> : <h3>{section.label}</h3>}
+      {!section.groups.length && <p class="activity-description empty-state">{implemented ? view.completed.some(group => group.phase === 'applied') ? 'See Past updates for earlier completed updates.' : 'Completed updates will appear here.' : 'No approved updates waiting to be applied.'}</p>}
+      {section.groups.length > 0 && <div class="cloud-groups">
+      {section.groups.map(group => {
+        const technologies = groupTechnologies(group.grantId);
+        const completionEmail = group.phase === 'applied' ? view.emails.find(mail => mail.kind === 'applied' && mail.grantId === group.grantId) : undefined;
+        return <article class="progress-group" data-cloud-progress-group={group.grantId} data-cloud-phase={group.phase}>
+        <div class="activity-heading">
+          <strong>{groupLabel(group.grantId)}</strong>
+          <span class:list={['activity-badge', cloudPhaseTone(group.phase)]}>
+            {cloudPhaseRunning(group.phase) && <span class="activity-spinner" aria-hidden="true"></span>}
+            {cloudPhaseLabels[group.phase]}
+          </span>
+        </div>
+        {technologies && <p class="group-technologies">{technologies}</p>}
+        {group.phase === 'cooldown' && <p class="activity-description">{group.eligibleAt ? <>Automatic checks can begin after <strong>{formatted(group.eligibleAt)}</strong>.</> : 'Waiting for the next automatic check.'}</p>}
+        {group.phase === 'queued' && <p class="activity-description">Waiting for the next automatic check.</p>}
+        {cloudPhaseRunning(group.phase) && <p class="activity-description">The system is working on your approved updates.</p>}
+        {group.phase === 'blocked' && <p class="activity-description">These updates are on hold. Open the details to see what needs attention.</p>}
+        {group.phase === 'unknown' && <p class="activity-description">Update status could not be confirmed. Check for updates to try again.</p>}
+        <div class="activity-links">
+          {group.updatedAt && <span class="activity-secondary">{group.phase === 'applied' ? 'Completed' : 'Last updated'} {formatted(group.updatedAt)}</span>}
+          {completionEmail?.status === 'sent' && <span class="activity-badge good">Completion email sent</span>}
+          {group.phase === 'applied' && group.runUrl && <a href={group.runUrl} target="_blank" rel="noopener noreferrer">View results</a>}
+          <details class="activity-disclosure">
+            <summary>{group.phase === 'applied' ? 'View updated versions' : 'View update details'}</summary>
+            <ul class="approved-versions" aria-label={group.phase === 'applied' ? 'Implemented versions' : 'Approved versions'}>{group.targets.map(target => <li><strong>{ownerTechnologyName(target.name)}</strong><span>{target.from} → {target.to}</span><small>{target.name}</small></li>)}</ul>
+            {group.message && <p class="activity-description">{group.message}</p>}
+            {group.phase !== 'applied' && group.runUrl && <a href={group.runUrl} target="_blank" rel="noopener noreferrer">View results</a>}
+          </details>
+        </div>
+      </article>;
+      })}
+      </div>}
+      </Wrapper>;
+    })}
+    <details class="activity-history" open={activeProblem || deliveryProblem}>
+      <summary>Activity and emails {deliveryProblem && <span class="activity-badge attention">Email needs attention</span>}</summary>
+      {view.notices.length > 0 && <>
+      <h3>Recent activity</h3>
+      <ul class="activity-history-list" aria-label="Cloud update notifications" tabindex="0">
+        {view.notices.map(notice => <li data-cloud-notice={notice.id}>
+          <div><strong>{cloudPhaseLabels[notice.phase]} · {groupLabel(notice.grantId)}</strong>
+            <span class="activity-secondary">{notice.updatedAt ? formatted(notice.updatedAt) : 'Latest status'}</span>
+            {notice.message && <details class="activity-disclosure"><summary>Details</summary><p class="activity-description">{notice.message}</p></details>}
+          </div>
+          {notice.runUrl && <a href={notice.runUrl} target="_blank" rel="noopener noreferrer">View results</a>}
+        </li>)}
+      </ul>
+      </>}
+      <h3>Email delivery</h3>
+      <p class="activity-description email-explanation">A completion email is sent after your approved updates are applied and verified.</p>
+      {view.emails.length ? <ul class="activity-history-list" aria-label="Cloud update email delivery" tabindex="0">
+        {view.emails.map(mail => <li data-cloud-email-status={mail.status}>
+          <div><strong>{mailKinds[mail.kind]} · {groupLabel(mail.grantId)}</strong><span class="activity-secondary">{formatted(mail.updatedAt)}</span>
+            {mail.message && <details class="activity-disclosure"><summary>Details</summary><p class="activity-description">{mail.message}</p></details>}
+          </div>
+          <span class:list={['activity-badge', mail.status === 'sent' ? 'good' : ['rejected', 'unknown', 'not-configured'].includes(mail.status) ? 'bad' : 'neutral']}>{cloudEmailLabels[mail.status]}</span>
+        </li>)}
+      </ul> : <p class="activity-description empty-state">No update email records yet.</p>}
+    </details>
+  </> : <p class="activity-description">{owner ? 'Update status could not be confirmed. Check for updates to try again.' : 'Sign in as the DALAYON owner to see approved updates and completion emails.'}</p>}
+</section>
+
+<style>
+  .activity-card { display: grid; gap: 12px; min-width: 0; padding: 16px; background: #fff; border: 1px solid #d6dfe9; border-radius: 10px; }
+  h2, h3, p, ul { margin: 0; }
+  h2 { font-size: 1.08rem; line-height: 1.35; }
+  h3 { color: #263e5c; font-size: .9rem; }
+  a { color: #244f8f; text-underline-offset: 2px; }
+  a:focus-visible, summary:focus-visible, ul[tabindex]:focus-visible { outline: 2px solid #25568e; outline-offset: 3px; }
+  .activity-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+  .activity-description { color: #52627a; line-height: 1.5; overflow-wrap: anywhere; }
+  .activity-description strong { color: #263e5c; }
+  .activity-secondary { display: block; color: #52627a; font-size: .82rem; }
+  .activity-badge { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 9px; border: 1px solid transparent; border-radius: 999px; font-size: .78rem; line-height: 1.4; font-weight: 650; }
+  .activity-badge.neutral { color: #43516a; background: #eef2f7; border-color: #d9e0e9; }
+  .activity-badge.attention { color: #835200; background: #fff3d9; border-color: #f2deb0; }
+  .activity-badge.good { color: #195e45; background: #e4f6ed; border-color: #c9ead9; }
+  .activity-badge.bad { color: #a32326; background: #fce9e9; border-color: #f2caca; }
+  .activity-spinner { width: 10px; height: 10px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: activity-spin 1s linear infinite; }
+  @keyframes activity-spin { to { transform: rotate(360deg); } }
+  .activity-result-section { display: grid; gap: 6px; }
+  .cloud-groups { display: grid; gap: 8px; }
+  .progress-group { display: grid; gap: 7px; padding: 12px; min-width: 0; border: 1px solid #d6dfe9; border-radius: 8px; background: #f9fbfe; }
+  .progress-group .activity-heading > strong { color: #16243b; font-size: .98rem; }
+  .group-technologies { color: #263e5c; font-size: .87rem; overflow-wrap: anywhere; }
+  .progress-group[data-cloud-phase='blocked'] { background: #fffbf2; border-color: #e4cb8c; }
+  .progress-group[data-cloud-phase='applied'] { border-color: #c9ead9; background: #f5fbf7; }
+  .activity-links { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: flex-start; padding-top: 7px; border-top: 1px solid #e1e7ef; font-size: .84rem; }
+  .activity-links > .activity-secondary { margin-right: auto; }
+  .activity-links > .activity-disclosure[open] { flex-basis: 100%; }
+  .activity-disclosure summary, .activity-history summary { cursor: pointer; color: #263e5c; font-weight: 650; }
+  .activity-disclosure > .activity-description { margin-top: 6px; font-size: .82rem; }
+  .activity-disclosure > a { display: inline-block; margin-top: 6px; }
+  .approved-versions { display: grid; gap: 6px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); margin-top: 7px; padding: 0; list-style: none; font-size: .85rem; overflow-wrap: anywhere; }
+  .approved-versions span, .approved-versions small { display: block; color: #52627a; }
+  .activity-history { min-width: 0; border-top: 1px solid #e1e7ef; }
+  .activity-history > summary { display: flex; align-items: center; gap: 8px; min-height: 39px; padding-block: 6px; box-sizing: border-box; font-size: .9rem; list-style: none; }
+  .activity-history > summary::-webkit-details-marker { display: none; }
+  .activity-history > summary::after { content: ''; width: 7px; height: 7px; flex: 0 0 7px; margin-left: auto; margin-right: 3px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); }
+  .activity-history[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
+  .activity-history > summary .activity-badge { margin-left: auto; }
+  .activity-history > summary:has(.activity-badge)::after { margin-left: 0; }
+  .activity-history > summary:hover { color: #244f8f; }
+  .activity-history > p { margin-top: 4px; }
+  .activity-history > h3 { margin-block: 6px 2px; }
+  .email-explanation { font-size: .85rem; }
+  .activity-history-list { list-style: none; padding: 0; margin-top: 3px; display: grid; max-height: 25rem; overflow-y: auto; }
+  .activity-history-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; border-top: 1px solid #e4e9f1; gap: 7px 12px; padding: 8px 0; min-width: 0; overflow-wrap: anywhere; }
+  .activity-history-list li strong { font-size: .88rem; }
+  .activity-history-list li p { font-size: .85rem; margin-top: 3px; }
+  .archived-groups .progress-group { background: #fff; }
+  .empty-state { padding: 3px 0; font-size: .85rem; }
+  @media (max-width: 540px) {
+    .activity-card { padding: 13px; }
+    .activity-links > .activity-secondary { flex-basis: 100%; }
+    .activity-history-list li { grid-template-columns: minmax(0, 1fr); }
+    .approved-versions { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) { .activity-spinner { animation: none; } }
+</style>

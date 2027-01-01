@@ -2,10 +2,13 @@ import type { APIRoute } from 'astro';
 import { isUpdatePreview } from '../lib/update-preview';
 import type { PrivacyMode } from '../lib/privacy-records';
 import type { RetentionAutomationStatus } from '../lib/privacy-retention-automation-types';
+import type { SystemUpdateBuild } from '../lib/system-updates';
 import { getPreviewUser, isEditorProjectAdmin, previewCookie } from './cloud-preview-auth';
 import { getRetentionAutomationStatus } from './privacy-retention-automation';
+import { getRuntimeAutomationStatus } from '../../netlify/lib/automation-runtime.mjs';
 
 export const prerender = false;
+declare const __DALAYON_SYSTEM_UPDATE_BUILD__: SystemUpdateBuild;
 
 const headers = {
   'Cache-Control': 'private, no-store, no-transform',
@@ -40,9 +43,13 @@ export const GET: APIRoute = async ({ cookies, url, request }) => {
   }
   const mode = modeFor(url);
   try {
+    const mainProduction = mode === 'hosted' && __DALAYON_SYSTEM_UPDATE_BUILD__.branch === 'main'
+      && __DALAYON_SYSTEM_UPDATE_BUILD__.context === 'production' && Boolean(__DALAYON_SYSTEM_UPDATE_BUILD__.commit);
     // Synthetic and update previews never open the production notification ledger.
-    const status = mode === 'hosted' ? await getRetentionAutomationStatus() : syntheticStatus;
-    return Response.json({ ...status, mode }, { headers });
+    const [status, schedule] = await Promise.all([mode === 'hosted' ? getRetentionAutomationStatus() : syntheticStatus,
+      mainProduction ? getRuntimeAutomationStatus('privacy-retention', { trustedProduction: true }) : undefined]);
+    return Response.json({ ...status, mode, ...(schedule ? { schedule: { enabled: schedule.settings.enabled, effective: schedule.effective,
+      nextRun: schedule.nextRun, complete: schedule.scheduleComplete, available: schedule.canEdit && schedule.claimAvailable } } : {}) }, { headers });
   } catch {
     return Response.json({ message: 'Automatic check status could not load. Refresh to try again.' }, { status: 503, headers });
   }

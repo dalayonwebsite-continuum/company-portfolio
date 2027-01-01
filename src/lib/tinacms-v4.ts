@@ -71,13 +71,24 @@ export function evaluateTinaV4ReleaseStatus(
   return { state, releases, packages, checkedAt };
 }
 
-// Shared bounded JSON reader for the dashboard and credential-free release monitor.
-export async function readSystemUpdateJson(url: string, fetcher: typeof fetch = fetch): Promise<V4RegistryResult> {
-  const maximumBytes = 2_000_000;
+const npmRegistry = 'https://registry.npmjs.org/';
+const packumentReads = new Set<Promise<V4RegistryResult>>();
+
+function npmPackumentName(url: string): string | undefined {
+  if (!url.startsWith(npmRegistry)) return undefined;
+  try {
+    const name = decodeURIComponent(url.slice(npmRegistry.length));
+    if (name.length <= 214 && /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name) &&
+        url === npmRegistry + encodeURIComponent(name)) return name;
+  } catch { /* Malformed encodings do not qualify for the larger bound. */ }
+  return undefined;
+}
+
+async function readBoundedJson(url: string, fetcher: typeof fetch, maximumBytes: number, signal: AbortSignal): Promise<V4RegistryResult> {
   try {
     const response = await fetcher(url, {
       headers: { Accept: 'application/json', 'User-Agent': 'DALAYON-System-Updates' },
-      redirect: 'error', signal: AbortSignal.timeout(5_000),
+      redirect: 'error', signal,
     });
     if (response.status === 404) return { state: 'missing' };
     if (!response.ok || !response.body) return { state: 'unavailable' };
@@ -107,6 +118,34 @@ export async function readSystemUpdateJson(url: string, fetcher: typeof fetch = 
   } catch {
     return { state: 'unavailable' };
   }
+}
+
+// Official package metadata can exceed the ordinary JSON bound. Give only
+// canonical npm packuments a larger streaming limit, constrain concurrent
+// reads and retain just the identity, release tags and publication times.
+export async function readSystemUpdateJson(url: string, fetcher: typeof fetch = fetch): Promise<V4RegistryResult> {
+  const name = npmPackumentName(url);
+  if (!name) return readBoundedJson(url, fetcher, 2_000_000, AbortSignal.timeout(5_000));
+
+  const signal = AbortSignal.timeout(12_000);
+  while (packumentReads.size >= 4 && !signal.aborted) await Promise.race(packumentReads);
+  if (signal.aborted) return { state: 'unavailable' };
+
+  const pending = readBoundedJson(url, fetcher, 32 * 1024 * 1024, signal).then((result): V4RegistryResult => {
+    if (result.state !== 'ok') return result;
+    const metadata = result.data as Record<string, unknown> | null;
+    const tags = metadata?.['dist-tags'] as Record<string, unknown> | null | undefined;
+    if (metadata?.name !== name || !metadata.time || typeof metadata.time !== 'object' || Array.isArray(metadata.time) ||
+        typeof tags?.latest !== 'string') {
+      return { state: 'unavailable' };
+    }
+    const publication = (metadata.time as Record<string, unknown>)[tags.latest];
+    if (typeof publication !== 'string' || publication.length > 80 || !Number.isFinite(Date.parse(publication))) return { state: 'unavailable' };
+    return { state: 'ok', data: { name, time: { [tags.latest]: publication }, 'dist-tags': { latest: tags.latest } } };
+  });
+  packumentReads.add(pending);
+  try { return await pending; }
+  finally { packumentReads.delete(pending); }
 }
 
 export async function checkTinaV4Release(installed: Record<string, string[]> = {}, fetcher: typeof fetch = fetch) {

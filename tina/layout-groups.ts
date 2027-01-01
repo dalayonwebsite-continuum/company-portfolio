@@ -2,6 +2,7 @@ import type { Collection, Template, TinaField } from 'tinacms';
 import { copyText } from '../src/lib/rich-copy';
 import { isInquiryEmail } from '../src/lib/site-links';
 import { getSocialProfileLabel, getSocialProfileUrl, isSocialProfilePlaceholder } from '../src/lib/social-profiles';
+import { siteStyleOptions } from '../src/lib/site-theme';
 import { LinkDestination, validateLinkDestination } from './link-destination';
 import { hiddenField, layoutField, withSectionMargins } from './page-sections';
 import { copyDefault, richCopyField } from './rich-copy';
@@ -51,6 +52,14 @@ function linkList(name: string, label: string, description: string, socialProfil
 const groupActions = { create: false, delete: false, createFolder: false, createNestedFolder: false };
 const layout = () => layoutField((name) => ['textSize', 'topSpacing', 'bottomSpacing'].includes(name));
 const headerLayout = layout();
+headerLayout.fields.unshift({
+  type: 'string', name: 'fontFamily', label: 'Font family',
+  options: [
+    { value: 'default', label: 'Use global body font' },
+    ...Object.entries(siteStyleOptions.bodyFont).map(([value, font]) => ({ value, label: font.label })),
+  ],
+  ui: { format: (value) => value || 'default' },
+});
 
 const positions = { left: 'Left', center: 'Center', right: 'Right' };
 const announcementIntervals = Object.fromEntries(Array.from({ length: 9 }, (_, index) => {
@@ -129,6 +138,8 @@ export const headerCollection = {
               description: 'Custom colors override palette choices. Clear a custom color to use the palette again.',
               fields: [
                 ...rowColors('Top row'),
+                colorField('bookingBackground', 'Discovery call button background'),
+                colorField('dividerColor', 'Divider color'),
                 { type: 'object', name: 'secondRow', label: 'Bottom row', fields: rowColors('Bottom row') },
               ] },
             linkList('links', 'Header links', 'Drag to reorder. Published pages opted into navigation are added after these links.'),

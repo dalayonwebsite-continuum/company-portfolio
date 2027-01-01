@@ -1,0 +1,103 @@
+name: Technology stack automatic review
+run-name: ${{ inputs.automation_run && format('Automation run {0}', inputs.automation_run) || 'Technology stack automatic review' }}
+
+on:
+  schedule:
+    - cron: '5 1 * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'netlify.toml'
+      - 'infra/gmail-push/Dockerfile'
+      - '.github/workflows/**'
+      - '.github/dependabot.yml'
+      - 'scripts/update-all.mjs'
+      - 'scripts/dependency-maintenance.mjs'
+      - 'scripts/technology-platform-review.mjs'
+      - 'scripts/monitor-technology-stack.mjs'
+      - 'scripts/registry-release-evidence.mjs'
+      - 'scripts/monitor-provider-compatibility.mjs'
+      - 'src/lib/technology-stack.ts'
+      - 'src/lib/provider-compatibility.mjs'
+  workflow_run:
+    workflows: ['System Updates QA', 'Review Node.js Runtime', 'Review GitHub Actions Updates']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      automation_run:
+        description: Internal claimed custom schedule occurrence
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: automatic-technology-review
+  cancel-in-progress: false
+
+jobs:
+  review:
+    name: Review and prepare stack updates
+    # A completed candidate job is a trigger to re-read current main and the
+    # official repository API. Never execute the candidate's code or artifacts
+    # in this privileged coordinator.
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
+      ((github.event.workflow_run.event == 'pull_request' &&
+      (startsWith(github.event.workflow_run.head_branch, 'dependabot/') || startsWith(github.event.workflow_run.head_branch, 'cms-migration/'))) ||
+      (github.event.workflow_run.event == 'workflow_dispatch' &&
+      (github.event.workflow_run.head_branch == 'cms-update-all' ||
+      (github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.name != 'System Updates QA'))))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      issues: write
+    steps:
+      - name: Check out immutable trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up trusted Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check automation schedule
+        id: automation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMATION_MODE: gate
+          AUTOMATION_ID: technology-review
+          AUTOMATION_RUN: ${{ inputs.automation_run }}
+        run: node scripts/github-automation-control.mjs
+      - name: Inspect official stable technology versions
+        if: steps.automation.outputs.run == 'true'
+        id: inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/monitor-technology-stack.mjs
+      - name: Inspect external provider compatibility and public status
+        if: steps.automation.outputs.run == 'true'
+        id: provider_health
+        continue-on-error: true
+        run: node scripts/monitor-provider-compatibility.mjs
+      - name: Review compatible requests and notify owner only after exact QA
+        if: steps.automation.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STACK_NODE_TARGET: ${{ steps.inventory.outputs.node_target }}
+          STACK_NODE_UPDATE_AVAILABLE: ${{ steps.inventory.outputs.node_update_available }}
+          STACK_TINA_V4_PACKAGE: ${{ steps.inventory.outputs.tina_v4_package }}
+          STACK_TINA_V4_VERSION: ${{ steps.inventory.outputs.tina_v4_version }}
+          AUTOMATION_RUN: ${{ inputs.automation_run }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --input-type=module -e "import * as policy from './scripts/stage-system-update.mjs'; import { runAutomaticTechnologyReview } from './scripts/update-all.mjs'; await runAutomaticTechnologyReview(policy);"

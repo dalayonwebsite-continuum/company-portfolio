@@ -7,13 +7,21 @@ import Breadcrumbs from './Breadcrumbs.astro';
 import ContactFormSection from './ContactFormSection.astro';
 import ContentList from './ContentList.astro';
 import EmailSignupSection from './EmailSignupSection.astro';
+import EditorialGoalsSection from './EditorialGoalsSection.astro';
+import EditorialProcessSection from './EditorialProcessSection.astro';
+import EditorialServicesSection from './EditorialServicesSection.astro';
+import EditorialTeamSection from './EditorialTeamSection.astro';
+import EditorialTechnicalSection from './EditorialTechnicalSection.astro';
+import EditorialWorkSection from './EditorialWorkSection.astro';
 import GallerySection from './GallerySection.astro';
 import HeroSection from './HeroSection.astro';
 import ImageWithTextSection from './ImageWithTextSection.astro';
+import ImpactSection from './ImpactSection.astro';
 import MarqueeStrip from './MarqueeStrip.astro';
 import MulticolumnSection from './MulticolumnSection.astro';
 import MultirowSection from './MultirowSection.astro';
 import PillButtonsSection from './PillButtonsSection.astro';
+import PrinciplesSection from './PrinciplesSection.astro';
 import RichCopy from './RichCopy.astro';
 import RichTextSection from './RichTextSection.astro';
 import ServiceFinder from './ServiceFinder.astro';
@@ -50,13 +58,16 @@ const reviewView = preview || savedPreview;
 const sections = (data.sections ?? []).flatMap((section, sectionIndex) => {
   if (!section || section.hidden) return [];
   const type = getSectionType(section);
-  const review = reviewView && type === 'multicolumn' && section.reviewContent?.enabled ? section.reviewContent : undefined;
+  const review = type === 'multicolumn' && section.reviewContent?.enabled &&
+    (reviewView || (import.meta.env.DEV && section.layout?.columnAppearance === 'editorialWork')) ? section.reviewContent : undefined;
   if (!preview && !review && type !== 'story' && getIncompleteSectionMessage(section, data)) return [];
   return [{ section, sectionIndex, type, review }];
 });
 const firstContentIndex = sections.findIndex(({ type }) => type !== 'jumplinks');
 const lastContentIndex = sections.findLastIndex(({ type }) => type !== 'jumplinks');
-const showPageBreadcrumb = settings.breadcrumbs?.show !== false && getBreadcrumbPosition(settings) === 'aboveBanner';
+const firstSection = sections[firstContentIndex];
+const editorialHero = firstSection?.type === 'hero' && firstSection.section.layout?.imagePosition === 'editorial';
+const showPageBreadcrumb = !editorialHero && settings.breadcrumbs?.show !== false && getBreadcrumbPosition(settings) === 'aboveBanner';
 const breadcrumbAboveHero = showPageBreadcrumb && sections[firstContentIndex]?.type === 'hero';
 const firstContactIndex = sections.findIndex(({ type }) => type === 'contact');
 const firstNewsletterIndex = sections.findIndex(({ type }) => type === 'newsletter');
@@ -113,11 +124,31 @@ const postLinks = posts.map((post) => ({ ...post.data, href: blogPostPath(post),
   const first = index === firstContentIndex;
   if (type === 'hero') return (
     <HeroSection section={section} heading={Heading} hideHeading={hideHeading} pageTitle={data.title} first={first}
-      breadcrumbLabel={first && breadcrumbAboveHero ? breadcrumbLabel : undefined} />
+      breadcrumbLabel={first && breadcrumbAboveHero ? breadcrumbLabel : undefined} preview={reviewView} />
   );
   if (type === 'slideshow') return <SlideshowSection section={section} sectionIndex={sectionIndex} first={first} />;
   if (type === 'text') return <RichTextSection section={section} anchorId={anchorId} />;
   if (type === 'image') return <ImageWithTextSection section={section} anchorId={anchorId} first={first} />;
+  if (type === 'principles') return <PrinciplesSection section={section} anchorId={anchorId} first={first} />;
+  if (type === 'impact') return <ImpactSection section={section} anchorId={anchorId} preview={reviewView} />;
+  if (type === 'multicolumn' && section.layout?.columnAppearance === 'editorialService') {
+    return <EditorialServicesSection section={section} review={review} anchorId={anchorId} first={first} />;
+  }
+  if (type === 'multicolumn' && section.layout?.columnAppearance === 'editorialWork') {
+    return <EditorialWorkSection section={section} review={review} anchorId={anchorId} />;
+  }
+  if (type === 'multicolumn' && section.layout?.columnAppearance === 'editorialGoals') {
+    return <EditorialGoalsSection section={section} review={review} anchorId={anchorId} />;
+  }
+  if (type === 'multicolumn' && section.layout?.columnAppearance === 'editorialTechnical') {
+    return <EditorialTechnicalSection section={section} anchorId={anchorId} />;
+  }
+  if (type === 'multicolumn' && section.layout?.columnAppearance === 'editorialProcess') {
+    return <EditorialProcessSection section={section} anchorId={anchorId} />;
+  }
+  if (type === 'multicolumn' && section.layout?.columnAppearance === 'editorialTeam') {
+    return <EditorialTeamSection section={section} anchorId={anchorId} />;
+  }
   if (type === 'contact') {
     return <ContactFormSection section={section} sectionIndex={sectionIndex} primary={index === firstContactIndex}
       inquiryEmail={navigation?.inquiryEmail} preview={preview} />;

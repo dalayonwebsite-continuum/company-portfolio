@@ -1,0 +1,60 @@
+name: Retest System Update
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Exact target to retest
+        required: true
+        type: choice
+        options: [main, stage, batch, request]
+      expected_head_sha:
+        description: Current exact candidate commit
+        required: true
+        type: string
+      expected_main_sha:
+        description: Current verified main commit
+        required: true
+        type: string
+      pull_request_number:
+        description: Required for an individual update request only
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: retest-system-update
+  cancel-in-progress: false
+
+jobs:
+  retest:
+    name: Verify target and wait for exact read-only QA
+    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+    steps:
+      - name: Check out immutable trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up trusted Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Retest verified candidate using fixed QA workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RETEST_TARGET: ${{ inputs.target }}
+          EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
+          EXPECTED_MAIN_SHA: ${{ inputs.expected_main_sha }}
+          RETEST_PR: ${{ inputs.pull_request_number }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --input-type=module -e "import { runRetest } from './scripts/retest-system-update.mjs'; await runRetest();"

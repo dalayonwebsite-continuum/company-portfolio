@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { getStore } from '@netlify/blobs';
+import { providerApiVersions } from '../../src/lib/provider-compatibility.mjs';
 
 const api = 'https://a.klaviyo.com/api/';
 const uncertainRequestCooldown = 30 * 60 * 1000;
@@ -26,7 +27,7 @@ export function newsletterSettings() {
     headers: {
       Authorization: 'Klaviyo-API-Key ' + apiKey,
       Accept: 'application/vnd.api+json',
-      revision: '2026-10-15',
+      revision: providerApiVersions.klaviyo,
     },
     requests: getStore({ name: 'newsletter-signup-requests', consistency: 'strong' }),
     previousConfirmations: new Set(process.env.NEWSLETTER_PREVIOUS_CONFIRMATIONS?.split(/\s+/)),

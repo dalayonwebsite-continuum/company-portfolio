@@ -1,0 +1,273 @@
+---
+import { tinaField } from '@tinacms/astro/tina-field';
+import RichCopy from './RichCopy.astro';
+import SectionPhoto from './SectionPhoto.astro';
+import type { PageSection } from '../lib/page-sections';
+import { copyText } from '../lib/rich-copy';
+import { getEyebrowStyles, getSectionStyles } from '../lib/section-layout';
+import { sectionImagePath } from '../lib/section-media';
+import { isHexColor, resolvePaletteColor, sitePalette } from '../lib/site-theme';
+
+interface Props {
+  section: PageSection;
+  anchorId?: string;
+}
+
+const { section, anchorId } = Astro.props;
+const { layout, colors, cardAppearance } = section;
+const editorPreview = Boolean(tinaField(section));
+const desktopColumns = columnCount(layout?.desktopColumns, 6);
+const laptopColumns = columnCount(layout?.laptopColumns, 3);
+const tabletColumns = columnCount(layout?.tabletColumns, 2);
+const mobileColumns = columnCount(layout?.mobileColumns, 1, 2);
+const desktopAlignment = alignment(layout?.columnAlignment) ?? 'center';
+const mobileAlignment = alignment(layout?.mobileColumnAlignment) ?? desktopAlignment;
+const cards = (section.columns ?? []).flatMap((card, index) => {
+  if (!card || card.hidden) return [];
+  const photo = sectionImagePath(card.image) || sectionImagePath(card.mobileImage);
+  const icon = sectionImagePath(card.iconImage);
+  const hasContent = Boolean(photo || icon || copyText(card.heading) || copyText(card.body));
+  return hasContent || editorPreview ? [{ card, index, photo, icon }] : [];
+});
+const entries = editorPreview && cards.length === 0 ? Array.from({ length: desktopColumns }, () => null) : cards;
+const styles = {
+  ...getSectionStyles(layout),
+  '--technical-background': resolvePaletteColor(colors?.customBackground ||
+    (!colors?.background || colors.background === 'default' ? '#12332a' : undefined), colors?.background, 'background'),
+  '--technical-text': resolvePaletteColor(colors?.customText ||
+    (!colors?.text || colors.text === 'default' ? '#fff' : undefined), colors?.text, 'text'),
+  '--technical-tile-background': cardColor(cardAppearance?.customBackground, cardAppearance?.background) ?? '#f3f2e9',
+  '--technical-tile-text': isHexColor(cardAppearance?.customText) ? cardAppearance.customText : '#12332a',
+  '--technical-tile-border': cardColor(cardAppearance?.customBorder, cardAppearance?.border),
+  '--technical-tile-padding': pixels(cardAppearance?.padding),
+  '--technical-tile-radius': pixels(cardAppearance?.cornerRadius),
+  '--technical-column-gap': pixels(layout?.columnGap),
+  '--technical-row-gap': pixels(layout?.columnRowGap),
+  '--technical-columns-desktop': desktopColumns,
+  '--technical-columns-laptop': laptopColumns,
+  '--technical-columns-tablet': tabletColumns,
+  '--technical-columns-mobile': mobileColumns,
+  '--technical-alignment-desktop': desktopAlignment,
+  '--technical-alignment-mobile': mobileAlignment,
+};
+
+function columnCount(value: string | null | undefined, fallback: number, maximum = 6) {
+  const count = Number(value);
+  return Number.isInteger(count) && count >= 1 && count <= maximum ? count : fallback;
+}
+
+function pixels(value?: number | null) {
+  return typeof value === 'number' && value >= 0 && value <= 100 ? value + 'px' : undefined;
+}
+
+function alignment(value?: string | null) {
+  if (value === 'left') return 'start';
+  if (value === 'right') return 'end';
+  return value === 'center' ? 'center' : undefined;
+}
+
+function cardColor(custom?: string | null, color?: string | null) {
+  if (isHexColor(custom) || color === 'transparent' || (color && Object.hasOwn(sitePalette, color))) {
+    return resolvePaletteColor(custom, color, 'transparent', true);
+  }
+}
+
+function textFirst(position: number, columns: number) {
+  return (position % columns) % 2 === 1 ? '' : undefined;
+}
+---
+
+<section id={anchorId} tabindex={anchorId ? -1 : undefined} class="section page-section editorial-technical-section" style={styles}
+  data-tina-field={tinaField(section) || undefined}>
+  {(copyText(section.heading) || copyText(section.body) || copyText(section.eyebrow) || copyText(section.supportingText)) && (
+    <header class="editorial-technical-section__header">
+      {copyText(section.eyebrow) && <p class="section-eyebrow" style={getEyebrowStyles(section.eyebrowStyle)} data-tina-field={tinaField(section, 'eyebrow') || undefined}><RichCopy value={section.eyebrow} inline /></p>}
+      {copyText(section.heading) && <h2 class:list={{ 'visually-hidden': layout?.showColumnHeading === false }} data-tina-field={tinaField(section, 'heading') || undefined}><RichCopy value={section.heading} inline /></h2>}
+      {copyText(section.body) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'body') || undefined}><RichCopy value={section.body} /></div>}
+      {copyText(section.supportingText) && <div class="section-copy rich-copy" data-tina-field={tinaField(section, 'supportingText') || undefined}><RichCopy value={section.supportingText} /></div>}
+    </header>
+  )}
+  {entries.length > 0 && (
+    <ul class="editorial-technical-section__grid" role="list" data-column-position={layout?.columnVerticalAlignment}>
+      {entries.map((entry, position) => {
+        const card = entry?.card;
+        const cardLayout = card?.layout;
+        const desktop = alignment(cardLayout?.alignment) ?? desktopAlignment;
+        const mobile = alignment(cardLayout?.mobileAlignment) ?? alignment(cardLayout?.alignment) ?? mobileAlignment;
+        const cardStyles = {
+          ...getSectionStyles(cardLayout),
+          '--technical-card-alignment-desktop': desktop,
+          '--technical-card-alignment-mobile': mobile,
+          '--technical-card-gap': pixels(cardLayout?.columnContentGap),
+        };
+        return (
+          <li class="editorial-technical-card" style={cardStyles} data-ratio={cardLayout?.imageRatio}
+            data-desktop-text-first={textFirst(position, desktopColumns)} data-laptop-text-first={textFirst(position, laptopColumns)}
+            data-tablet-text-first={textFirst(position, tabletColumns)} data-mobile-text-first={textFirst(position, mobileColumns)}
+            data-tina-field={entry ? tinaField(section, 'columns', entry.index) || undefined : undefined}>
+            <div class="editorial-technical-card__media" data-tina-field={!entry?.photo && card ? tinaField(card, 'image') || undefined : undefined}>
+              {entry?.photo && card ? <SectionPhoto photo={card} loading="lazy" /> : <div class="editorial-technical-card__media-placeholder" aria-hidden="true"></div>}
+            </div>
+            <div class="editorial-technical-card__text">
+              {entry?.icon && card ? <img class="editorial-technical-card__icon" src={entry.icon}
+                alt={card.iconDecorative !== false ? '' : card.iconAlt ?? ''} loading="lazy" decoding="async" width="45" height="45"
+                data-tina-field={tinaField(card, 'iconImage') || undefined} /> : (card?.showIconPlaceholder || !card) &&
+                <div class="editorial-technical-card__icon editorial-technical-card__icon-placeholder" data-tina-field={card ? tinaField(card, 'iconImage') || undefined : undefined} aria-hidden="true"></div>}
+              {card && copyText(card.heading) ? <h3 data-tina-field={tinaField(card, 'heading') || undefined}><RichCopy value={card.heading} inline /></h3> : !card && <h3>Capability heading</h3>}
+              {card && copyText(card.body) ? <div class="rich-copy editorial-technical-card__copy" data-tina-field={tinaField(card, 'body') || undefined}><RichCopy value={card.body} /></div> : !card && <p>Add a description</p>}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  )}
+</section>
+
+<style>
+  .section.editorial-technical-section {
+    width: 100%;
+    padding: 0;
+    background: var(--technical-background);
+    color: var(--technical-text);
+  }
+  .editorial-technical-section__header {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: var(--section-gap, 0.625rem);
+    padding-block: var(--section-padding-top, clamp(1.75rem, 1.953125vw, 2.34375rem))
+      var(--section-padding-bottom, clamp(1.75rem, 1.953125vw, 2.34375rem));
+    padding-inline: 1.5rem;
+    overflow-wrap: anywhere;
+  }
+  .editorial-technical-section__header > * { margin: 0; }
+  .editorial-technical-section__header h2 {
+    font-size: var(--section-heading-size, clamp(2rem, 2.447917vw, 2.9375rem));
+    font-weight: 700;
+    line-height: 1.212766;
+    letter-spacing: -0.03em;
+    color: inherit;
+  }
+  .editorial-technical-section__header .section-copy {
+    max-inline-size: min(100%, 42rem, var(--section-width, 42rem));
+    font-size: var(--section-text-size, 0.9375rem);
+    line-height: 1.533333;
+  }
+  .editorial-technical-section__grid {
+    display: grid;
+    grid-template-columns: repeat(var(--technical-columns-mobile), minmax(0, 1fr));
+    gap: var(--technical-row-gap, 0) var(--technical-column-gap, 0);
+    align-items: stretch;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .editorial-technical-section__grid[data-column-position="top"] { align-items: start; }
+  .editorial-technical-section__grid[data-column-position="center"] { align-items: center; }
+  .editorial-technical-section__grid[data-column-position="bottom"] { align-items: end; }
+  .editorial-technical-card {
+    display: grid;
+    grid-template-rows: repeat(2, minmax(min-content, 1fr));
+    min-inline-size: 0;
+    --technical-tile-height: 82.1875%;
+    --section-heading-size: var(--section-heading-size-desktop);
+    --section-text-size: var(--section-text-size-desktop);
+  }
+  .editorial-technical-card[data-ratio="square"] { --technical-tile-height: 100%; }
+  .editorial-technical-card[data-ratio="landscape"] { --technical-tile-height: 75%; }
+  .editorial-technical-card[data-ratio="portrait"] { --technical-tile-height: 133.333333%; }
+  .editorial-technical-card__media {
+    position: relative;
+    min-inline-size: 0;
+    overflow: hidden;
+    border-radius: var(--technical-tile-radius, 0);
+  }
+  .editorial-technical-card__media::before {
+    display: block;
+    content: '';
+    padding-block-start: var(--technical-tile-height);
+  }
+  .editorial-technical-card__media :global(.section-photo),
+  .editorial-technical-card__media :global(.section-photo picture),
+  .editorial-technical-card__media :global(.section-photo img),
+  .editorial-technical-card__media-placeholder {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    object-fit: cover;
+    border-radius: inherit;
+  }
+  .editorial-technical-card__media-placeholder { background: #d8dfda; }
+  .editorial-technical-card__text {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: var(--technical-card-alignment-mobile, var(--technical-alignment-mobile));
+    text-align: var(--technical-card-alignment-mobile, var(--technical-alignment-mobile));
+    gap: var(--technical-card-gap, 0);
+    min-inline-size: 0;
+    padding: var(--technical-tile-padding, 1.5rem);
+    border-radius: var(--technical-tile-radius, 0);
+    background: var(--technical-tile-background);
+    color: var(--technical-tile-text);
+    box-shadow: inset 0 0 0 1px var(--technical-tile-border, transparent);
+    overflow-wrap: anywhere;
+  }
+  .editorial-technical-card__text > * { margin: 0; max-inline-size: 100%; }
+  .editorial-technical-card__text > .editorial-technical-card__icon {
+    --technical-icon-offset: min(1rem, var(--technical-tile-padding, 1.5rem));
+    width: 2.8125rem;
+    height: 2.8125rem;
+    object-fit: contain;
+    flex-shrink: 0;
+    margin-block-start: calc(-1 * var(--technical-icon-offset));
+    margin-block-end: var(--technical-icon-offset);
+  }
+  .editorial-technical-card__icon-placeholder { background: color-mix(in srgb, currentColor 12%, transparent); }
+  .editorial-technical-card__text h3 {
+    font-size: var(--section-heading-size, 0.9375rem);
+    line-height: 1.25;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: inherit;
+  }
+  .editorial-technical-card__icon + h3 { margin-block-start: 0.875rem; }
+  .editorial-technical-card__text h3 + .editorial-technical-card__copy { margin-block-start: 0.5rem; }
+  .editorial-technical-card__copy { font-size: var(--section-text-size, 0.9375rem); line-height: 1.533333; }
+  .editorial-technical-card__copy > :global(:first-child) { margin-block-start: 0; }
+  .editorial-technical-card__copy > :global(:last-child) { margin-block-end: 0; }
+
+  @media (max-width: 39.999rem) {
+    .editorial-technical-section__header {
+      padding-block: var(--section-padding-top-mobile, var(--section-padding-top, 2rem))
+        var(--section-padding-bottom-mobile, var(--section-padding-bottom, 2rem));
+      padding-inline: 1rem;
+    }
+    .editorial-technical-card[data-mobile-text-first] .editorial-technical-card__text { grid-row: 1; }
+    .editorial-technical-card {
+      --section-heading-size: var(--section-heading-size-mobile, var(--section-heading-size-desktop));
+      --section-text-size: var(--section-text-size-mobile, var(--section-text-size-desktop));
+    }
+  }
+  @media (min-width: 40rem) {
+    .editorial-technical-card__text {
+      align-items: var(--technical-card-alignment-desktop, var(--technical-alignment-desktop));
+      text-align: var(--technical-card-alignment-desktop, var(--technical-alignment-desktop));
+    }
+  }
+  @media (min-width: 40rem) and (max-width: 63.999rem) {
+    .editorial-technical-section__grid { grid-template-columns: repeat(var(--technical-columns-tablet), minmax(0, 1fr)); }
+    .editorial-technical-card[data-tablet-text-first] .editorial-technical-card__text { grid-row: 1; }
+  }
+  @media (min-width: 64rem) and (max-width: 95.999rem) {
+    .editorial-technical-section__grid { grid-template-columns: repeat(var(--technical-columns-laptop), minmax(0, 1fr)); }
+    .editorial-technical-card[data-laptop-text-first] .editorial-technical-card__text { grid-row: 1; }
+  }
+  @media (min-width: 96rem) {
+    .editorial-technical-section__grid { grid-template-columns: repeat(var(--technical-columns-desktop), minmax(0, 1fr)); }
+    .editorial-technical-card[data-desktop-text-first] .editorial-technical-card__text { grid-row: 1; }
+  }
+</style>

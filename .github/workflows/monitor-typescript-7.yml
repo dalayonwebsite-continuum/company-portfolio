@@ -1,0 +1,49 @@
+name: TypeScript 7 compatibility monitor
+run-name: ${{ inputs.automation_run && format('Automation run {0}', inputs.automation_run) || 'TypeScript 7 compatibility monitor' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      automation_run:
+        description: Internal claimed custom schedule occurrence
+        type: string
+        required: false
+  schedule:
+    - cron: '45 0 * * *'
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: monitor-typescript-7
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    if: github.ref == 'refs/heads/main' && github.repository == 'dalayonwebsite-continuum/company-portfolio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Check automation schedule
+        id: automation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMATION_MODE: gate
+          AUTOMATION_ID: typescript-monitor
+          AUTOMATION_RUN: ${{ inputs.automation_run }}
+        run: node scripts/github-automation-control.mjs
+      - name: Inspect official toolchain releases and tracked issues
+        if: steps.automation.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/monitor-typescript-7.mjs

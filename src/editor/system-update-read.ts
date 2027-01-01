@@ -1,5 +1,6 @@
 import { systemUpdateRepository } from '../lib/system-updates';
 import { systemUpdateActionsToken } from './system-update-actions';
+import { officialActionReleaseEndpoint } from '../lib/technology-stack';
 
 const repositoryPrefix = `/repos/${systemUpdateRepository}/`;
 
@@ -9,10 +10,10 @@ function repositoryRead(input: RequestInfo | URL, init?: RequestInit) {
   if (!(typeof input === 'string' || input instanceof URL)) return false;
   try {
     const url = new URL(input);
-    // Never attach a credential to another repository, package registry, redirect,
-    // user-information URL or non-HTTPS destination.
+    // Only this repository and the fixed, official first-party Actions stable
+    // release endpoints may receive credentials. All other reads stay public.
     return url.origin === 'https://api.github.com' && !url.username && !url.password && !url.hash &&
-      url.pathname.startsWith(repositoryPrefix) && !/%(?:2f|5c|2e)/i.test(url.pathname);
+      (url.pathname.startsWith(repositoryPrefix) && !/%(?:2f|5c|2e)/i.test(url.pathname) || officialActionReleaseEndpoint(url));
   } catch { return false; }
 }
 
