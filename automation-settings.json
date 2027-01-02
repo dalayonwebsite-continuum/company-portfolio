@@ -14,6 +14,14 @@
       "frequency": "daily",
       "updatedAt": "2027-01-02T16:28:00.778Z",
       "revision": "e6a931d2-118b-4367-af25-fa8ce8693180"
+    },
+    "cloud-updates": {
+      "enabled": false,
+      "startAt": null,
+      "frequency": "custom",
+      "intervalMinutes": 30,
+      "updatedAt": "2027-01-02T16:29:51.780Z",
+      "revision": "7645e202-ccdb-4659-b166-8b1f07431446"
     }
   },
   "requests": [
@@ -36,6 +44,13 @@
       "automation": "typescript-monitor",
       "operation": "save",
       "at": "2027-01-02T16:28:00.778Z",
+      "status": "saved"
+    },
+    {
+      "id": "7645e202-ccdb-4659-b166-8b1f07431446",
+      "automation": "cloud-updates",
+      "operation": "save",
+      "at": "2027-01-02T16:29:51.780Z",
       "status": "saved"
     }
   ]
