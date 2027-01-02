@@ -5,6 +5,7 @@
   },
   "sections": [
     {
+      "eyebrow": "",
       "heading": "Built to perform. *Designed to evolve.*\n",
       "body": "We build, optimize and manage Shopify stores for businesses ready to move forward.\n",
       "supportingText": "**4.7 ★★★★★** from 500+ trusted client reviews\n",
@@ -25,24 +26,24 @@
         "showPlaceholder": true
       },
       "partnerStrip": {
+        "caption": "Powering stores with best-in-class tools:\n",
         "image": "/uploads/dalayon-hero-technology-logos.png",
-        "alt": "Shopify, Klaviyo, Google Analytics, Microsoft Clarity, Intelligems and GitHub",
-        "caption": "Powering stores with best-in-class tools:\n"
+        "alt": "Shopify, Klaviyo, Google Analytics, Microsoft Clarity, Intelligems and GitHub"
       },
       "layout": {
+        "italicHeadingFont": "heading",
         "frame": "default",
         "imagePosition": "editorial",
         "alignment": "center",
         "sectionWidth": "wide",
-        "italicHeadingFont": "heading",
         "marginTop": 0,
         "mobileMarginTop": 0
       },
       "colors": {
         "customBackground": "#f8faf7",
-        "customGradientColor": "#dceee2",
         "customText": "#12332a",
         "emphasis": "#18a769",
+        "customGradientColor": "#dceee2",
         "primaryButton": "#aee37b"
       },
       "_template": "hero"
@@ -50,13 +51,15 @@
     {
       "image": "/uploads/dalayon-our-story.webp",
       "alt": "Three people talking and working together around a table with laptops and a camera",
+      "caption": "",
+      "imageRatio": "adapt",
+      "heading": "Good work doesn't\\\nend at *launch.*\n",
       "eyebrow": "THE STORY BEHIND DALAYON\n",
-      "heading": "Good work doesn't  \nend at *launch.*\n",
       "body": "We believe a Shopify store should evolve alongside the business behind it.\n\nDalayon brings together development, design and evidence-led optimization to help merchants build better storefronts, simplify operations and continue improving beyond launch.\n",
+      "supportingText": "",
       "buttonLabel": "Discover Our Story",
       "primaryHref": "/about/",
       "buttonStyle": "primary",
-      "imageRatio": "adapt",
       "layout": {
         "presentation": "editorial",
         "imagePosition": "right",
@@ -81,8 +84,9 @@
     {
       "image": "/uploads/dalayon-better-way.webp",
       "alt": "A person working at a desk with computer monitors displaying code",
+      "caption": "",
       "eyebrow": "A BETTER WAY TO WORK\n",
-      "heading": "More than a build.  \n*A better way forward.*\n",
+      "heading": "More than a build.\\\n*A better way forward.*\n",
       "body": "We connect strategy, design, development and ongoing optimization to create better Shopify experiences for customers and merchants.\n",
       "principles": [
         {
@@ -125,8 +129,8 @@
         "mobileBottomSpacingPixels": 40
       },
       "colors": {
-        "emphasis": "#19ae6a",
         "customGradientColor": "#f3f2e9",
+        "emphasis": "#19ae6a",
         "primaryButton": "#aee37b"
       },
       "_template": "principles"
@@ -136,66 +140,102 @@
         {
           "heading": "Shopify Builds & Rebuilds\n",
           "body": "Create a stronger foundation with mobile-first Shopify experiences built around your business.\n",
-          "highlights": [
-            { "text": "Custom themes and sections" },
-            { "text": "Storefront redesigns" },
-            { "text": "Landing page development" },
-            { "text": "Buying-path QA and handover" }
-          ],
           "buttonLabel": "Explore page",
           "primaryHref": "/shopify-builds/",
-          "buttonStyle": "link"
+          "buttonStyle": "link",
+          "eyebrow": "",
+          "highlights": [
+            {
+              "text": "Custom themes and sections"
+            },
+            {
+              "text": "Storefront redesigns"
+            },
+            {
+              "text": "Landing page development"
+            },
+            {
+              "text": "Buying-path QA and handover"
+            }
+          ]
         },
         {
           "heading": "Ongoing Shopify Management\n",
           "body": "Keep your store ready for campaigns, everyday changes and evolving business needs.\n",
-          "highlights": [
-            { "text": "Campaign launches" },
-            { "text": "Theme updates" },
-            { "text": "App coordination" },
-            { "text": "Maintenance and troubleshooting" }
-          ],
           "buttonLabel": "Explore page",
           "primaryHref": "/shopify-management/",
-          "buttonStyle": "link"
+          "buttonStyle": "link",
+          "eyebrow": "",
+          "highlights": [
+            {
+              "text": "Campaign launches"
+            },
+            {
+              "text": "Theme updates"
+            },
+            {
+              "text": "App coordination"
+            },
+            {
+              "text": "Maintenance and troubleshooting"
+            }
+          ]
         },
         {
           "heading": "Shopify CRO & Storefront Performance\n",
           "body": "Identify buying friction and make better-informed improvements to your storefront.\n",
-          "highlights": [
-            { "text": "Funnel research" },
-            { "text": "UX optimization" },
-            { "text": "Storefront speed improvements" },
-            { "text": "Measurement and A/B testing" }
-          ],
           "buttonLabel": "Explore page",
           "primaryHref": "/shopify-cro/",
-          "buttonStyle": "link"
+          "buttonStyle": "link",
+          "eyebrow": "",
+          "highlights": [
+            {
+              "text": "Funnel research"
+            },
+            {
+              "text": "UX optimization"
+            },
+            {
+              "text": "Storefront speed improvements"
+            },
+            {
+              "text": "Measurement and A/B testing"
+            }
+          ]
         },
         {
           "heading": "Custom Shopify Features & Integrations\n",
           "body": "Simplify complex requirements with functionality that works for your store.\n",
-          "highlights": [
-            { "text": "Bundles and product customization" },
-            { "text": "Product swatches and options" },
-            { "text": "Custom cart flows" },
-            { "text": "App integrations" }
-          ],
           "buttonLabel": "Explore page",
           "primaryHref": "/shopify-features/",
-          "buttonStyle": "link"
+          "buttonStyle": "link",
+          "eyebrow": "",
+          "highlights": [
+            {
+              "text": "Bundles and product customization"
+            },
+            {
+              "text": "Product swatches and options"
+            },
+            {
+              "text": "Custom cart flows"
+            },
+            {
+              "text": "App integrations"
+            }
+          ]
         }
       ],
+      "media": {
+        "image": "/uploads/dalayon-services-map.webp"
+      },
+      "buttonLabel": "Explore All Services",
+      "primaryHref": "/services/",
+      "buttonStyle": "primary",
       "heading": "Shopify services for every stage of growth.\n",
       "body": "From building a stronger storefront to managing ongoing improvements, we help you tackle the challenges that matter.\n",
       "eyebrow": "WHAT WE DO\n",
       "supportingText": "",
-      "buttonLabel": "Explore All Services",
-      "primaryHref": "/services/",
-      "buttonStyle": "primary",
-      "media": {
-        "image": "/uploads/dalayon-services-map.webp"
-      },
       "layout": {
         "desktopColumns": "4",
         "laptopColumns": "2",
@@ -244,49 +284,50 @@
           "eyebrow": ""
         }
       ],
+      "buttonLabel": "Explore All Services",
+      "primaryHref": "/services/",
+      "buttonStyle": "primary",
       "reviewContent": {
         "enabled": true,
         "heading": "Real work. *Meaningful progress.*\n",
         "body": "Explore how we approach storefront challenges, deliver improvements and help Shopify merchants move forward.\n",
         "columns": [
           {
-            "heading": "The Lad Collective\n",
             "image": "/uploads/dalayon-work-lad-collective.webp",
-            "eyebrow": "Ongoing Shopify Management & Optimization\n",
-            "body": "A long-term partnership focused on storefront enhancements, product experiences and continuous Shopify improvements.\n",
             "alt": "The Lad Collective logo over charcoal bedding",
+            "heading": "The Lad Collective\n",
+            "body": "A long-term partnership focused on storefront enhancements, product experiences and continuous Shopify improvements.\n",
             "buttonLabel": "View Case Study",
             "primaryHref": "/work/lad-collective/",
-            "buttonStyle": "link"
+            "buttonStyle": "link",
+            "eyebrow": "Ongoing Shopify Management & Optimization\n"
           },
           {
-            "heading": "SAME SAME Supply\n",
             "image": "/uploads/dalayon-work-same-same.webp",
-            "eyebrow": "Storefront Design & Optimization\n",
-            "body": "Purposeful storefront design, campaign creatives and ongoing UX improvements focused on strengthening the brand and customer buying experience.\n",
             "alt": "SAME SAME Supply brand image of a woman pouring a drink",
+            "heading": "SAME SAME Supply\n",
+            "body": "Purposeful storefront design, campaign creatives and ongoing UX improvements focused on strengthening the brand and customer buying experience.\n",
             "buttonLabel": "View Case Study",
             "primaryHref": "/work/same-same-supply/",
-            "buttonStyle": "link"
+            "buttonStyle": "link",
+            "eyebrow": "Storefront Design & Optimization\n"
           },
           {
-            "heading": "Hard Hat Watches\n",
             "image": "/uploads/dalayon-work-hard-hat.webp",
-            "eyebrow": "Shopify CRO & Storefront Performance\n",
-            "body": "Structured experimentation and evidence-led improvements focused on reducing buying friction and optimizing the customer journey.\n",
             "alt": "Hard Hat Watches logo and a worker wearing a watch",
+            "heading": "Hard Hat Watches\n",
+            "body": "Structured experimentation and evidence-led improvements focused on reducing buying friction and optimizing the customer journey.\n",
             "buttonLabel": "View Case Study",
             "primaryHref": "/work/hard-hat/",
-            "buttonStyle": "link"
+            "buttonStyle": "link",
+            "eyebrow": "Shopify CRO & Storefront Performance\n"
           }
         ]
       },
       "heading": "Real work. *Meaningful progress.*\n",
       "body": "Explore how we approach storefront challenges, deliver improvements and help Shopify merchants move forward.\n",
       "eyebrow": "SELECTED WORK\n",
-      "buttonLabel": "Explore All Services",
-      "primaryHref": "/services/",
-      "buttonStyle": "primary",
+      "supportingText": "",
       "layout": {
         "desktopColumns": "3",
         "laptopColumns": "3",
@@ -310,23 +351,33 @@
       "_template": "multicolumn"
     },
     {
-      "heading": "Your goals. *Your way forward.*\n",
-      "eyebrow": "BUILT AROUND YOUR BUSINESS\n",
-      "body": "The right partnership for your business, whether you need a focused project or continuous support.\n",
       "columns": [
         {
           "heading": "Project-Based\n",
           "body": "Focused solutions for specific business challenges, with a clear scope and defined deliverables.\n",
-          "showIconPlaceholder": true,
-          "highlights": [
-            { "text": "Storefront builds and rebuilds", "icon": "📌" },
-            { "text": "Landing page development", "icon": "📌" },
-            { "text": "Custom Shopify functionality", "icon": "📌" },
-            { "text": "Focused storefront optimization", "icon": "📌" }
-          ],
           "buttonLabel": "Discuss Your Project",
           "primaryHref": "/contact/",
           "buttonStyle": "primary",
+          "eyebrow": "",
+          "showIconPlaceholder": true,
+          "highlights": [
+            {
+              "text": "Storefront builds and rebuilds",
+              "icon": "📌"
+            },
+            {
+              "text": "Landing page development",
+              "icon": "📌"
+            },
+            {
+              "text": "Custom Shopify functionality",
+              "icon": "📌"
+            },
+            {
+              "text": "Focused storefront optimization",
+              "icon": "📌"
+            }
+          ],
           "appearance": {
             "customBackground": "#DEF1E4",
             "customText": "#12332A",
@@ -337,16 +388,29 @@
         {
           "heading": "Ongoing Partnership\n",
           "body": "Continuous development and optimization support that evolves alongside your business.\n",
-          "showIconPlaceholder": true,
-          "highlights": [
-            { "text": "Ongoing Shopify management", "icon": "🔥" },
-            { "text": "Campaign and promotional support", "icon": "🔥" },
-            { "text": "Continuous CRO improvements", "icon": "🔥" },
-            { "text": "Technical maintenance and enhancements", "icon": "🔥" }
-          ],
           "buttonLabel": "Explore Partnership",
           "primaryHref": "/shopify-management/",
           "buttonStyle": "primary",
+          "eyebrow": "",
+          "showIconPlaceholder": true,
+          "highlights": [
+            {
+              "text": "Ongoing Shopify management",
+              "icon": "🔥"
+            },
+            {
+              "text": "Campaign and promotional support",
+              "icon": "🔥"
+            },
+            {
+              "text": "Continuous CRO improvements",
+              "icon": "🔥"
+            },
+            {
+              "text": "Technical maintenance and enhancements",
+              "icon": "🔥"
+            }
+          ],
           "appearance": {
             "customBackground": "#12332A",
             "customText": "#FFFFFF",
@@ -358,6 +422,10 @@
       "buttonLabel": "Let's Find the Right Solution",
       "primaryHref": "/services/#section-project-vs-ongoing-engagement",
       "buttonStyle": "primary",
+      "heading": "Your goals. *Your way forward.*\n",
+      "body": "The right partnership for your business, whether you need a focused project or continuous support.\n",
+      "eyebrow": "BUILT AROUND YOUR BUSINESS\n",
+      "supportingText": "",
       "layout": {
         "desktopColumns": "2",
         "laptopColumns": "2",
@@ -375,81 +443,95 @@
       },
       "colors": {
         "customBackground": "#F3F2E9",
-        "customGradientColor": "#FFFFFF",
         "customText": "#12332A",
         "emphasis": "#19AE6A",
-        "primaryButton": "#AEE37B"
+        "primaryButton": "#AEE37B",
+        "customGradientColor": "#FFFFFF"
       },
       "_template": "multicolumn"
     },
     {
-      "heading": "The details behind a better store.\n",
-      "body": "Supporting your storefront with the technical expertise it needs to operate, adapt and evolve.\n",
       "columns": [
         {
-          "heading": "Theme Development\n",
-          "body": "Liquid, custom sections and editable templates.\n",
           "image": "/uploads/dalayon-tech-theme.webp",
           "alt": "Website interface showing a modern storefront design",
-          "iconImage": "/uploads/dalayon-tech-theme-icon.webp",
+          "heading": "Theme Development\n",
+          "body": "Liquid, custom sections and editable templates.\n",
+          "eyebrow": "",
           "showIconPlaceholder": true,
+          "iconImage": "/uploads/dalayon-tech-theme-icon.webp",
           "iconDecorative": true
         },
         {
-          "heading": "App Coordination\n",
-          "body": "App evaluation, compatibility and scoped integrations.\n",
           "image": "/uploads/dalayon-tech-apps.webp",
           "alt": "A person holding a phone displaying a mobile app",
-          "iconImage": "/uploads/dalayon-tech-apps-icon.webp",
+          "heading": "App Coordination\n",
+          "body": "App evaluation, compatibility and scoped integrations.\n",
+          "eyebrow": "",
           "showIconPlaceholder": true,
+          "iconImage": "/uploads/dalayon-tech-apps-icon.webp",
           "iconDecorative": true
         },
         {
-          "heading": "Quality Assurance\n",
-          "body": "Mobile, desktop and buying-path verification.\n",
           "image": "/uploads/dalayon-tech-qa.webp",
           "alt": "Laptop and tablet displaying website and analytics interfaces",
-          "iconImage": "/uploads/dalayon-tech-qa-icon.webp",
+          "heading": "Quality Assurance\n",
+          "body": "Mobile, desktop and buying-path verification.\n",
+          "eyebrow": "",
           "showIconPlaceholder": true,
+          "iconImage": "/uploads/dalayon-tech-qa-icon.webp",
           "iconDecorative": true
         },
         {
-          "heading": "Controlled Releases\n",
-          "body": "Preview environments, approvals and rollback planning.\n",
           "image": "/uploads/dalayon-tech-releases.webp",
           "alt": "Project brief and workflow diagrams on a desk",
-          "iconImage": "/uploads/dalayon-tech-releases-icon.webp",
+          "heading": "Controlled Releases\n",
+          "body": "Preview environments, approvals and rollback planning.\n",
+          "eyebrow": "",
           "showIconPlaceholder": true,
+          "iconImage": "/uploads/dalayon-tech-releases-icon.webp",
           "iconDecorative": true
         },
         {
-          "heading": "Analytics & Tracking\n",
-          "body": "Measurement setup and verification within scope.\n",
           "image": "/uploads/dalayon-tech-analytics.webp",
           "alt": "Analytics dashboard with charts and performance indicators",
-          "iconImage": "/uploads/dalayon-tech-analytics-icon.webp",
+          "heading": "Analytics & Tracking\n",
+          "body": "Measurement setup and verification within scope.\n",
+          "eyebrow": "",
           "showIconPlaceholder": true,
+          "iconImage": "/uploads/dalayon-tech-analytics-icon.webp",
           "iconDecorative": true
         },
         {
-          "heading": "Merchant Training\n",
-          "body": "Practical guides, walkthroughs and handover.\n",
           "image": "/uploads/dalayon-tech-training.webp",
           "alt": "Colleagues working together with laptops at a table",
-          "iconImage": "/uploads/dalayon-tech-training-icon.webp",
+          "heading": "Merchant Training\n",
+          "body": "Practical guides, walkthroughs and handover.\n",
+          "eyebrow": "",
           "showIconPlaceholder": true,
+          "iconImage": "/uploads/dalayon-tech-training-icon.webp",
           "iconDecorative": true
         }
       ],
+      "cardAppearance": {
+        "padding": 24,
+        "cornerRadius": 0,
+        "customBackground": "#F3F2E9",
+        "customText": "#12332A"
+      },
+      "heading": "The details behind a better store.\n",
+      "body": "Supporting your storefront with the technical expertise it needs to operate, adapt and evolve.\n",
+      "eyebrow": "",
+      "supportingText": "",
       "layout": {
         "desktopColumns": "6",
         "laptopColumns": "3",
         "tabletColumns": "2",
         "mobileColumns": "1",
-        "columnGap": 0,
-        "columnRowGap": 0,
         "columnAlignment": "center",
         "columnVerticalAlignment": "stretch",
+        "columnGap": 0,
+        "columnRowGap": 0,
         "columnAppearance": "editorialTechnical",
         "textSize": "compact"
       },
@@ -457,21 +539,16 @@
         "customBackground": "#12332A",
         "customText": "#FFFFFF"
       },
-      "cardAppearance": {
-        "customBackground": "#F3F2E9",
-        "customText": "#12332A",
-        "padding": 24,
-        "cornerRadius": 0
-      },
       "_template": "multicolumn"
     },
     {
       "eyebrow": "PROGRESS THAT SPEAKS FOR ITSELF\n",
       "heading": "Real impact. *Lasting relationships.*\n",
       "body": "Building better Shopify experiences through expertise, collaboration and continuous improvement.\n",
+      "supportingText": "",
       "image": "/uploads/dalayon-impact-map.webp",
-      "alt": "",
       "mapDecorative": true,
+      "alt": "",
       "mapPreviewOnly": false,
       "metrics": [
         {
@@ -511,50 +588,57 @@
       "_template": "impact"
     },
     {
-      "eyebrow": "HOW WE WORK\n",
-      "heading": "A clear path from idea to growth.\n",
-      "body": "A structured, collaborative process that keeps things moving, transparent and focused on results\n",
       "columns": [
         {
           "heading": "Discover\n",
           "body": "Understand your business, storefront challenges and priorities.\n",
-          "processIcon": "discover",
-          "iconDecorative": true
+          "eyebrow": "",
+          "iconDecorative": true,
+          "processIcon": "discover"
         },
         {
           "heading": "Plan\n",
           "body": "Review the available information and define the scope, approach and success criteria.\n",
-          "processIcon": "plan",
-          "iconDecorative": true
+          "eyebrow": "",
+          "iconDecorative": true,
+          "processIcon": "plan"
         },
         {
           "heading": "Design & Build\n",
           "body": "Translate the agreed direction into practical Shopify experiences.\n",
-          "processIcon": "design",
-          "iconDecorative": true
+          "eyebrow": "",
+          "iconDecorative": true,
+          "processIcon": "design"
         },
         {
           "heading": "Test & Verify\n",
           "body": "Review functionality, usability and affected buying journeys.\n",
-          "processIcon": "test",
-          "iconDecorative": true
+          "eyebrow": "",
+          "iconDecorative": true,
+          "processIcon": "test"
         },
         {
           "heading": "Launch & Hand Over\n",
           "body": "Release approved work, verify implementation and provide agreed documentation.\n",
-          "processIcon": "launch",
-          "iconDecorative": true
+          "eyebrow": "",
+          "iconDecorative": true,
+          "processIcon": "launch"
         },
         {
           "heading": "Continue\n",
           "body": "Support further improvements through an agreed ongoing engagement.\n",
-          "processIcon": "continue",
-          "iconDecorative": true
+          "eyebrow": "",
+          "iconDecorative": true,
+          "processIcon": "continue"
         }
       ],
       "buttonLabel": "Explore Our Process",
       "primaryHref": "/process/",
       "buttonStyle": "primary",
+      "heading": "A clear path from idea to growth.\n",
+      "body": "A structured, collaborative process that keeps things moving, transparent and focused on results\n",
+      "eyebrow": "HOW WE WORK\n",
+      "supportingText": "",
       "layout": {
         "desktopColumns": "6",
         "laptopColumns": "3",
@@ -565,46 +649,63 @@
       },
       "colors": {
         "customBackground": "#FFFFFF",
-        "customGradientColor": "#F3F2E9",
         "customText": "#1D352F",
-        "primaryButton": "#AEE37B"
+        "primaryButton": "#AEE37B",
+        "customGradientColor": "#F3F2E9"
       },
       "_template": "multicolumn"
     },
     {
-      "eyebrow": "THE PEOPLE BEHIND DALAYON\n",
-      "heading": "Different minds. *One shared direction.*\n",
-      "body": "A collaborative team bringing design, development, optimization and operations together to create better Shopify experiences.\n",
       "columns": [
         {
-          "heading": "Leadership & Strategy\n",
           "image": "/uploads/dalayon-team-leadership.webp",
-          "alt": "Portrait of the DALAYON leadership and strategy team member"
+          "alt": "Portrait of the DALAYON leadership and strategy team member",
+          "heading": "Leadership & Strategy\n",
+          "body": "",
+          "eyebrow": ""
         },
         {
-          "heading": "Operations & Administration\n",
           "image": "/uploads/dalayon-team-operations.webp",
-          "alt": "Portrait of the DALAYON operations and administration team member"
+          "alt": "Portrait of the DALAYON operations and administration team member",
+          "heading": "Operations & Administration\n",
+          "body": "",
+          "eyebrow": ""
         },
         {
-          "heading": "Shopify Development\n",
           "image": "/uploads/dalayon-team-development.webp",
-          "alt": "Portrait of the DALAYON Shopify development team member"
+          "alt": "Portrait of the DALAYON Shopify development team member",
+          "heading": "Shopify Development\n",
+          "body": "",
+          "eyebrow": ""
         },
         {
-          "heading": "Design & UX\n",
           "image": "/uploads/dalayon-team-design.webp",
-          "alt": "Portrait of the DALAYON design and user experience team member"
+          "alt": "Portrait of the DALAYON design and user experience team member",
+          "heading": "Design & UX\n",
+          "body": "",
+          "eyebrow": ""
         },
         {
-          "heading": "CRO & Reporting\n",
           "image": "/uploads/dalayon-team-cro.webp",
-          "alt": "Portrait of the DALAYON conversion optimization and reporting team member"
+          "alt": "Portrait of the DALAYON conversion optimization and reporting team member",
+          "heading": "CRO & Reporting\n",
+          "body": "",
+          "eyebrow": ""
         }
       ],
       "buttonLabel": "Meet Dalayon",
       "primaryHref": "/about/",
       "buttonStyle": "primary",
+      "cardAppearance": {
+        "cornerRadius": 0,
+        "customBackground": "#FFFFFF",
+        "customBorder": "#000000",
+        "customText": "#000000"
+      },
+      "heading": "Different minds. *One shared direction.*\n",
+      "body": "A collaborative team bringing design, development, optimization and operations together to create better Shopify experiences.\n",
+      "eyebrow": "THE PEOPLE BEHIND DALAYON\n",
+      "supportingText": "",
       "layout": {
         "desktopColumns": "5",
         "laptopColumns": "3",
@@ -620,18 +721,13 @@
         "emphasis": "#19AE6A",
         "primaryButton": "#AEE37B"
       },
-      "cardAppearance": {
-        "customBackground": "#FFFFFF",
-        "customText": "#000000",
-        "customBorder": "#000000",
-        "cornerRadius": 0
-      },
       "_template": "multicolumn"
     },
     {
       "layout": {
         "sectionWidth": "wide"
       },
+      "hidden": true,
       "_template": "jumplinks"
     },
     {
@@ -660,6 +756,7 @@
       "body": "",
       "eyebrow": "",
       "supportingText": "",
+      "hidden": true,
       "_template": "text"
     },
     {
@@ -688,6 +785,7 @@
       "body": "",
       "eyebrow": "",
       "supportingText": "",
+      "hidden": true,
       "_template": "text"
     },
     {
@@ -716,6 +814,7 @@
       "body": "",
       "eyebrow": "",
       "supportingText": "",
+      "hidden": true,
       "_template": "text"
     },
     {
@@ -751,6 +850,7 @@
         "textSize": "small",
         "contentGap": "regular"
       },
+      "hidden": true,
       "_template": "multicolumn"
     },
     {
@@ -783,6 +883,7 @@
       "body": "",
       "eyebrow": "",
       "supportingText": "",
+      "hidden": true,
       "_template": "text"
     },
     {
@@ -818,6 +919,7 @@
         "textSize": "small",
         "buttonTextSize": "small",
         "contentGap": "compact",
+        "marginTop": 80,
         "marginBottom": 80,
         "mobileMarginBottom": 40
       },
